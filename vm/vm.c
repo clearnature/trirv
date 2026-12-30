@@ -2443,7 +2443,7 @@ static void vm_init(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_data,s
 static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线程数] [-m 步数] [-s] [-o 地址] <prog.trv> [stdin文件] [-- guest参数...]\n"
     "  -s  共享内存 SMP 模式：所有实例共享同一内存与原子锁\n"
     "  -a  AMP 模式：N 实例各持私有内存 + mailbox/共享窗，单步轮转调度\n"
-    "  -m  最大执行步数（默认 50000000）\n"
+    "  -m  最大执行步数（默认 120000000；40-trit guest limb 2^16 重校，原 50M）\n"
     "  -o  运行后把该 tryte 地址的 8-tryte word 以 8 字节写到 stdout\n"
     "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
 static void trv_tele_dump(VM *v, long total_steps)
@@ -2475,7 +2475,7 @@ int main(int argc,char**argv){
     init_consts();init_trit_tab();dbg_init();snap_init_env();
     { const char *tp0 = getenv("TRV_VM_TELEMETRY"); trv_tele_on = (tp0 && tp0[0]) ? 1 : 0; }
     int repeat=1,nthreads=0,argi=1,shared=0,amp_mode=0,outaddr=-1;
-    long max_steps=50000000;
+    long max_steps=120000000;
     while(argi<argc&&argv[argi][0]=='-'){
         if(!strcmp(argv[argi],"-n")){repeat=atoi(argv[++argi]);argi++;
             if(repeat<1){fprintf(stderr,"-n 必须 ≥1\n");return 1;}}

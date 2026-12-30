@@ -61,11 +61,7 @@
 #define TRV_DL_TIE_UP 1
 #endif
 #ifndef TRV_DL_WINDOW
-#ifdef __TRIRV__
-#define TRV_DL_WINDOW 0   /* guest：2^16 limb 窗口路径精度不足 → 精确路径（正确性优先） */
-#else
-#define TRV_DL_WINDOW 1   /* host：窗口路径正常 */
-#endif                            /* 窗口路径的默认开关；0 = 关闭（同构对拍用）*/
+#define TRV_DL_WINDOW 1                            /* 窗口路径开关（guest divmod 泛化后同款可用）*/                            /* 窗口路径的默认开关；0 = 关闭（同构对拍用）*/
 #endif
 /* 双宽度条件编译（2026-12-29，guest 40-trit 字回绕修复）：
  *   host：limb 基 2^32，limb×f+carry ≈ 2^64，trv_dl_u64（真 64 位）精确；
@@ -80,6 +76,8 @@
 #else
 #define TRV_DL_LB 32                               /* host：limb 位宽（基 = 2^32，口径不动）*/
 #endif
+/* Knuth D 商位守卫：商 < 2^64 折算成 limb 位数（host 2^32 基 = 2 位、guest 2^16 基 = 4 位） */
+#define TRV_DL_QDIG (64/TRV_DL_LB)
 #if TRV_DL_LB == 16
 #define TRV_DL_BASE 65536ULL
 #define TRV_DL_P3BLK 59049ULL                      /* 3^10 < 2^16：×3^k 的分块因子 */
@@ -390,8 +388,9 @@ static trv_dl_u64 trv_dl_step(TrvDlBig *r,const TrvDlBig *vn){
  * 余数 = 最后的部分余数 ÷ 2^s。返回 0，或内部错（不变量被破坏）。 */
 static int trv_dl_divmod(const TrvDlBig *u,const TrvDlBig *v,TrvDlBig *vn,TrvDlBig *r,TrvDlBig *rem,
                          trv_dl_u64 *qout){
-    int n2=v->n,n1p,i,s; trv_dl_u64 pow_lo=1,pow_hi,q1=0,q0;
-    if(n2==0||u->n>v->n+2) return -1;
+    int n2=v->n,n1p,i,s,Q,qn; trv_dl_u64 pow_lo=1,pow_hi,q,dig;
+    trv_dl_u64 qd[TRV_DL_QDIG+4];
+    if(n2==0||u->n>v->n+TRV_DL_QDIG) return -1;
     if(u->n==0){ *qout=0; trv_dl_zero(rem); return 0; }
     s=TRV_DL_LB-trv_dl_topbits(v);
     pow_hi=trv_dl_pow2(TRV_DL_LB-s);
@@ -399,21 +398,25 @@ static int trv_dl_divmod(const TrvDlBig *u,const TrvDlBig *v,TrvDlBig *vn,TrvDlB
     if(s){ pow_lo=trv_dl_pow2(s); if(trv_dl_mul_small(vn,pow_lo)) return -1; }
     n1p=u->n;
     if(s&&u->w[u->n-1]/pow_hi!=0) n1p++;
+    /* Knuth D 商位循环泛化（按 TRV_DL_LB 派生商位数，host 2^32 基 = 2 位、guest 2^16 基 =
+     * 4 位；原实现把「商 = q1×BASE+q0」两位结构写死在 32 位基上，guest 下商位翻倍 →
+     * u->n>v->n+2 守卫与两位出口双双失效 → ERR_DIV → guest strtod 全量 NaN）。 */
+    Q=n1p-n2+1;                                   /* 规格化除数 ⇒ 商恰 Q 位（Knuth D）*/
+    if(Q<1) Q=1;                                  /* u 比 v 短：商 0，仍走一次 step 保证余数正确 */
     trv_dl_zero(r);
-    if(n1p>2){
-        int j;
-        r->n=n1p-2;
-        for(j=0;j<n1p-2;j++) r->w[j]=(trv_dl_limb)trv_dl_ulimb(u,j+2,pow_lo,pow_hi);
-        trv_dl_trim(r);
+    for(i=n1p-1;i>=Q;i--)                         /* 预载位置 ≥ Q 的高位（n2−1 个 limb）*/
+        if(trv_dl_append(r,trv_dl_ulimb(u,i,pow_lo,pow_hi))) return -1;
+    qn=0;
+    for(i=Q-1;i>=0;i--){                          /* 逐位下移取商位（位置 Q−1..0）*/
+        if(trv_dl_append(r,trv_dl_ulimb(u,i,pow_lo,pow_hi))) return -1;
+        dig=trv_dl_step(r,vn);
+        if(dig>=TRV_DL_BASE) return -1;
+        qd[qn++]=dig;
     }
-    if(n1p>=2){
-        if(trv_dl_append(r,trv_dl_ulimb(u,1,pow_lo,pow_hi))) return -1;
-        q1=trv_dl_step(r,vn);
-    }
-    if(trv_dl_append(r,trv_dl_ulimb(u,0,pow_lo,pow_hi))) return -1;
-    q0=trv_dl_step(r,vn);
-    if(q1>=TRV_DL_BASE||trv_dl_cmp(r,vn)>=0) return -1;    /* 不变量：商 < 2^64、余数 < 除数 */
-    *qout=q1*TRV_DL_BASE+q0;
+    if(trv_dl_cmp(r,vn)>=0) return -1;            /* 不变量：余数 < 除数 */
+    q=0;
+    for(i=0;i<qn;i++) q+=qd[i]*trv_dl_powi(TRV_DL_BASE,qn-1-i);
+    *qout=q;
     if(s==0) trv_dl_copy(rem,r);
     else{
         trv_dl_u64 hi=pow_lo, lo=pow_hi;
