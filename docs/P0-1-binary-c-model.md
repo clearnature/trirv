@@ -160,3 +160,7 @@ unrecognized=libtcc.c:1174（对象加载 switch default）。AFF 位表核实�
 
 ## B1 三批：死循环外层定位（终）
 pc=431688 ∈ pstrncpy（libtcc.c:188），调用者=**tccpp.c:1481 include 搜索循环**（`for(;;){++i; ...}`）——i==1 分支 `pstrncpy(buf, sizeof buf, p, tcc_basename(p)-p)`。结构有限但死转——**终嫌疑：`k = j − s1->nb_include_paths` 的 nb 值**（include_paths 数组 count 的 63 位/word 值语义）或 IS_ABSPATH 分支的 name 值。下轮：探针打印 nb_include_paths 与 j 的推进（一次 write 探针）→ 修复单点。回退探针：tccelf.c 的 [R] 探针待清。
+
+## B1 终批：native TU 三值 AND 根因实锤（2026-12-31）
+探针 and_probe（`#define __TRIRV_NO_BINARY_INT__` TU 内 `16&64`、`12&10`）：exit=0——**两判定全假**——native（opt-out）TU 的 `&` 编译为 TriRV 三值本征 AND（trit min），≠二进制位 AND。**影响面=全部 opt-out TU 的位运算**（flags 位测试→BIN 位误判根因；对齐掩码/hash 同族）。BIN 污染与死循环同根因。
+**修复方向（已裁决）**：native TU 整型 `&`/`|`/`^`/`~` 发射 `__bin_and/or/xor/not(·,·,64)`（bin.c 现成，63 位精确；调用序照 binint_canon_runtime 模式）；发射点=gen_op 位运算 OP_AND 流转/tri-gen 后端映射（需考古 op 枚举名）。tcc-40 轮未完成此修复（跑偏旧记忆），且其 bin_uw=unsigned 改动已拒绝（破坏 63 位承载）；tccelf.c 声明保留。
