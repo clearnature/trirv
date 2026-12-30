@@ -160,7 +160,7 @@
 "src": "469af18f35661f06"
 },
 "C:array_decay_vla_fallback": {
-"out": "04c5977590d8f5fa8f9cd1ba50b0c66c152adf8e97bc25bee640d380c1a09607",
+"out": "796b7a83de5cac110ef6f2fc411881e3fd4035e3b1f2d1a9559695c7b1fa0652",
 "rc": 0,
 "src": "87516f0d4fd5c0d9"
 },
@@ -1020,7 +1020,7 @@
 "src": "e6d438e104f2b1f1"
 },
 "C:index_vla_base_fallback": {
-"out": "3ce6a00b2dcd809589df3273f2cc30c38ad7e21a21f9f772579ded8363b0ca94",
+"out": "5d729d949bde3320c16c03fe8774f1c3058bf13cbc700e3811f3fde88cffaeb9",
 "rc": 0,
 "src": "943ca917c5785986"
 },
@@ -1525,7 +1525,7 @@
 "src": "3d0c62c166790868"
 },
 "C:sizeof_vla_fallback": {
-"out": "b503bd2057cfb391cf4abdf4c39ac32816edc4ffbae4259a91e5f283a8355c7b",
+"out": "a45bb110969d6193136a9e4d4cf281cc83703f7614163da61794ad5f8c2c2615",
 "rc": 0,
 "src": "e778e09da8caa0e8"
 },
@@ -1925,8 +1925,8 @@
 "src": "62380c212d76df82"
 },
 "S:tests/corpus/type_whitebox.c": {
-"out": "86688b3e2c91137951e89f526687c7b32b43c30e9cecb40e43a1631da5bd1e35",
+"out": "f8eee7ef0b2b426b35a709aa3404ac91aad378de0e16c566b79d6d42451134ba",
 "rc": 0,
-"src": "26397f4018a3fae9"
+"src": "59badb6947b9bfea"
 }
 }

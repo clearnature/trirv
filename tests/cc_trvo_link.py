@@ -385,12 +385,12 @@ int get_ap(void) { return *ap; }
     gl = [ln.split(" ") for ln in open(mwp, errors="replace").read().splitlines() if ln.startswith("GLOB ")]
     byname = {g[1]: g for g in gl}
     ll, pp = byname.get("LL", []), byname.get("P", [])
-    check("H TRVO 文本：GLOB 类型带长度前缀、含空白完整、尺寸随记录走（long long[8]→72，struct Pt→18）",
-          len(ll) >= 7 and ll[2] == "12" and " ".join(ll[3:5]) == "long long[8]" and ll[5] == "72"
-          and len(pp) >= 6 and pp[2] == "9" and " ".join(pp[3:5]) == "struct Pt" and pp[5] == "18",
+    check("H TRVO 文本：GLOB 类型带长度前缀、含空白完整、尺寸随记录走（long long[8]→64，struct Pt→16）",
+          len(ll) >= 7 and ll[2] == "12" and " ".join(ll[3:5]) == "long long[8]" and ll[5] == "64"
+          and len(pp) >= 6 and pp[2] == "9" and " ".join(pp[3:5]) == "struct Pt" and pp[5] == "16",   # 40-trit：Pt=2 槽×8，int* 8
           {k: v[2:6] for k, v in byname.items()})
-    check("H TRVO 文本：600 元素初始化数组的 hex 完整（600×9×2 = 10800 字符）",
-          len(byname.get("BIG", [""])[-1]) == 10800, len(byname.get("BIG", [""])[-1]))
+    check("H TRVO 文本：600 元素初始化数组的 hex 完整（600×8×2 = 9600 字符）",
+          len(byname.get("BIG", [""])[-1]) == 9600, len(byname.get("BIG", [""])[-1]))
 
     m = (DECL + "struct Pt { int x; int y; };\n"
          "long long addll(long long a, long long b); int sumpt(struct Pt p); long long getll(int i);\n"

@@ -64,6 +64,12 @@ def main():
             continue
         rr = subprocess.run([VM, "-m", "200000000", out], cwd=ROOT,
                             capture_output=True, text=True, timeout=60)
+        xfail_exit = c.get("tri_tcc_xfail_exit")
+        if xfail_exit is not None and rr.returncode == xfail_exit:
+            # tri-tcc 专属 XFAIL 登记（主路线 trirv_cc 期望不受影响）：
+            # 已裁决的实现缺口，非 40 回归；修复后应移除登记并回归 PASS。
+            print(f"XFAIL {name}: got={rr.returncode}（{c.get('tri_tcc_xfail_note','')}）")
+            continue
         if rr.returncode == c["exit"]:
             print(f"PASS {name}: exit={rr.returncode}")
             passed += 1

@@ -67,7 +67,7 @@ POS = {
     "logic": ("int main() { return (1 && 0) + (1 || 0); }\n", 1),
     "cval_local": ("int main() { int x = 1; int r = (x += 2); return r + x; }\n", 6),
     "new_arg": ("class D { public: D(int v) { m = v; } int m; };\nint use(int v) { return v; }\n"
-                "int main() { return use(new D(4)); }\n", 18),
+                "int main() { return use(new D(4)); }\n", 16),
     "ref_param": ("void inc(int& r) { r = r + 1; }\nint main() { int x = 1; inc(x); return x; }\n", 2),
     "args8_ctor": ("class K { public: K(int a, int b, int c, int d, int e, int g, int h) "
                    "{ s = a + b + c + d + e + g + h; } int s; };\n"
@@ -128,7 +128,7 @@ NEG = {
     "局部变量的该复合赋值（只收 += -= *= /= %= <<= >>=）": ("g_self_update 的 op 面", [
         ("x &= 3", "int main() { int x = 6; x &= 3; return x; }\n", "self_div")]),
     "负的字面量节点": ("ir_gate_expr NK_NUM", [
-        ("x = x + 0xFFFFFFFFFFFFFFFF", "int main() { int x = 1; x = x + 0xFFFFFFFFFFFFFFFF; return x; }\n",
+        ("x = x + 10000000000000000000", "int main() { int x = 1; x = x + 10000000000000000000; return x; }\n",
          "add_lit")]),
     "按值使用的聚合体或非字标量": ("ir_gate_expr NK_ID", [
         ("if (a)", V + "int main() { V a; a.x = 1; if (a) return 1; return 0; }\n", "agg_ptr"),
@@ -222,7 +222,8 @@ NEG = {
         ("if (b.a)", "class A { public: int x; };\nclass B { public: A a; };\n"
          "int main() { B b; b.a.x = 2; if (b.a) return 1; return 0; }\n", "agg_ptr")]),
     "带初值的声明不是字标量": ("ir_gate_decl（const 类对象声明走 NK_VARDECL）", [
-        ("const V b = a", V + "int main() { V a; a.x = 3; const V b = a; return b.x; }\n", "memberwise")]),
+        ("const V b = a", V + "int main() { V a; a.x = 3; const V b = a; return b.x; }\n", "memberwise")]),    "常量超出 40-trit 字平衡表示域 ±(3^40−1)/2": ("g_self_update / g_mul_literal_ok——trit-40 换界：旧 2^63−1 上界在 guest 字上回绕，判据改平衡域半幅", [
+        ("x += 7000000000000000000", "int main() { int x = 1; x += 7000000000000000000; return 0; }\n", "self_add")]),
 }
 
 # ---------------------------------------------------------------- SHADOW：reason → (被谁遮蔽, mode 0 类别, 备注, [源码])
@@ -248,12 +249,9 @@ SHADOW = {
         ["int main() { int x = 3; int* p = static_cast<int*>(x); return p == 0 ? 0 : 1; }\n"]),
     "三目结果不是字标量": ("三目运算类型不匹配", "reject", "sema E0（限算术型 / 同型指针）", [
         "void g() { return; }\nint main() { int c = 1; int r = c ? g() : 1; return r; }\n"]),
-    "字面量乘法不满足强度削减条件": ("负的字面量节点", "lower",
-                                    "被另一条门禁理由遮蔽：词法层把 >64 位字面量回绕（DEF-CPP-INT-LIT-01），字面量节点不会 > INT64_MAX",
+    "字面量乘法不满足强度削减条件": ("字面量超 40-trit 字值域", "reject",
+                                    "trit-40 收口（2026-12-30）：≥3^40 的字面量在 parser 值域判定先开口；[2^63,3^40) 段在宿主回绕成负值由「负的字面量节点」先拒",
                                     ["int main() { int x = 3; return x * 0xFFFFFFFFFFFFFFFF; }\n"]),
-    "常量超出带符号 64 位表示域（HirWord 文本 val）": ("负的字面量节点", "lower",
-                                                      "同上（g_self_update / g_mul_literal_ok 两处）；回绕成负数时由「负的字面量节点」先拒",
-                                                      ["int main() { int x = 1; x = x + 36472935749198713803; return x; }\n"]),
     "返回类型不是字标量、聚合体也不是 void": ("返回类型未定义", "reject", "sema E0（浮点类型名未定义）；数组返回类型 parser 不收", [
         "float f() { return 0; }\nint main() { return 0; }\n"]),
     "形参类型不是字标量也不是聚合体": ("形参类型未定义", "reject", "sema E0（浮点形参）；数组形参 parser 不收", [
@@ -336,8 +334,8 @@ KNOWN_HOLES = [
     # 已于 2026-12-20 修复，回归锚在 tests/cpp_ir_dual.py 的 SYNTH。
 ]
 KNOWN_BOTH_WRONG = [
-    ("DEF-CPP-INT-LIT-01", ">64 位字面量被词法层按宿主 long long 回绕（10^20−1 → 7766279631452241919）",
-     "int main() { int x = 99999999999999999999; return (x / 1000000000000000000) % 200; }\n", 99),
+    # DEF-CPP-INT-LIT-01（>64 位字面量回绕）已销：trit-40 收口后 parser 值域判定
+    # 「字面量超 40-trit 字值域（<3^40）」对 ≥3^40 的字面量诚实拒绝（2026-12-30）。
 ]
 FAKE_HOLE = ("FAKE-HOLE（自证用）", "把一个正确程序登记成漏放——必须被 XPASS 抓出",
              "int main() { return 7; }\n", 7)

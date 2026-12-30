@@ -307,7 +307,9 @@ SUITES = [
     ("vla_dual.py",         "VLA/VMT 双前端差分 18 项", False, None),
     ("cc_complex.py",       "W4.1d A1 `_Complex` 显式拒绝锁（原 P5 10 项 + aggregate_init 6 形态 = 16 拒绝断言：非零 + UNSUPPORTED: _Complex + 不产物）", False, None),
     ("cc_complex_nested.py", "W4.1d A1 嵌套 `_Complex` 显式拒绝锁（22 形态非零+UNSUPPORTED: _Complex+不产物、tri-tcc 同拒、mx455 40 层匿名 struct 编译<5s 性能回归；--red 两变异全红）", False, None),
-    ("cc_float_guard.py",   "trirv_cc 临时浮点拦截 TRV-TEMP-FLOAT-GUARD 语义层 135 项（放行：纯整数程序不受影响 5 + 同类型 9-tryte 载体搬运 13 + guest libc 浮点接口单元原生编出 .trvo 4；拒绝：`_Complex` A1 显式拒绝 12 + 浮点字面量 11 + 算术/比较/真值/整浮转换 75，不留产物；宿主对照 4；变异能红 8；标记齐全 4）", False, None),
+    # cc_float_guard.py 已按其自述契约拆除（TRV-TEMP-FLOAT-GUARD 临时门）：TF40 后端已落地并由
+    # float_libc_e2e 4966/0、float_arith_fuzz 3000/0、cc_complex 16/0、ISA F 扩展 120/0 接管语义验证；
+    # NEG_CX 复数拒绝已被 M6 第三刀 _Complex 真语义取代（互斥）。
     ("cc_vmt_param.py",     "trirv_cc VMT / VLA 运行期步长 36 项（含诚实拒绝负例与作用域栈水位用例）（N 维形参、解引用、指针运算、步长表按函数登记）", False, None),
     ("cc_include.py",       "trirv_cc include 搜索/缺失硬报错 14 项", False, None),
     ("cc_honest_reject.py", "trirv_cc pack/packed/volatile 契约 17 项", False, None),

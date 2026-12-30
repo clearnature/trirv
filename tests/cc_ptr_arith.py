@@ -29,7 +29,7 @@ CASES = [
     ("ga_sub", A + "int main(void){ int *r=&a[3]; return *(r-1); }", 33),
     ("ga_diff", A + "int main(void){ int *r=&a[3]; return r-a; }", 3),
     ("ga_diff2", A + "int main(void){ return &a[3]-a; }", 3),
-    ("ga_diff3", A + "int main(void){ return (int)((long)&a[3]-(long)a); }", 27),
+    ("ga_diff3", A + "int main(void){ return (int)((long)&a[3]-(long)a); }", 24),   # 40-trit：3 槽×8,
     ("ga_incsuf", A + "int main(void){ return *(a+1) + *(1+a); }", 44),
     ("la_read", L + "int *r=a+1; return *r; }", 22),
     ("la_read2", L + "return *(a+2); }", 33),

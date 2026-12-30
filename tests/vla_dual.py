@@ -36,8 +36,8 @@ int main(void){int a[2][4];a[1][2]=42;return sum(4,a);}
 ''', 42),
         ("VMT 行宽 sizeof", r'''
 int f(int m,int (*p)[m]){
-  if (sizeof(*p)!=m*9) return 1;
-  if (sizeof(p[0])!=m*9) return 2;
+  if (sizeof(*p)!=m*8) return 1;
+  if (sizeof(p[0])!=m*8) return 2;
   return 0;
 }
 int main(void){int a[2][4];return f(4,a);}
@@ -45,7 +45,7 @@ int main(void){int a[2][4];return f(4,a);}
         ("VMT 指针算术", r'''
 int f(int m,int (*p)[m]){ return (int)(p+1)-(int)p; }
 int main(void){int a[2][4];return f(4,a);}
-''', 36),
+''', 32),
         ("3D VMT 指针形参", r'''
 int f(int m,int k,int (*p)[m][k]){ return p[1][2][3]; }
 int main(void){int a[2][4][5];a[1][2][3]=42;return f(4,5,a);}
@@ -66,9 +66,9 @@ return a[1][2][3][4];}
 ''', 6),
         ("3D 局部 VLA sizeof", r'''
 int main(void){int n=2,m=3,k=4;int a[n][m][k];
-if(sizeof(a)!=n*m*k*9)return 1;
-if(sizeof(a[0])!=m*k*9)return 2;
-if(sizeof(a[0][0])!=k*9)return 3;
+if(sizeof(a)!=n*m*k*8)return 1;
+if(sizeof(a[0])!=m*k*8)return 2;
+if(sizeof(a[0][0])!=k*8)return 3;
 return 0;}
 ''', 0),
     ]

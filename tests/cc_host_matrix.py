@@ -54,7 +54,7 @@ int main(void){
     int neg = -big;
     return (int)((u > (unsigned int)(BIG3_44 - 1)) + (big > 0) + (neg < 0));
 }
-""" % (3 ** 44)),
+""" % (3 ** 39)),   # 40-trit：3^39=4052555153018976267 为词域内边界（原 3^44 超域拒编）
     ("char-signedness", "char", True, r"""
 int main(void){
     char c = 200;

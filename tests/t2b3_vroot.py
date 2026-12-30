@@ -4,12 +4,12 @@
 契约（docs/arch/t2b3-vroot-layout.md）：
   A 非多态位 0 基 + B 首次引入虚函数 =
     struct B { struct B_v *__vtbl;  /* 0 */
-               void *__owner;       /* 9 */
+               void *__owner;       /* 8 */
                struct A __base;     /* 18 */
                B 自身成员... };
   - A 单独对象不变；B 的派生类 C 不再加头（B 已是虚根）。
-  - B 对象尺寸按 9 tryte 对齐：A=9 → B=18+9+9=36（本锁用降级 C 逐字段偏移/尺寸核）。
-  - STRUCT 行布局断言（HIR）：B 字段偏移 0/9/18/27，C 只含 __base/c；无 C 文本路径。
+  - B 对象尺寸按 8 tryte 对齐：A=8 → B=16+8+8=32（本锁用降级 C 逐字段偏移/尺寸核）。
+  - STRUCT 行布局断言（HIR）：B 字段偏移 0/8/16/24，C 只含 __base/c；无 C 文本路径。
   - test28_access.cpp / test31_casts.cpp 既有单继承经 HIR 保持原 VM exit。
 
 每例两面同值：VM / 宿主 clang++（旧 C 文本第三面与 X1 双轨随 ADR 退役）。
@@ -133,11 +133,11 @@ def parse_structs(text):
 
 def type_size(ty, sizes):
     if ty in ("int",):
-        return 9
+        return 8
     if ty in ("char", "bool", "schar", "uchar"):
         return 1
     if ty == "ptr" or ty.startswith("ptr("):
-        return 9
+        return 8
     m = re.match(r"^(?:struct|union)\((.+)\)$", ty)
     if m:
         return sizes.get(m.group(1))
@@ -151,7 +151,7 @@ def struct_size(fields, sizes):
         if sz is None:
             return None
         end = max(end, off + sz)
-    return (end + 8) // 9 * 9 if end else 0
+    return (end + 7) // 8 * 8 if end else 0
 
 
 def layout_problems(hir_text):
@@ -167,32 +167,32 @@ def layout_problems(hir_text):
     if [x[0] for x in a] != ["a"] or a[0][2] != 0:
         bad.append("A 应只有 a@0，实际 %r" % (a,))
     sizes["A"] = struct_size(a, {}) or 9
-    if sizes["A"] != 9:
-        bad.append("A 尺寸应为 9，实际 %r" % (sizes["A"],))
+    if sizes["A"] != 8:
+        bad.append("A 尺寸应为 8，实际 %r" % (sizes["A"],))
     b = rows["B"]
     names = [x[0] for x in b]
     offs = {x[0]: x[2] for x in b}
     if names[:3] != ["__vtbl", "__owner", "__base"]:
         bad.append("B 头三字段应为 __vtbl/__owner/__base，实际 %r" % (names,))
-    if offs.get("__vtbl") != 0 or offs.get("__owner") != 9 or offs.get("__base") != 18:
-        bad.append("B 偏移应为 __vtbl=0 __owner=9 __base=18，实际 %r" % (offs,))
-    if offs.get("b") != 27:
-        bad.append("B.b 偏移应为 27，实际 %r" % (offs.get("b"),))
+    if offs.get("__vtbl") != 0 or offs.get("__owner") != 8 or offs.get("__base") != 16:
+        bad.append("B 偏移应为 __vtbl=0 __owner=8 __base=16，实际 %r" % (offs,))
+    if offs.get("b") != 24:
+        bad.append("B.b 偏移应为 24，实际 %r" % (offs.get("b"),))
     sb = struct_size(b, sizes)
-    sizes["B"] = sb if sb is not None else 36
-    if sb != 36:
-        bad.append("B 尺寸应为 36 且 9 对齐，实际 %r" % (sb,))
+    sizes["B"] = sb if sb is not None else 32
+    if sb != 32:
+        bad.append("B 尺寸应为 32 且 8 对齐，实际 %r" % (sb,))
     c = rows["C"]
     cnames = [x[0] for x in c]
     coffs = {x[0]: x[2] for x in c}
     if not cnames or cnames[0] != "__base" or "__vtbl" in cnames or "__owner" in cnames:
         bad.append("C 只应含 __base 等自身字段（不再加头），实际 %r" % (cnames,))
     else:
-        if coffs.get("__base") != 0 or coffs.get("c") != 36:
-            bad.append("C 偏移应为 __base=0 c=36，实际 %r" % (coffs,))
+        if coffs.get("__base") != 0 or coffs.get("c") != 32:
+            bad.append("C 偏移应为 __base=0 c=32，实际 %r" % (coffs,))
     sc = struct_size(c, sizes)
-    if sc != 45:
-        bad.append("C 尺寸应为 45，实际 %r" % (sc,))
+    if sc != 40:
+        bad.append("C 尺寸应为 40，实际 %r" % (sc,))
     return bad
 
 
@@ -264,11 +264,11 @@ def main():
         if do_layout:
             htext = open(hp, encoding="utf-8", errors="replace").read()
             probs = layout_problems(htext)
-            check("%s STRUCT 布局断言（B 0/9/18/27、C 0/36、尺寸 36/45）" % name,
+            check("%s STRUCT 布局断言（B 0/8/16/24、C 0/32、尺寸 32/40）" % name,
                   not probs, "; ".join(probs))
 
     n_case = len(CASES)
-    print("W3.2-1 虚根锁（DEF-VROOT-01 / 方案 A：前缀头 0/9/18；单轨 HIR）：%d 例 + test28/31 兼容，共 %d PASS / %d FAIL" % (
+    print("W3.2-1 虚根锁（DEF-VROOT-01 / 方案 A：前缀头 0/8/16；单轨 HIR）：%d 例 + test28/31 兼容，共 %d PASS / %d FAIL" % (
         n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 

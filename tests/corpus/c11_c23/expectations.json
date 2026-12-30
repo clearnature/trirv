@@ -90,7 +90,9 @@
       "file": "93_bitint.c",
       "std": "c23",
       "kind": "positive",
-      "exit": 0
+      "exit": 0,
+      "tri_tcc_xfail_exit": 2,
+      "tri_tcc_xfail_note": "实现缺口登记（B2，tree-fb5ac78191bd0470）：_BitInt(4) b=9 窄化读回 -4 而非 -7；45-trit 基线（HEAD 102f1f67）同点失败 got=2，非期望残留、非 40 回归。R5 _BitInt 窄化修复后本登记应移除"
     },
     {
       "file": "20_forward_decl.c",

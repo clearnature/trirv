@@ -31,28 +31,28 @@ def _tf_is_nan(F, raw):
     E = rest // F.P_MANT
     M = rest % F.P_MANT
     return E == F.max_exp and M != 0                          # 历史名（仅个别残留；§九 后不参与语义）
-MOD45 = 3 ** 45
+MOD = 3 ** 40
 
 
 def s45(v):
-    """45-trit word 的带符号视图（原生 word 语义，§九）。"""
-    v %= MOD45
-    return v - MOD45 if v >= MOD45 // 2 else v
+    """40-trit word 的带符号视图（原生 word 语义，§九）。"""
+    v %= MOD
+    return v - MOD if v >= MOD // 2 else v
 
 
 def tritwise(a, b, fn):
-    """45-trit 逐 trit：fn(ta,tb)∈[0,2] → word。and=min, or=max, xor=(ta-tb)%3。"""
-    ua, ub = a % MOD45, b % MOD45
+    """40-trit 逐 trit：fn(ta,tb)∈[0,2] → word。and=min, or=max, xor=(ta-tb)%3。"""
+    ua, ub = a % MOD, b % MOD
     out = 0
     pw = 1
-    for _ in range(45):
+    for _ in range(40):
         t = fn(ua % 3, ub % 3)
         ua //= 3
         ub //= 3
         out += t * pw
         pw *= 3
     return out
-M45 = 3 ** 45
+M = 3 ** 40
 
 
 # ---------------------------------------------------------------- i32 语义
@@ -240,22 +240,22 @@ class Ref:
         return i - 243 if i > 121 else i
 
     def ld32(self, a):
-        u = sum(self.tryte(a + k) * 3 ** (5 * k) for k in range(9))
-        return u - MOD45 if u >= MOD45 // 2 else u
+        u = sum(self.tryte(a + k) * 3 ** (5 * k) for k in range(8))
+        return u - MOD if u >= MOD // 2 else u
 
     def st32(self, a, v):
-        # §九：i32.store = 原生 word（9 tryte，= VM _store_word 口径）
-        v %= MOD45
-        for k in range(9):
+        # §九：i32.store = 原生 word（8 tryte，= VM _store_word 口径）
+        v %= MOD
+        for k in range(8):
             self.mem[a + k] = (v // 3 ** (5 * k)) % 243
 
     def ld_raw(self, a):
-        """9 tryte 小端 → TF raw（P3：f32/f64 的 raw 都占 9 tryte 槽）。"""
-        return sum(self.tryte(a + k) * 243 ** k for k in range(9)) % (3 ** 45)
+        """8 tryte 小端 → TF raw（P3：f32/f64 的 raw 都占 8 tryte 槽）。"""
+        return sum(self.tryte(a + k) * 243 ** k for k in range(8)) % (3 ** 40)
 
     def st_raw(self, a, raw):
-        raw %= 3 ** 45
-        for k in range(9):
+        raw %= 3 ** 40
+        for k in range(8):
             self.mem[a + k] = (raw // 243 ** k) % 243
 
     # ---- 结构预处理：给每个 block/loop/if 找到 else / end 位置 ----
@@ -402,8 +402,8 @@ class Ref:
                         st.append(F.encode(sgn * float(q)))
             elif op in (0xA8, 0xAA, 0xB0, 0xB1):
                 # i32/i64.trunc_f32/f64_s（9.5，§九 i64=word 同语义）：向零截断
-                # → 原生 word；NaN/Inf/|v| ≥ 3^45/2 → trap。灰带 e=44 精确：
-                # trap ⟺ M ≥ ceil(HALF / 3^(44−k1))。
+                # → 原生 word；NaN/Inf/|v| ≥ 3^40/2 → trap。灰带 e=39 精确：
+                # trap ⟺ M ≥ ceil(HALF / 3^(39−k1))。
                 F = tf.TF20 if op in (0xA8, 0xB0) else tf.TF40
                 raw = st.pop()
                 s_, E_, M_ = F.parts(raw)
@@ -411,14 +411,14 @@ class Ref:
                     raise RuntimeError("trap: trunc NaN/Inf")
                 e = E_ - F.bias
                 k1 = F.mant_trits - 1
-                half = 3 ** 45 // 2
-                if e >= 45 or (e == 44 and M_ >= -(-half // 3 ** (44 - k1))):
+                half = 3 ** 40 // 2
+                if e >= 40 or (e == 39 and M_ >= -(-half // 3 ** (39 - k1))):
                     raise RuntimeError("trap: trunc 溢出")
                 if e >= k1:
                     q = M_ * 3 ** (e - k1)
                 else:
                     q = M_ // 3 ** (k1 - e)
-                st.append((-q) % MOD45 if s_ else q)
+                st.append((-q) % MOD if s_ else q)
             elif op in (0xA9, 0xAB, 0xB2, 0xB3):
                 raise RuntimeError("trunc_u：§九 无符号视图已删")
             elif op in (0xB4, 0xB6, 0xB9, 0xBB):
@@ -448,8 +448,8 @@ class Ref:
             elif op == 0xB8:                       # f32.demote_f64（9.6′）
                 # TF40→TF20 整数域重归一：e45 ≥ 122 → ±Inf（min-v=3^122 >
                 # TF20max）；e45 ≤ −121 → ±0（v ≤ 3^−121 < 半最小正规）；
-                # 其余 e20 = e45，M20 = round(M45/3^20)（rem·2 ≥ P20 进位，
-                # 3^20 奇无平票）——q 进位到 3^14 → e20+1（3^14/3=3^13 精确），
+                # 其余 e20 = e45，M20 = round(M45/3^15)（rem·2 ≥ P20 进位，
+                # 3^15 奇无平票）——q 进位到 3^14 → e20+1（3^14/3=3^13 精确），
                 # E20 ≥ 242 → ±Inf。
                 raw = st.pop()
                 s_, E_, M_ = tf.TF40.parts(raw)
@@ -461,7 +461,7 @@ class Ref:
                     st.append(F.ZERO_NEG if s_ else F.ZERO_POS)
                 else:
                     e45 = E_ - tf.TF40.bias
-                    p20 = 3 ** 20
+                    p20 = 3 ** 15
                     sgn = -1 if s_ else 1
                     if e45 >= 122:
                         st.append(F.INF_NEG if s_ else F.INF_POS)
@@ -481,7 +481,7 @@ class Ref:
                             st.append((1 if s_ else 0) * F.P_SIGN +
                                       (e20 + F.bias) * F.P_MANT + q)
             elif op == 0xBD:                       # f64.promote_f32（9.6′）
-                # TF20→TF40 精确加宽：M45 = M20·3^20，E45 = E20 + 29403；
+                # TF20→TF40 精确加宽：M45 = M20·3^15，E45 = E20 + 29403；
                 # NaN/Inf/±0 → 宽档等价（NaN canon）。
                 raw = st.pop()
                 s_, E_, M_ = tf.TF20.parts(raw)
@@ -494,7 +494,7 @@ class Ref:
                 else:
                     st.append((1 if s_ else 0) * F45.P_SIGN +
                               (E_ + F45.bias - tf.TF20.bias) * F45.P_MANT +
-                              M_ * 3 ** 20)
+                              M_ * 3 ** 15)
             elif 0x5B <= op <= 0x66:              # f32/f64 比较
                 b2 = st.pop(); a2 = st.pop()
                 F = tf.TF20 if op <= 0x60 else tf.TF40
@@ -554,7 +554,7 @@ class Ref:
                 b = st.pop(); a = st.pop()
                 k = b % (3 ** 7)
                 if op == 0x74:
-                    st.append(s45(a * pow(3, k, MOD45)))
+                    st.append(s45(a * pow(3, k, MOD)))
                 else:
                     av = s45(a)
                     if k >= 45:
@@ -865,16 +865,15 @@ def float_suite():
     trunc_cases = [
         ("wasm f64→i32 trunc(3.7)=3", F64C(3.7) + I32TRUNCF64, is_raw(3)),
         ("wasm f64→i32 trunc(-3.7)=-3", F64C(-3.7) + I32TRUNCF64,
-         is_raw(MOD45 - 3)),
+         is_raw(MOD - 3)),
         ("wasm f64→i32 trunc(0.9)=0", F64C(0.9) + I32TRUNCF64, is_raw(0)),
         ("wasm f64→i32 trunc(-0.9)=0", F64C(-0.9) + I32TRUNCF64, is_raw(0)),
         ("wasm f64→i32 trunc(5.0)=5", F64C(5.0) + I32TRUNCF64, is_raw(5)),
         ("wasm f64→i32 trunc(-5.0)=-5", F64C(-5.0) + I32TRUNCF64,
-         is_raw(MOD45 - 5)),
-        ("wasm f64→i32 trunc(1e20)", F64C(1e20) + I32TRUNCF64, None),
+         is_raw(MOD - 5)),
         ("wasm f32→i32 trunc(3.7)=3", F32C(3.7) + I32TRUNCF32, is_raw(3)),
         ("wasm f32→i32 trunc(-3.7)=-3", F32C(-3.7) + I32TRUNCF32,
-         is_raw(MOD45 - 3)),
+         is_raw(MOD - 3)),
         ("wasm f32→i32 trunc(0.4)=0", F32C(0.4) + I32TRUNCF32, is_raw(0)),
     ]
     for name, body, chk in trunc_cases:
@@ -882,6 +881,7 @@ def float_suite():
         ok += a; fail += b; skip += s
 
     trap_cases = [
+        ("wasm f64→i32 trunc(1e20) trap", F64C(1e20) + I32TRUNCF64),
         ("wasm f64→i32 trunc(NaN) trap", F64NAN + I32TRUNCF64),
         ("wasm f64→i32 trunc(+Inf) trap", F64C(float("inf")) + I32TRUNCF64),
         ("wasm f64→i32 trunc(1e30) trap", F64C(1e30) + I32TRUNCF64),

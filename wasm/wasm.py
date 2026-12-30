@@ -14,8 +14,8 @@
         类型    本切片定义            保真成本（按指令）
         i8      1 tryte（5 trit）     store/load 各一次边界判定
         i16     未支持                需显式 mod 2^16
-        i32     45 trit + 显式规整     add/sub 各 2 条、mul 11 条
-        i64     未支持                45 trit 装得下，回绕另计
+        i32     40 trit + 显式规整     add/sub 各 2 条、mul 11 条
+        i64     未支持                40 trit 装得下，回绕另计
 
     2^32 不是 3 的幂，任何三进制字宽都无法无损表示 i32 全域；所以这里没有"少几个值"
     的亏损账，只有"要不要花指令模拟 mod 2^32"的选择。
@@ -57,12 +57,12 @@ TABLE_BASE     = 196608          # 函数指针表区（每表一段：基址顺
 TYPE_BASE      = 229376          # 类型哨兵区基址（每表 TYPE_STRIDE 一段）
 TYPE_STRIDE    = 4096            # 类型哨兵区每表步长（1 tryte/项；0=null 哨兵，
                                  # 真类型 = typeidx+1 存储——typeidx 0 合法不可作哨兵）
-RESULT_ADDR    = 180             # _start 把入口返回值 SW 到这里（9 tryte 全宽，
+RESULT_ADDR    = 180             # _start 把入口返回值 SW 到这里（8 tryte 全宽，
                                  # 200 以下是自由区：0-26 零页保留、数据段 200 起）
 GLOBAL_BASE   = 262144          # 全局变量区
 STACK_BASE    = 270336          # 栈起点（向上增长）
-WORD          = 9               # 1 word = 9 tryte
-MOD45         = 3 ** 45
+WORD          = 8               # 1 word = 8 tryte（ADR-01 v2：40-trit 字）
+MOD           = 3 ** 40
 
 I31, I32, NI31 = 2**31, 2**32, -(2**31)
 
@@ -422,7 +422,7 @@ class Gen:
         return f"__{p}_{self.uid}"
 
     def li(self, rd, v):
-        """45-trit 常数装入：小值 ADDI，大值走平衡 2187 进制展开。"""
+        """40-trit 常数装入：小值 ADDI，大值走平衡 2187 进制展开。"""
         if -1093 <= v <= 1093:
             self.L(f"    ADDI {rd}, zero, {v}")
             return
@@ -656,7 +656,7 @@ class Gen:
         self.h -= 2
         i0, i1 = self.h, self.h + 1
         self.kill(i1)
-        # 档位助记符：TF45 用无后缀，TF20 用 .S
+        # 档位助记符：TF40 用无后缀，TF20 用 .S
         mn = op_name if vt == F64 else op_name + ".S"
         self.L(f"    FLW {FT0}, {self.slot(i0)}(s0)")
         self.L(f"    FLW {FT1}, {self.slot(i1)}(s0)")
@@ -717,7 +717,7 @@ class Gen:
     # raw = ps（−0）归负侧，无边界假阳。
     def f_absneg(self, op, vt):
         """abs/neg：顶 trit 判号 → 剥号（abs）/ 翻号（neg）。"""
-        T1 = 3 ** 44 if vt == F64 else 3 ** 19
+        T1 = 3 ** 39 if vt == F64 else 3 ** 19
         self.h -= 1
         i0 = self.h
         self.L(f"    LW t0, {self.slot(i0)}(s0)")
@@ -743,7 +743,7 @@ class Gen:
 
     def f_copysign(self, vt):
         """copysign：幅 = a 剥号；号 = b 顶 trit。(a % ps) + (b // ps)·ps。"""
-        T1 = 3 ** 44 if vt == F64 else 3 ** 19
+        T1 = 3 ** 39 if vt == F64 else 3 ** 19
         self.h -= 2
         ia, ib = self.h, self.h + 1
         self.L(f"    LW t0, {self.slot(ia)}(s0)")
@@ -771,7 +771,7 @@ class Gen:
         + 尾零 trit 重归一（q ≤ PN，单向上调 ≤ k1 次）。sh > k1+1 clamp 不建
         den（v < 1/3）：trunc/nearest → ±0；floor 负 → −1；ceil 正 → +1。
         参考语义 = e2e 解释器 round 分支。"""
-        k1 = 33 if vt == F64 else 13
+        k1 = 28 if vt == F64 else 13
         bias = 29524 if vt == F64 else 121
         ET = 10 if vt == F64 else 5
         PS = 3 ** (k1 + 1 + ET)
@@ -912,9 +912,9 @@ class Gen:
         （min 保 −0 / max 保 +0）；FLT 数值选边（原 raw 直传，符号随行）——
         min 选小者 / max 选大者（分支目标按 is_min 对调）。"""
         is_min = op in (0x96, 0xA4)
-        T1 = 3 ** 44 if vt == F64 else 3 ** 19
+        T1 = 3 ** 39 if vt == F64 else 3 ** 19
         EMAX = 59048 if vt == F64 else 242
-        MB = 34 if vt == F64 else 14
+        MB = 29 if vt == F64 else 14
         INF_POS = EMAX * (3 ** MB)
         NANR = INF_POS + 1
         self.h -= 2
@@ -984,20 +984,20 @@ class Gen:
 
     def f_trunc_s(self, vt):
         """i32/i64.trunc_f32_s/f64_s（9.5，§九 i64=原生 word 同语义）：float
-        → word 向零截断。NaN/Inf/|v| ≥ 3^45/2 → __wasm_trap（exit 134）。
-        越界阈值精确到灰带 e=44：THRESH = (bias+44)·PM + ceil(HALF/3^(44−k1))
+        → word 向零截断。NaN/Inf/|v| ≥ 3^40/2 → __wasm_trap（exit 134）。
+        越界阈值精确到灰带 e=39：THRESH = (bias+39)·PM + ceil(HALF/3^(39−k1))
         （e ≤ 43 恒 < HALF 恒界内；e ≥ 45 恒越界；NaN E=max_exp 同捕）。
         e ≥ k1 整乘 ≤10 次 ×3；e < k1 den 循环除 ≤33 次——纯整数面，
-        不发 FCVT（VM FCVT 钉 TF45 且 NaN/Inf int() 崩）。"""
-        k1 = 33 if vt == F64 else 13
+        不发 FCVT（VM FCVT 钉 TF45 旧口径且 NaN/Inf int() 崩）。"""
+        k1 = 28 if vt == F64 else 13
         bias = 29524 if vt == F64 else 121
         ET = 10 if vt == F64 else 5
         PS = 3 ** (k1 + 1 + ET)
         PM = 3 ** (k1 + 1)
         BK1 = bias + k1
-        HALF = (3 ** 45) // 2
-        T = -(-HALF // 3 ** (44 - k1))            # ceil(HALF / 3^(44−k1))
-        THRESH = (bias + 44) * PM + T
+        HALF = (3 ** 40) // 2
+        T = -(-HALF // 3 ** (39 - k1))            # ceil(HALF / 3^(39−k1))
+        THRESH = (bias + 39) * PM + T
         self.h -= 1
         i0 = self.h
         self.L(f"    LW t0, {self.slot(i0)}(s0)")
@@ -1065,14 +1065,14 @@ class Gen:
         整数域归一化：÷3 带进位（rem=2 进位 = round-half-up；三进制无平票
         ⇒ 与 half-even 等价）直到 < PM，×3 降指数直到 ≥ PN；E = BK1 + j。
         参考同构对拍（encode() 的 double 往返在 |v| > 2^53 不可信）。"""
-        k1 = 33 if vt == F64 else 13
+        k1 = 28 if vt == F64 else 13
         bias = 29524 if vt == F64 else 121
         ET = 10 if vt == F64 else 5
         PS = 3 ** (k1 + 1 + ET)
         PM = 3 ** (k1 + 1)
         PN = 3 ** k1
         BK1 = bias + k1
-        HALF = (3 ** 45) // 2
+        HALF = (3 ** 40) // 2
         self.h -= 1
         i0 = self.h
         t0 = self.read(i0, "t0")                  # 整数常量驻留寄存器，勿裸 LW
@@ -1137,19 +1137,19 @@ class Gen:
         self.h += 1
 
     def f_demote(self):
-        """f32.demote_f64（9.6′）：TF45→TF20 整数域重归一。
+        """f32.demote_f64（9.6′）：TF40→TF20 整数域重归一。
         NaN/Inf/±0 → 窄档等价（NaN canon）；e45 ≥ 121 → ±Inf（E20 ≥ 242 =
         Inf/NaN 面，encode 同规）；e45 ≤ −121 → ±0（v < 半最小正规）；
-        其余 M20 = round(M45/3^20)（rem·2 ≥ P20 进位，3^20 奇无平票），
+        其余 M20 = round(M45/3^15)（rem·2 ≥ P20 进位，3^15 奇无平票），
         q 进位到 3^14 → E20+1（3^14/3=3^13 精确）。参考同构对拍。"""
-        PS45 = 3 ** 44
-        PM45 = 3 ** 34
-        INF45 = 59048 * 3 ** 34
+        PS45 = 3 ** 39
+        PM45 = 3 ** 29
+        INF45 = 59048 * 3 ** 29
         BK45 = 29524
         PS20 = 3 ** 19
         PM20 = 3 ** 14
         PN20 = 3 ** 13
-        P20 = 3 ** 20
+        P20 = 3 ** 15
         INF20 = 242 * 3 ** 14
         NAN20 = INF20 + 1
         self.h -= 1
@@ -1208,7 +1208,7 @@ class Gen:
         self.li("t2", PM20)
         self.li("s3", P20)
         self.L("    REM t5, t1, s3")              # rem（除前取）
-        self.L("    DIV t1, t1, s3")              # M45 //= 3^20
+        self.L("    DIV t1, t1, s3")              # M45 //= 3^15
         self.L("    ADD t5, t5, t5")              # 2·rem
         self.L("    SLTU t5, t5, s3")             # 1 ⟺ 2rem < P20 → 不进位
         cr = self.lab("dm")
@@ -1245,15 +1245,15 @@ class Gen:
         self.h += 1
 
     def f_promote(self):
-        """f64.promote_f32（9.6′）：TF20→TF45 精确加宽：M45 = M20·3^20
+        """f64.promote_f32（9.6′）：TF20→TF40 精确加宽：M45 = M20·3^15
         （一条 MUL），E45 = E20 + 29403；NaN/Inf/±0 → 宽档等价（NaN canon）。
         无舍入（宽尾码严格包含窄尾码）。参考同构对拍。"""
         PS20 = 3 ** 19
         PM20 = 3 ** 14
         INF20 = 242 * 3 ** 14
-        PS45 = 3 ** 44
-        PM45 = 3 ** 34
-        INF45 = 59048 * 3 ** 34
+        PS45 = 3 ** 39
+        PM45 = 3 ** 29
+        INF45 = 59048 * 3 ** 29
         NAN45 = INF45 + 1
         self.h -= 1
         i0 = self.h
@@ -1296,8 +1296,8 @@ class Gen:
         self.L("    ADD t3, t3, s3")              # E45
         self.li("t2", PM45)
         self.L("    MUL t5, t3, t2")              # E45·PM45
-        self.li("s3", 3 ** 20)
-        self.L("    MUL t1, t1, s3")              # M45 = M20·3^20
+        self.li("s3", 3 ** 15)
+        self.L("    MUL t1, t1, s3")              # M45 = M20·3^15
         self.L("    ADD t0, t1, t5")
         self.L(f"{sig}:")
         sigd = self.lab("pr")
@@ -1373,8 +1373,8 @@ class Gen:
 
         self.L(f"{name}:")
         self.L("    SW s0, 0(sp)")
-        self.L("    SW ra, 9(sp)")
-        self.L("    ADDI s0, sp, 18")
+        self.L("    SW ra, 8(sp)")
+        self.L("    ADDI s0, sp, 16")
         frame_at = len(self.lines)
         self.L("    __FRAME__")
         for i in range(len(params)):
@@ -1397,11 +1397,11 @@ class Gen:
             if r != "a0":
                 self.L(f"    ADDI a0, {r}, 0")
         self.L(f"{self.ret}:")
-        self.L("    ADDI sp, s0, -18")
-        self.L("    LW ra, 9(sp)")
+        self.L("    ADDI sp, s0, -16")
+        self.L("    LW ra, 8(sp)")
         self.L("    LW s0, 0(sp)")
         self.L("    JALR zero, 0(ra)")
-        size = 18 + (self.nlocals + self.maxh) * WORD
+        size = 16 + (self.nlocals + self.maxh) * WORD
         self.frames.append((frame_at, size))
         return name
 
@@ -1938,7 +1938,7 @@ class Gen:
             self.set(i)                            # 结果已 FSW 回槽，不驻留
             self.h += 1
             return p
-        if op == 0x28:                            # i32.load → 1 条 LW（原生 9 tryte word）
+        if op == 0x28:                            # i32.load → 1 条 LW（原生 8 tryte word）
             self.L(f"    LW {res}, 0(s3)")
             self.set(self.h)
             self.h += 1
@@ -2080,7 +2080,7 @@ def li_lines(rd, v):
 def compile_wasm(data, entry=None, args=None):
     """wasm 字节 → (汇编文本, 数据段 {地址: bytes}, 入口标签)。
 
-    args：入口形参初值（i32，按 s32 语义转 45-trit 有符号），_start 物化到
+    args：入口形参初值（i32，按 s32 语义转 40-trit 有符号），_start 物化到
     a0..a7（≤8，与 gen_func 的形参 ABI 一致）；返回值经 RESULT_ADDR 内存
     通道全宽写出（exit 通道 a0&0xFF 只有 8 bit，装不下 i32 结果）。"""
     mod = parse_module(data)
@@ -2148,15 +2148,15 @@ def compile_wasm(data, entry=None, args=None):
         segs[off] = bytearray(chunk)
     for i, (vt, mut, v) in enumerate(mod["globals"]):
         base = GLOBAL_BASE + i * WORD
-        u = v % MOD45
+        u = v % MOD
         for k in range(WORD):
             segs[base + k] = bytes([u % 243])
             u //= 243
     if g.used_float:
-        # P3：浮点常量池。IEEE 位模式已在编译期穿透成 TF raw（45-trit），
-        # 按 9 tryte 小端存进数据段；运行时 FLW 原样载入 freg。
+        # P3：浮点常量池。IEEE 位模式已在编译期穿透成 TF raw（40-trit），
+        # 按 8 tryte 小端存进数据段；运行时 FLW 原样载入 freg。
         for addr, raw in g.fconsts:
-            u = raw % MOD45
+            u = raw % MOD
             segs[addr] = bytearray((u // (243 ** i)) % 243 for i in range(WORD))
     return asm, segs, f"wasm_f{entry}"
 
