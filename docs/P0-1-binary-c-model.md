@@ -231,3 +231,9 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 - **无长串 strdup**（sl>120 探针零输出）
 **嫌疑排序**：① tcc_strdup_debug 的 strlen(str)——**str 指向未终止缓冲**（pstrncpy(buf,...) 的 buf 栈数组被 include 循环反复覆写、某调用点悬垂）；② 符号表查重 O(n²)；③ tccpp:1531 tcc_strdup(buf)（include 搜索循环）。
 **下轮首查**：tcc_strdup_debug 入口断点（打印 str 前 64 字节原始内容+caller），确认悬垂/未终止缓冲的写入者。工具：TRV_BREAK_PC+CMDS 脚本（r 命令可打印寄存器但 m 命令待验证）。
+
+## B1 熔断汇报（2026-12-31，按纪律未定性不改码）
+**第 1 步前提失效**：tri_link_driver（tri-link.c:1805）源码全文核查——**无 tcc_set_str 调用**（仅 argv 有界循环+tri_link_objects）、无死循环结构、纯二进制 C 逻辑正确。该归属为 **A1SYM 兜底归属第 4 次误配**（此前 build_got_entries/pstrncpy/tri_ld_read 同错）——**根因：-g 关闭时地址区间内的 static/未导出函数不进符号表，兜底归属到前一个 global 不可靠**。
+**当前唯二可信锚点**：① memcmp 窗口（507364-507424 连续 BGE 轨迹验证 ✓）；② flags=16 BIN 判定探针（[BIN] flags=16 实测 ✓——除法取模已修）。**死循环真实函数未锁定**。
+**可靠替代方案（下轮执行）**：① 修正反汇编器（读 vm.c 加载段确定 tryte→raw 映射，X 校准改为用 memcmp 窗口指令序列比对验证）；② 或给 vm 加 Inst 级 trace（预译码 Inst 已有，-D TRV_TRACE 打印每 N 步的 (pc, op, rd, rs1, rs2)——预译码后零成本）；③ 或恢复 -g/局部符号导出后重建 A1SYM。
+**二分结论（第 2 步）**：tri_link_driver 本身纯二进制 C 且逻辑正确——死循环在其调用的 tri_link_objects 内部或其它未定位函数。
