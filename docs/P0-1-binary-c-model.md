@@ -185,3 +185,8 @@ d) **not/and 63 位边界**：__bin_not(a,64)=2^63−1−a 域内精确（数学
 **32 步轨迹（当前布局）**：507364-507424 窗口=LOAD 栈槽(-48/-56(x8))→ADD→SD 回写→BGE 判定跳回——`for(i=0;i<n;i++)` 结构。**归属=memcmp [507324,507604)**（musl.c，opt-out native）。
 **机制**：memcmp 的 n 传入**巨大值**——某 CString size（BinInt 63 位 word）出现**下溢相位**（`size−1` 当 size=0 → 2^63−1≈9.2e18；或三值负数 word=3^40−k）→ 逐字节比较跑亿万次（i++ 每次前进，BGE 有符号对 0..2^62 等效——**非死循环是超长循环**）。
 **下轮首查**：memcmp 入口（507324）断点抓 (a=x10, b=x11, n=x12) + caller_ra——n 原始值直接指认下溢点调用者（候选：tokc.str.size−1 类/ cstr 管理）。**历史归属修正**：pstrncpy/build_got_entries/tri_ld_read 均为旧布局误配（本次 2227 符号表为准）。
+
+## B1 终定位（2026-12-31）：put_elf_str/strtab 相位错
+memcmp 入口现场（pc=506940 JAL → memcmp，steps=160630）：**a=x10=0（strtab data=NULL/空）、b=x11=22686（符号名）、n=x12=1**、ra=x1=301156 → **put_elf_str [301004,301176)**（ELF 字符串表写入）。
+**根因**：put_elf_str/strtab 管理在 63 位承载下 **strtab data/data_offset/size 出现三值负数相位**（比较偏移=0、某次 n=相位巨大值）→ memcmp/memcpy 超长循环（seed 编译 120M+ 步不完成）。同族：506812 memmove、507132 memset（三 mem 函数连排均可能受害）。
+**下轮修复单点**：put_elf_str（libtcc.c/tccelf.c）+ strtab section（dstrtab）的 data_offset/size 管理——探针打印 strtab->data_offset 逐步比对；预计与 tcc_add_symbol/ELF 输出的 section 头算术（BinInt 63 位）相关。修复后 g1.c 应编译直通 → TF40/Mini-Selfhost/T6b 级联解阻 → Tier1 303 全绿 → Z1。
