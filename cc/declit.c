@@ -462,7 +462,7 @@ static int trv_dl_scan(const char *s,int len,int allow_sep,TrvDlScan *st){
         st->n++;
         if(dot) st->sfrac++;
         if(st->n<=kmax){                          /* 层 2：M = M×10 + d，全程大数 */
-            if(trv_dl_mul_small(&st->m,10)||trv_dl_add_small(&st->m,(trv_dl_u64)d)) return TRV_DL_ERR_CAP;
+            if(trv_dl_mul_small(&st->m,10)||trv_dl_add_small(&st->m,(trv_dl_u64)d)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
             st->k++;
         }else if(st->n==kmax+1) st->tail_pos=i-1;
     }
@@ -584,42 +584,42 @@ static int trv_dl_compute(const TrvDlScan *st,const char *s,int len,TrvDlWork *w
     TrvDlBig *u,*v;
     int e,x=0,k1,guard,c,c2,cf=-1,up=0,E,delta,cdn,cup; trv_dl_u64 q,en,ed;
     e=trv_dl_e10(st);
-    if(trv_dl_top(num,&st->m)) return TRV_DL_ERR_CAP;
+    if(trv_dl_top(num,&st->m)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
     trv_dl_set_u(den,1);
-    if(e>=0){ if(trv_dl_mul_pow10(num,e)) return TRV_DL_ERR_CAP; }         /* 层 5：M × 10^E10 */
-    else if(trv_dl_mul_pow10(den,-e)) return TRV_DL_ERR_CAP;               /* 层 5：den = 10^|E10| */
+    if(e>=0){ if(trv_dl_mul_pow10(num,e)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */ }         /* 层 5：M × 10^E10 */
+    else if(trv_dl_mul_pow10(den,-e)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */               /* 层 5：den = 10^|E10| */
     k1=(trv_dl_bitlen(num)-trv_dl_bitlen(den))*6309/10000-28;              /* log3 粗估 */
-    if(k1>0){ if(trv_dl_mul_pow3(den,k1)) return TRV_DL_ERR_CAP; x-=k1; }
-    else if(k1<0){ if(trv_dl_mul_pow3(num,-k1)) return TRV_DL_ERR_CAP; x-=k1; }
+    if(k1>0){ if(trv_dl_mul_pow3(den,k1)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */ x-=k1; }
+    else if(k1<0){ if(trv_dl_mul_pow3(num,-k1)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */ x-=k1; }
     for(guard=0;;guard++){                                                  /* num ≥ den×3^29 → den×3 */
-        if(guard>=TRV_DL_LOOPMAX) return TRV_DL_ERR_LOOP;
-        trv_dl_copy(r,den); if(trv_dl_mul_pow3(r,29)) return TRV_DL_ERR_CAP;
+        if(guard>=TRV_DL_LOOPMAX) return TRV_DL_ERR_LOOP;  /* [dl-err] TRV_DL_ERR_LOOP */
+        trv_dl_copy(r,den); if(trv_dl_mul_pow3(r,29)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
         c=trv_dl_wcmp(num,r);
-        if(c==2) return TRV_DL_ERR_UNC;
+        if(c==2) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */
         if(c<0) break;
-        if(trv_dl_mul_pow3(den,1)) return TRV_DL_ERR_CAP;
+        if(trv_dl_mul_pow3(den,1)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
         x--;
     }
     for(guard=0;;guard++){                                                  /* num < den×3^28 → num×3 */
-        if(guard>=TRV_DL_LOOPMAX) return TRV_DL_ERR_LOOP;
-        trv_dl_copy(r,den); if(trv_dl_mul_pow3(r,28)) return TRV_DL_ERR_CAP;
+        if(guard>=TRV_DL_LOOPMAX) return TRV_DL_ERR_LOOP;  /* [dl-err] TRV_DL_ERR_LOOP */
+        trv_dl_copy(r,den); if(trv_dl_mul_pow3(r,28)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
         c=trv_dl_wcmp(num,r);
-        if(c==2) return TRV_DL_ERR_UNC;
+        if(c==2) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */
         if(c>=0) break;
-        if(trv_dl_mul_pow3(num,1)) return TRV_DL_ERR_CAP;
+        if(trv_dl_mul_pow3(num,1)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
         x++;
     }
     /* 窗口路径的尺度对齐：Δ = sh(num) − sh(den)。num 丢掉的 limb 多，尺度粗；给它低位补 Δ 个零 limb
      * 换到 den 的尺度（只搬下界，误差界各按自己的尺度用）。真值之比 ∈ [3^28, 3^29) 给出位数差
      * 52–54，而满窗的存储位数 ∈ [97, 128]：Δ 只能是 0、1、2，负数到不了——出现即当作判定不了。 */
     u=num; v=den; delta=num->sh-den->sh;
-    if(delta<0) return TRV_DL_ERR_UNC;
-    if(delta>0){ if(trv_dl_rescale(nc,num,delta)) return TRV_DL_ERR_UNC; u=nc; }
-    if(trv_dl_divmod(u,v,vn,r,rem,&q)) return TRV_DL_ERR_DIV;               /* q = floor(r)，rem = r − q */
+    if(delta<0) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */
+    if(delta>0){ if(trv_dl_rescale(nc,num,delta)) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */ u=nc; }
+    if(trv_dl_divmod(u,v,vn,r,rem,&q)) return TRV_DL_ERR_DIV;  /* [dl-err] TRV_DL_ERR_DIV */               /* q = floor(r)，rem = r − q */
     if(q>TRV_DL_P29) return (num->err||den->err)?TRV_DL_ERR_UNC:TRV_DL_ERR_DIV;   /* 窗口：下界之比贴到 3^29 */
     en=num->err; ed=den->err;
     if(en==0&&ed==0){                                                       /* 两边都精确：2·rem 对 den */
-        trv_dl_copy(r,rem); if(trv_dl_mul_small(r,2)) return TRV_DL_ERR_CAP;
+        trv_dl_copy(r,rem); if(trv_dl_mul_small(r,2)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
         c2=trv_dl_cmp(r,den);                                               /* 没有尾部：2·rem == den 即精确平局 */
         if(c2>0) up=1;
         else if(st->n>st->k){ cf=trv_dl_tail_cmp(st,s,len,c2,den,num,nc,vn,r,rem); if(cf<=-2) return -cf; }
@@ -634,14 +634,14 @@ static int trv_dl_compute(const TrvDlScan *st,const char *s,int len,TrvDlWork *w
          * 两条都不成立 = 真值区间跨过舍入边界，落回精确路径。下界之比掉出 [3^28, 3^29)、
          * 相对误差界大得反常，同样落回。 */
         trv_dl_limb eb[2*(TRV_DL_WIN+2)],one[1]; TrvDlBig enb,edb,x; int i;
-        if(q<TRV_DL_P28) return TRV_DL_ERR_UNC;
-        if(en>=TRV_DL_ERRBIG||ed>=TRV_DL_ERRBIG) return TRV_DL_ERR_UNC;
+        if(q<TRV_DL_P28) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */
+        if(en>=TRV_DL_ERRBIG||ed>=TRV_DL_ERRBIG) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */
         trv_dl_init(&enb,eb,TRV_DL_WIN+2); trv_dl_init(&edb,eb+TRV_DL_WIN+2,TRV_DL_WIN+2);
         trv_dl_init(&x,one,1); x.n=1;
-        if(trv_dl_errbig(&enb,num)||trv_dl_errbig(&edb,den)) return TRV_DL_ERR_UNC;   /* εn < enb，εd < edb */
+        if(trv_dl_errbig(&enb,num)||trv_dl_errbig(&edb,den)) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */   /* εn < enb，εd < edb */
         trv_dl_copy(r,rem);                                                 /* 必降：enb 在 num 的尺度上，换到 den 的尺度要移 Δ 个 limb */
-        for(i=0;i<enb.n;i++){ one[0]=enb.w[i]; if(trv_dl_mac(r,&x,1,delta+i)) return TRV_DL_ERR_CAP; }
-        if(trv_dl_mul_small(r,2)) return TRV_DL_ERR_CAP;
+        for(i=0;i<enb.n;i++){ one[0]=enb.w[i]; if(trv_dl_mac(r,&x,1,delta+i)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */ }
+        if(trv_dl_mul_small(r,2)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
         cdn=(trv_dl_cmp(r,v)<=0);
         trv_dl_zero(r);                                                     /* 必升：p = edb×q */
         {   trv_dl_limb ql[4]; int nq=0,j; trv_dl_u64 t=q;
@@ -649,20 +649,20 @@ static int trv_dl_compute(const TrvDlScan *st,const char *s,int len,TrvDlWork *w
             for(i=0;i<edb.n;i++){
                 one[0]=edb.w[i];
                 for(j=0;j<nq;j++)
-                    if(trv_dl_mac(r,&x,ql[j],i+j)) return TRV_DL_ERR_CAP;
+                    if(trv_dl_mac(r,&x,ql[j],i+j)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
             }
         }
         cup=0;
         if(trv_dl_cmp(rem,r)>=0){
             trv_dl_sub(rem,r);
             trv_dl_copy(vn,v);
-            if(trv_dl_mul_small(rem,2)) return TRV_DL_ERR_CAP;
-            for(i=0;i<edb.n;i++){ one[0]=edb.w[i]; if(trv_dl_mac(vn,&x,1,i)) return TRV_DL_ERR_CAP; }
+            if(trv_dl_mul_small(rem,2)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */
+            for(i=0;i<edb.n;i++){ one[0]=edb.w[i]; if(trv_dl_mac(vn,&x,1,i)) return TRV_DL_ERR_CAP;  /* [dl-err] TRV_DL_ERR_CAP */ }
             c2=trv_dl_cmp(rem,vn);
             cup=TRV_DL_TIE_UP?(c2>=0):(c2>0);
         }
         if(cup) up=1;
-        else if(!cdn) return TRV_DL_ERR_UNC;
+        else if(!cdn) return TRV_DL_ERR_UNC;  /* [dl-err] TRV_DL_ERR_UNC */
     }
     if(up) q++;
     if(q>=TRV_DL_P29){ q=TRV_DL_P28; x--; }                                 /* 进位：值 = q×3^(−x) */
@@ -704,6 +704,8 @@ static int trv_declit_win(const TrvDlScan *st,const char *s,int len,TrvDlOut *ou
  * 外部链接：这是两处包含者唯一该调的函数，也是本文件唯一对外的符号（其余全是 static）——
  * 实现标准锁 A 第 1 列把每个模块 .c 单独 -std=c23 -Werror 编译一遍，纯 static 的文件会报 unused function。 */
 int trv_declit(const char *s,int len,int allow_sep,TrvDlOut *out){
+    if(getenv("TRV_DL_TRACE")) fprintf(stderr,"[dl] entry err_prev=%d
+",TRV_DL_ERR_CAP);
     trv_dl_limb mb[TRV_DL_KLIMBS];
     TrvDlScan st; int rc,mag;
     trv_dl_init(&st.m,mb,TRV_DL_KLIMBS);           /* 直接初始化，不经结构体赋值：tri-tcc 把它降级成 memmove 库调用 */
