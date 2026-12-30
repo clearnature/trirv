@@ -373,21 +373,21 @@ static void t_layout(void)
     f[1].name = "b"; f[1].type = t2;
     f[2].name = "c"; f[2].type = ch;
     s = type_struct(c, "ls", 0, f, 3, 1);
-    CK(type_size(s) == 27 && type_align(s) == 9);
-    CK(type_field_offset(s, 0) == 0 && type_field_offset(s, 1) == 12 && type_field_offset(s, 2) == 18);
+    CK(type_size(s) == 24 && type_align(s) == 8);   /* 40-trit：槽制 8 tryte/成员 */
+    CK(type_field_offset(s, 0) == 0 && type_field_offset(s, 1) == 8 && type_field_offset(s, 2) == 16);
     u = type_struct(c, "lu", 1, f, 3, 1);
-    CK(type_size(u) == 9 && type_field_offset(u, 2) == 0 && type_field_offset(u, 1) == 0);
+    CK(type_size(u) == 8 && type_field_offset(u, 2) == 0 && type_field_offset(u, 1) == 0);
     e = type_struct(c, "le", 0, NULL, 0, 1);
     CK(type_size(e) == 0);                               /* 完整但无成员：尺寸 0（现状） */
     f[0].type = NULL;                                    /* 成员类型缺失：放置时跳过 */
     z = type_struct(c, "lz", 0, f, 1, 1);
-    CK(type_size(z) == 9);
+    CK(type_size(z) == 8);
     bf = type_bitfield(c, i, 3, 7);
     f[0].type = bf;
     sb = type_struct(c, "lb", 0, f, 1, 1);
     CK(type_field_offset(sb, 0) == 0 && type_struct_info(sb)->fields[0].bit_pos == 3);
     CK(type_struct_info(sb)->fields[0].bit_size == 7);
-    CK(type_align(t2) == 4 && type_size(type_bitint(c, 100, 1)) == 18 && type_size(type_bitint(c, 64, 0)) == 9);
+    CK(type_align(t2) == 4 && type_size(type_bitint(c, 100, 1)) == 16 && type_size(type_bitint(c, 64, 0)) == 8);
     CK(type_bit_pos(bf) == 3 && type_bit_size(bf) == 7 && type_bit_width(bf) == 0);
     CK(type_is_vla(type_array(c, i, 4, 1)) == 1 && type_size(type_array(c, i, 4, 1)) == 0);
     CK(type_align(type_array(c, t2, 2, 0)) == 4);        /* 数组对齐取元素对齐 */
@@ -652,9 +652,9 @@ static void t_m1_class(void)
     CK(type_vslot_add(c, s, "v01") == -1 && type_vslot_add(c, s, NULL) == -1 && type_vslot_count(s) == 2);
     CK(type_vslot_find(s, "nope") == -1 && type_vslot_find(s, NULL) == -1 && type_vslot_find(NULL, "x") == -1);
     /* 基类表：类型 + 偏移，声明序 */
-    CK(type_super_add(c, s, b, 18) == 0);
-    CK(type_super_add(c, s, d, 27) == 1);
-    CK(type_super_count(s) == 2 && type_super_type(s, 0) == b && type_super_offset(s, 1) == 27);
+    CK(type_super_add(c, s, b, 16) == 0);
+    CK(type_super_add(c, s, d, 24) == 1);
+    CK(type_super_count(s) == 2 && type_super_type(s, 0) == b && type_super_offset(s, 1) == 24);
     CK(type_super_type(s, 2) == NULL && type_super_type(s, -1) == NULL && type_super_offset(s, 2) == 0);
     CK(type_super_add(c, s, NULL, 0) == -1 && type_super_add(c, s, i, 0) == -1 && type_super_count(s) == 2);
     /* 非平凡析构 */
@@ -689,7 +689,7 @@ static void t_m1_class(void)
         d2 = type_struct(c2, "D", 0, g, 2, 1);
         /* 另一个上下文里的同名类、同样的元数据 */
         s2 = mkclass(c2, "S", g, 2, 2, 1);
-        CK(type_super_add(c2, s2, b2, 18) == 0 && type_super_add(c2, s2, d2, 27) == 1);
+        CK(type_super_add(c2, s2, b2, 16) == 0 && type_super_add(c2, s2, d2, 24) == 1);
         CK(type_class_same(s, s2) && type_class_same(s2, s));
         CK(!type_compatible(s2, s) && type_struct_same(s2, s));      /* 类型层面仍是两套定义 */
         s3 = type_struct(c2, "S3", 0, g, 2, 1);                         /* 只差槽名 */
@@ -814,7 +814,7 @@ static void t_c1_opaque(void)
     CK(type_opaque_name(i) == NULL && type_opaque_name(NULL) == NULL);
     CK(type_opaque(NULL, "x") == NULL && type_opaque(c, NULL) == NULL && type_opaque(c, "") == NULL);
     /* 布局按一个字；不是聚合体、不是引用、不是毒化 */
-    CK(type_size(va) == 9 && type_align(va) == 9 && type_quals(va) == 0 && !type_is_volatile(va));
+    CK(type_size(va) == 8 && type_align(va) == 8 && type_quals(va) == 0 && !type_is_volatile(va));
     CK(!type_is_error(va) && !type_is_ref(va) && !type_is_vla(va) && type_struct_info(va) == NULL);
     CK(type_nparams(va) == 0 && type_member_class(va) == NULL && type_ret(va) == NULL);
     /* 打印名字本身；包一层指针 / 数组之后与基本类型同一写法 */
@@ -822,7 +822,7 @@ static void t_c1_opaque(void)
     p = type_ptr(c, va, 0);
     a = type_array(c, va, 3, 0);
     CK(p != NULL && a != NULL && eqs(p, "va_list*") && eqs(a, "va_list[3]"));
-    CK(type_size(p) == 9 && type_size(a) == 27 && type_base(p) == va && type_base(a) == va);
+    CK(type_size(p) == 8 && type_size(a) == 24 && type_base(p) == va && type_base(a) == va);
     /* 驻留：同名同类型；异名不同类型 */
     CK(type_ptr(c, type_opaque(c, "va_list"), 0) == p);
     CK(type_ptr(c, au, 0) != p && !type_compatible(type_ptr(c, au, 0), p));
@@ -831,7 +831,7 @@ static void t_c1_opaque(void)
     CK(!type_compatible(va, au) && !type_compatible(va, i) && !type_compatible(va, NULL));
     /* 限定副本：带 volatile，名字与布局不变 */
     q = type_qualified(c, va, TQ_VOLATILE);
-    CK(q != NULL && q != va && type_is_volatile(q) && type_size(q) == 9 && eqs(q, "va_list"));
+    CK(q != NULL && q != va && type_is_volatile(q) && type_size(q) == 8 && eqs(q, "va_list"));
     CK(type_compatible(q, va));
     /* 作返回类型与形参类型都构造得出 */
     pa[0] = va;
@@ -941,7 +941,7 @@ static void t_arena_ctx(void)
     s = type_struct_incomplete(c, "S", 0);
     CK(type_class_set(c, s) && type_vslot_add(c, s, "run") == 0);
     CK(type_struct_complete(c, s, fld, 2));
-    CK(type_size(s) == 18 && type_vslot_find(s, "run") == 0);
+    CK(type_size(s) == 16 && type_vslot_find(s, "run") == 0);
     CK(type_struct_complete(NULL, s, fld, 2) == 0);
     CK(type_struct_complete(c, NULL, fld, 2) == 0);
     CK(type_vslot_add(NULL, s, "x") == -1 && type_super_add(NULL, s, s, 0) == -1);
@@ -1038,20 +1038,20 @@ int main(void)
     Type *d = type_basic(ctx, TY_DOUBLE);
 
     CK(type_size(ch) == 1 && type_align(ch) == 1);
-    CK(type_size(i) == 9 && type_align(i) == 9);
-    CK(type_size(u) == 9 && type_size(ll) == 9);
-    CK(type_size(f) == 9 && type_size(d) == 9);
+    CK(type_size(i) == 8 && type_align(i) == 8);
+    CK(type_size(u) == 8 && type_size(ll) == 8);
+    CK(type_size(f) == 8 && type_size(d) == 8);
 
     Type *pi = type_ptr(ctx, i, 0);
     CK(type_kind(pi) == TY_PTR);
-    CK(type_size(pi) == 9 && type_align(pi) == 9);
+    CK(type_size(pi) == 8 && type_align(pi) == 8);
     CK(type_base(pi) == i);
     CK(pi == type_ptr(ctx, i, 0));
     CK(pi != type_ptr(ctx, i, TQ_CONST));
 
     Type *a = type_array(ctx, i, 3, 0);
     CK(type_kind(a) == TY_ARRAY);
-    CK(type_size(a) == 27 && type_align(a) == 9);
+    CK(type_size(a) == 24 && type_align(a) == 8);
     CK(type_array_len(a) == 3 && !type_is_vla(a));
     CK(type_base(a) == i);
 
@@ -1070,30 +1070,30 @@ int main(void)
     fs[1].bit_size = 0;
     Type *st = type_struct(ctx, "S", 0, fs, 2, 1);
     CK(type_kind(st) == TY_STRUCT);
-    CK(type_size(st) == 18 && type_align(st) == 9);
+    CK(type_size(st) == 16 && type_align(st) == 8);
     CK(type_field_offset(st, 0) == 0);
-    CK(type_field_offset(st, 1) == 9);
+    CK(type_field_offset(st, 1) == 8);
     CK(type_struct_same(st, type_struct(ctx, "S2", 0, fs, 2, 1)));
 
     Type *un = type_struct(ctx, "U", 1, fs, 2, 1);
     CK(type_kind(un) == TY_UNION);
-    CK(type_size(un) == 9 && type_align(un) == 9);
+    CK(type_size(un) == 8 && type_align(un) == 8);
 
     Type *bf = type_bitfield(ctx, u, 3, 5);
     CK(type_kind(bf) == TY_BITFIELD);
     CK(type_bit_pos(bf) == 3 && type_bit_size(bf) == 5);
-    CK(type_size(bf) == 9 && type_align(bf) == 9);
+    CK(type_size(bf) == 8 && type_align(bf) == 8);
 
     Type *b64 = type_bitint(ctx, 64, 0);
     Type *b65 = type_bitint(ctx, 65, 0);
     Type *b512 = type_bitint(ctx, 512, 0);
     Type *b4096 = type_bitint(ctx, 4096, 0);
     CK(type_kind(b64) == TY_BITINT && type_bit_width(b64) == 64);
-    CK(type_size(b64) == 9);
-    CK(type_size(b65) == 18);
-    CK(type_size(b512) == 72);
-    CK(type_size(b4096) == 576);
-    CK(type_align(b512) == 9);
+    CK(type_size(b64) == 8);
+    CK(type_size(b65) == 16);
+    CK(type_size(b512) == 64);
+    CK(type_size(b4096) == 512);
+    CK(type_align(b512) == 8);
     CK(b512 != type_bitint(ctx, 512, 1));
 
     Type *params[2] = { i, ch };
@@ -1124,7 +1124,7 @@ int main(void)
         int pos = 0;
         CK(decl_parse(ctx, i, t, 5, &pos, 0, &r));
         CK(type_kind(r.type) == TY_ARRAY);
-        CK(type_size(r.type) == 27);
+        CK(type_size(r.type) == 24);
         CK(type_kind(type_base(r.type)) == TY_PTR);
         CK(!strcmp(r.name, "a"));
     }
@@ -1140,7 +1140,7 @@ int main(void)
         CK(decl_parse(ctx, i, t, 7, &pos, 0, &r));
         CK(type_kind(r.type) == TY_PTR);
         CK(type_kind(type_base(r.type)) == TY_ARRAY);
-        CK(type_size(type_base(r.type)) == 27);
+        CK(type_size(type_base(r.type)) == 24);
     }
     {
         DeclToken t[] = {
@@ -1212,11 +1212,11 @@ int main(void)
         nf[1].bit_pos = 0;
         nf[1].bit_size = 0;
         CK(type_struct_complete(ctx, node, nf, 2));
-        CK(type_size(node) == 18);
+        CK(type_size(node) == 16);
         CK(type_from_string(ctx, "struct Node", node_cb) == node);
-        CK(type_size(type_from_string(ctx, "int*[3]", node_cb)) == 27);
-        CK(type_size(type_from_string(ctx, "int[3]*", node_cb)) == 9);
-        CK(type_size(type_from_string(ctx, "unsigned", node_cb)) == 9);
+        CK(type_size(type_from_string(ctx, "int*[3]", node_cb)) == 24);
+        CK(type_size(type_from_string(ctx, "int[3]*", node_cb)) == 8);
+        CK(type_size(type_from_string(ctx, "unsigned", node_cb)) == 8);
         CK(type_size(type_from_string(ctx, "__tint2", node_cb)) == 4);
         CK(type_size(type_from_string(ctx, "__tbool", node_cb)) == 1);
         {

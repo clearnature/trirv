@@ -16,7 +16,7 @@ CASES = [
     ("typedef 数组", r'''
 typedef int A3[3];
 int main(void){ A3 a; a[2]=7; return (int)sizeof(A3)+a[2]; }
-''', 34),
+''', 31),   # 40-trit：int[3]=3 槽×8
     ("typedef 指针", r'''
 typedef char *CP;
 int main(void){ char c=5; CP p=&c; return *p; }
@@ -24,19 +24,19 @@ int main(void){ char c=5; CP p=&c; return *p; }
     ("typedef 结构体", r'''
 typedef struct S { char c; int x; } S;
 int main(void){ S s; s.c=1; s.x=2; return (int)sizeof(S)+s.x; }
-''', 20),
+''', 18),   # S=2 槽×8
     ("多声明符", r'''
 int a[2], *p;
 int main(void){ int x=4; p=&x; a[1]=3; return (int)sizeof(a)+*p+a[1]; }
-''', 25),
+''', 23),  # a=2 槽×8
     ("typedef 指针数组", r'''
 typedef int *A2P[2];
 int main(void){ return (int)sizeof(A2P); }
-''', 18),
+''', 16),  # 2 指针槽×8
     ("typedef 多维", r'''
 typedef int A23[2][3];
 int main(void){ A23 a; a[1][2]=9; return (int)sizeof(A23)+a[1][2]; }
-''', 63),
+''', 57),  # 6 槽×8
 ]
 
 

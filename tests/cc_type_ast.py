@@ -49,8 +49,8 @@ def main():
         return 1
     rr = subprocess.run([VM, "-m", "100000000", out], cwd=ROOT,
                         capture_output=True, text=True, timeout=60)
-    if rr.returncode != 148:
-        print("FAIL run exit=%d want=148" % rr.returncode)
+    if rr.returncode != 135:   # 40-trit：3+1+2+4+5+6+7+2+40+24+40+1=135（槽制 8 tryte）
+        print("FAIL run exit=%d want=135" % rr.returncode)
         return 1
     print("trirv_cc AST Type* assert: PASS")
     return 0

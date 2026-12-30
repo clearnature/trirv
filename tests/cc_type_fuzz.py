@@ -23,17 +23,18 @@ KINDS = ["char", "int", "__tint2"]
 
 
 def size_align(ty):
+    # 40-trit 布局 = type.c 逐位口径：成员自然 size、放置对齐 tint2=4 / 其余=8、
+    # 数组 = 元素 size×n（元素紧排，不逐元素占槽）。
     if ty.endswith("]"):
         base = ty[:ty.rindex("[")]
         n = int(ty[ty.rindex("[") + 1:-1])
-        es, _ = size_align(base)
-        # TriRV 结构体成员：数组按 9 对齐；只有直接 __tint2 才是 4 对齐。
-        return es * n, 9
+        es, aln = size_align(base)
+        return es * n, aln
     if ty == "char":
-        return 1, 9
+        return 1, 1
     if ty == "__tint2":
         return 4, 4
-    return 9, 9
+    return 8, 8
 
 
 def gen_struct(rng, idx):
@@ -48,20 +49,19 @@ def gen_struct(rng, idx):
             ty = k
         fields.append(("f%d" % j, ty))
     off = 0
-    maxaln = 9
+    maxaln = 8
     desc = []
     for name, ty in fields:
-        sz, aln = size_align(ty)
-        if ty == "__tint2":
-            aln = 4
-        off = (off + aln - 1) // aln * aln
+        sz, ft_aln = size_align(ty)
+        place = 4 if ty == "__tint2" else 8     # type.c：放置对齐 tint2=4 档，其余 8
+        off = (off + place - 1) // place * place
         desc.append((name, ty, off))
         off += sz
-        if aln > maxaln:
-            maxaln = aln
+        if ft_aln > maxaln:
+            maxaln = ft_aln
     size = ((off + maxaln - 1) // maxaln) * maxaln
-    if size < 9:
-        size = 9
+    if fields and size < 8:
+        size = 8
     return {"name": "S%d" % idx, "fields": desc, "size": size}
 
 
