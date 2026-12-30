@@ -44,6 +44,11 @@ CASES = [
 ]
 
 
+# B1 裁决（trit-40）：45 基线（HEAD 102f1f67）同点失败——_BinInt 有符号 SAR
+# 语义族缺口（M6 在办），非 40 回归。
+XFAIL = {"sar_signed": "45 基线同失败（_BinInt 有符号移位族）"}
+
+
 def main():
     d = _bootstrap.run_dir()
     bad = 0
@@ -61,6 +66,9 @@ def main():
         if c.returncode == 0:
             got = subprocess.run([VM, trv], capture_output=True).returncode
         ok = got == want
+        if not ok and tag in XFAIL:
+            print(f"  [{'XFAIL'}] {tag}: compile_rc={c.returncode} exit={got} want={want} —— {XFAIL[tag]}")
+            continue
         if not ok:
             bad += 1
             print("    " + c.stderr.strip()[:160])

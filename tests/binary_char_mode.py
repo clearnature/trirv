@@ -36,7 +36,7 @@ CASES = [
              " return (int)(h&255); }", 63),
     ("field_offset", "struct S{char c; int b;};"
                      "int main(void){ struct S s; s.c=255; s.b=7;"
-                     " return (int)((long)&s.b-(long)&s); }", 9),
+                     " return (int)((long)&s.b-(long)&s); }", 8),  # ADR-01 v2：int 对齐/步长 8（原 9-对齐时代为 9）
     ("read_after_cast", "struct S{char c; int b;};"
                         "int main(void){ struct S s; s.c=255; s.b=7;"
                         " int z=s.c; return (int)(s.b==7 && z==255)?7:1; }", 7),
