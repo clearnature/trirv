@@ -33,3 +33,23 @@ tcc_set_lib_path → strdup(malloc(19))：19 个 char 应占 38 tryte + 2 字头
   `mem_bytes.c` mem* 改 **char 步长**（char* 循环，2-tryte/char）。
 - port_rt.c / libc.c 的字符串函数（s[n] 形态）**不改**（步长自动）。
 - mem_bytes ↔ bchar_libc mem* 排他约定保持（-D__TRIRV_MEM_BYTES__ 排除）。
+
+---
+
+## 最小复现配方（2026-12-30，lead 直接探针实证）
+
+```bash
+# 最小复现：_BitInt(8) a=0xF0u 走 decl-init 折叠路径（非 tri-gen VT_CONST 装载器，
+# bidbg 未命中）→ 运行期 w 输出垃圾（应 240）
+TRV_BINARY_INT=1 tinycc/trirv-tcc -nostdlib -nostdinc -D__TRIRV_MEM_BYTES__=1 \
+  -DONE_SOURCE=1 -DNULL=0 -Dsize_t=unsigned -Dbool=int -Dtrue=1 -Dfalse=0 \
+  -D__TRIRV__=1 -D__TRIRV_BINARY__=1 -DTCC_TARGET_TRIRV=1 \
+  -I cpp/c/port_tcc -I cpp/c -I cc -I tinycc -I . -I tinycc/include \
+  tmp/bi.c cc/bin.c cc/mem_bytes.c cpp/c/port/port_rt.c cc/libc.c cc/musl.c \
+  cpp/c/port_tcc/syscall_shim.c -o tmp/bi.trv
+vm/bin/trirv_vm tmp/bi.trv -
+# tmp/bi.c：_BitInt(8) a=0xF0u; unsigned long long w=(unsigned long long)a; printf("w=%llu",w);
+```
+
+接力方向：decl-init/赋值存储的 BinInt 常量物化点（非 tri-gen.c:942 装载器）——
+把该点的 c.i→word 路径与 __bin_canon 契约对齐后，S2-S5 阶段按 tcc-40 报告推进。
