@@ -61,3 +61,14 @@ vm/bin/trirv_vm tmp/bi.trv -
 - bi2 加法链 b=0/c=1/a==−16 全真 ✓（bin_mod 哨兵修复生效实证）。
 - seed 构建 rc=0（761188B）+ 启动 OOM 消失（2.6M 步编译推进），新层 DIV/0（编译深段）待查。
 - 下轮：sub32/decl-init 存储探针（bidbg2 已在位）→ DIV/0 层 → B1.0 差分。
+
+## W2-native/DIV/0 层取证（2026-12-30 17:5x）
+
+- binary_int seed（bin_mod(64) 哨兵修复后）启动 + 编译初始化段即 DIV/0：exit=136，
+  pc=672808（VM banner 已临时挂 pc 输出），**与输入文件无关**（空文件/整型/float/long long 四种输入同 pc）。
+- gdb 断点 vm.c:2151/2153/2158/2160/1812 全未命中 → guest 自身 exit(136) 或未覆盖的分发路径。
+- A1_SYM 运行期符号映射门控未打通（guest getenv/envp 转发待接线）——新会话首任务：
+  打通 A1_SYM 运行期门控 → pc=672808 → 符号映射 → S1 修复点指认。
+- 关联：tcc-40 L3「_BitInt 宽度域解析返回 64」+ lead「__bin_add n=32」实证——_BitInt(N)
+  宽度域（VT_BININT_W 存 n/8、BITINT_WIDTH 读原值=字节口径 vs binint_width×8 口径）
+  两套宽度读法不一致（BITINT_WIDTH 应改用 binint_width 或统一存 bits）——W2-native 后续首查点。
