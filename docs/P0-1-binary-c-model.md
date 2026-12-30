@@ -237,3 +237,9 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 **当前唯二可信锚点**：① memcmp 窗口（507364-507424 连续 BGE 轨迹验证 ✓）；② flags=16 BIN 判定探针（[BIN] flags=16 实测 ✓——除法取模已修）。**死循环真实函数未锁定**。
 **可靠替代方案（下轮执行）**：① 修正反汇编器（读 vm.c 加载段确定 tryte→raw 映射，X 校准改为用 memcmp 窗口指令序列比对验证）；② 或给 vm 加 Inst 级 trace（预译码 Inst 已有，-D TRV_TRACE 打印每 N 步的 (pc, op, rd, rs1, rs2)——预译码后零成本）；③ 或恢复 -g/局部符号导出后重建 A1SYM。
 **二分结论（第 2 步）**：tri_link_driver 本身纯二进制 C 且逻辑正确——死循环在其调用的 tri_link_objects 内部或其它未定位函数。
+
+## B1 根因 #1 实锤修复（2026-12-31，exit 码三态对照）
+**依赖链**（每环实证）：`-o X` → libtcc.c:1972 `popt->flags & TCC_OPTION_NOSEP`（**TriRV C 的 & 是逐 trit min，opt-out 不改语言语义**）→ flags=1(HAS_ARG) 时 min(1,2)=1≠0 **假阳性判为 NOSEP** → optarg 不消耗 → `X` 被 `args_parser_add_file` 当输入 → `.trv` 走 `tcc_add_binary` → ELF 解析死循环。
+**三态对照**：`-o` 无值→exit=1（缺参报错）/ `-o X`→死循环 / add_file 处 return→不死。**根因修复**：两处位测试改除法取模（`(flags%2)`、`(flags/2)%2`，标准 C，三值域内精确）。**验证**：min seed `-o X` → exit=1 halted=1 ✓。
+**教训**：50+ 轮用 stderr 标记/TRV_BREAK_PC/A1SYM 符号归属全部不可靠（VM 吞 stderr、断点不命中、-g 关闭时 static 函数兜底归属错）——**唯一可信=guest exit 码 + host ASan + 二分 seed 源**。之前所有“根因实锤”均为误配，本轮作废。
+**残余 #2**：`we.c` 编译（add_file 之后）仍 halted=0——下一层独立根因。
