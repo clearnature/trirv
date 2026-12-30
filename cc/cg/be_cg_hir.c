@@ -1925,6 +1925,10 @@ static int hr_compound_bin_sub(int sub){
 }
 static int hr_word_to_ll(HirWord w,long long *out){
     if(w.hi) return 0;
+#ifdef __TRIRV__
+    /* guest：TRI_HW=3^20 ⇒ lo<3^20 恒在 long long（40-trit）域内；原 2^63 常量超 40-trit 词域 */
+    *out=w.neg?-(long long)w.lo:(long long)w.lo; return 1;
+#else
     if(!w.neg){
         if(w.lo>9223372036854775807ULL) return 0;
         *out=(long long)w.lo; return 1;
@@ -1933,6 +1937,7 @@ static int hr_word_to_ll(HirWord w,long long *out){
     if(w.lo==9223372036854775808ULL) *out=(-9223372036854775807LL-1);
     else *out=-(long long)w.lo;
     return 1;
+#endif
 }
 /* HIR 侧的 node_const_int 镜像：H_CONST（非 sizeof 折叠）或 H_UN NEG(H_CONST)。 */
 static int hr_const_int_node(HirNode *n,long long *out){

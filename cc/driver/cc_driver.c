@@ -253,8 +253,10 @@ int main(int argc,char**argv){
       if(st&&*st) return fcode_selftest()?94:0; }
     { const char*st=getenv("TRV_FMEM_SELFTEST");     /* B3-2：F 访存机器码与混合编号空间自检 */
       if(st&&*st) return fmem_selftest()?95:0; }
+#ifndef __TRIRV__
     { const char*st=getenv("TRV_TF40ENC_SELFTEST");  /* B3-3a：binary64→TF40 编码与权威 oracle 逐位一致（ADR-01 v2 改名） */
       if(st&&*st) return tf40_selftest()?96:0; }
+#endif /* __TRIRV__：binary64 位模式超 40-trit 词域，自检仅宿主列 */
     { const char*st=getenv("TRV_FPARSE_SELFTEST");   /* B3-4/U1-1：十进制文本→TF40 raw 三进制原生解析 */
       if(!st) st=getenv("TRV_F40PARSE_SELFTEST");    /* TF40 改名别名 */
       if(st&&*st) return tfparse_selftest()?98:0; }

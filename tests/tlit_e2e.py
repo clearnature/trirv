@@ -30,10 +30,10 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(R, "trirv_vm"))
 
 MOD3_7 = 3 ** 7
-MOD_X = isa.MOD_X                      # 3^45
+MOD_X = isa.MOD_X                      # 3^40
 HALF_X = isa.HALF_X
 BUF = 1000
-STEP = 27                              # 每值三变体见证 3×9 tryte
+STEP = 24                              # 每值三变体见证 3×8 tryte（40-trit 字）
 
 e = isa.encode
 passed = 0
@@ -51,10 +51,10 @@ def check(name, cond, detail=""):
 
 
 def lit_a(word, a):
-    """逐 trit literal：LIT_a(word) 词级结果（0..3^45-1 编码）。"""
+    """逐 trit literal：LIT_a(word) 词级结果（0..3^40-1 编码）。"""
     res = 0
     p = 1
-    for _ in range(45):
+    for _ in range(40):
         word, t = divmod(word, 3)
         res += ((t + a) % 3 if a else (2 - t)) * p
         p *= 3
@@ -68,27 +68,30 @@ def _load20(rd, val):
     if lo > (MOD3_7 - 1) // 2:
         hi += 1
         lo -= MOD3_7
-    out.append(e("LUI", rd=rd, imm=hi % (3 ** 13)))
+    if hi < 3 ** 13:
+        out.append(e("LUI", rd=rd, imm=hi))
+    else:
+        # 借位后 hi 可恰为 3^13（val 贴 3^20 上界，lo∈[−1093,−1]）：
+        # LUI 1 = 3^7，SLLI 13 = 3^20，再加负 lo
+        assert hi == 3 ** 13
+        out.append(e("LUI", rd=rd, imm=1))
+        out.append(e("SLLI", rd=rd, rs1=rd, imm=13))
     if lo:
         out.append(e("ADDI", rd=rd, rs1=rd, imm=lo % MOD3_7))
     return out
 
 
 TMP = 26
-SEG = 15
+SEG = 20                                  # 40-trit = 2×20
 
 
 def emit_load(rd, val):
     word = val % MOD_X
-    a = word // (3 ** 30)
-    b = (word // (3 ** 15)) % (3 ** 15)
-    c = word % (3 ** 15)
+    a = word // (3 ** 20)
+    b = word % (3 ** 20)
     out = _load20(rd, a)
     out.append(e("SLLI", rd=rd, rs1=rd, imm=SEG))
     out += _load20(TMP, b)
-    out.append(e("ADD", rd=rd, rs1=rd, rs2=TMP))
-    out.append(e("SLLI", rd=rd, rs1=rd, imm=SEG))
-    out += _load20(TMP, c)
     out.append(e("ADD", rd=rd, rs1=rd, rs2=TMP))
     return out
 
@@ -99,8 +102,8 @@ def word_of(chunk):
 
 # 覆盖面：小值、单 trit 幂、平衡极值、全 2s、负值（补码词）、固定种子随机
 VALUES = [0, 1, 2, 3, 5, 13, 242, 729]
-VALUES += [3 ** k for k in range(0, 45, 7)]
-VALUES += [2 * 3 ** k for k in range(0, 45, 7)]
+VALUES += [3 ** k for k in range(0, 40, 7)]
+VALUES += [2 * 3 ** k for k in range(0, 40, 7)]
 VALUES += [MOD_X - 1, (MOD_X - 1) // 2, HALF_X, -1 % MOD_X, -(3 ** 20) % MOD_X]
 import random                                    # noqa: E402（固定种子，可复现）
 _rng = random.Random(22260122)
@@ -113,7 +116,7 @@ def build_program():
         prog += emit_load(5, v)
         for k, mn in enumerate(("LIT0", "LIT1", "LIT2")):
             prog.append(e(mn, rd=6, rs1=5, rs2=0))
-            prog.append(e("SW", rs2=6, rs1=3, imm=k * 9))
+            prog.append(e("SW", rs2=6, rs1=3, imm=k * 8))
         prog.append(e("ADDI", rd=3, rs1=3, imm=STEP))
     prog += _load20(10, 1)
     prog += _load20(11, BUF)
@@ -157,7 +160,7 @@ def verify(out):
         chunk = out[i * STEP:(i + 1) * STEP]
         for k, a in enumerate((0, 1, 2)):
             want = lit_a(v % MOD_X, a)
-            got = word_of(chunk[k * 9:(k + 1) * 9])
+            got = word_of(chunk[k * 8:(k + 1) * 8])
             if got != want:
                 detail += " [%d]LIT%d=%d≠%d" % (v, a, got, want)
     return (not detail), detail

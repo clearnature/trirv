@@ -158,6 +158,7 @@ static tri_uw trv_tf_p3(int n){ tri_uw r=1; while(n-->0) r*=3; return r; } /* n�
 /* binary64 位模式 → TF40 raw（tri_uw 40-trit 字）。与权威逐位一致。
  * 入参是位模式，函数体内无浮点、无位运算——自举双锁（H+E）安全。
  * 位的拆解全部用除/取模：sign=u/2^63，exp=(u/2^52)%2^11，frac=u%2^52，隐式位=+2^52。 */
+#ifndef __TRIRV__   /* 宿主专用：binary64 位模式 > 3^40−1，guest 词装不下；guest 走 declit→TF40 直路 */
 static tri_uw trv_tf40_enc_bits(uint64_t u){
     uint64_t frac,m; int sign,exp,e2; long e3,k,E; tri_uw M,PM,PS,INF;
     sign=(int)(u/9223372036854775808ULL);                  /* 2^63 */
@@ -231,6 +232,7 @@ static int tf40_selftest(void){
     return bad;
 }
 
+#endif /* __TRIRV__ */
 /* ===== B4.5-0′（DEF-FPARSE-01）：浮点字面量 = 精确十进制→TF40 内核（与 guest strtod 同一份源码）=====
  * U1-1 的解析器是一份手写走位：uint64 累加器 + 80 limb 的 TriBn——第 20 位有效数字回绕、10^772 起装不下
  * （1e800 静默错编、1e20000 让编译器挂死）、尾数进位方向写反（值成 1/9）、没有值域检查、遇 C23 数字
