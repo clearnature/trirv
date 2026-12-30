@@ -32,15 +32,17 @@ static bin_uw bin_mod(int n)
     if (!ready) {
         bin_uw p = 1;
         int i;
-        for (i = 0; i <= 64; i++) {
+        for (i = 0; i <= 63; i++) {
             p2[i] = p;
-            p *= 2;
-            if (i == 62)
-                p = 6289078614652622815ULL;   /* 2^64 mod 3^40：域内常量直填（word 装不下 2^64 本身） */
+            p *= 2;   /* 最大 2^63 < 3^40−1：逐倍表全域内精确（旧 2^64 项回绕已退役） */
         }
         ready = 1;
     }
-    return n >= 64 ? 0 : p2[n];   /* n=64 哨兵 0：guest word 恒 < 2^64，x % 2^64 = x 恒等（MOD 宏守卫） */
+    /* S2 63 位承载（ADR-01 v2 细化，2026-12-30）：2^63−1 < 3^40−1，单字
+     * 精确承载 63 位——n=64 的 mod 基取 2^63（有符号语义 |v| < 2^62 全
+     * 精确；64 位全域 2^64−1 > 3^40−1 仍超域=最高位损耗如实登记）。
+     * MOD 宏 m!=0 分支自然接管，x % 2^63 幂等截断。 */
+    return p2[n >= 64 ? 63 : n];
 }
 #define MOD(x, m) ((m) ? ((x) % (m)) : (bin_uw)(x))
 
@@ -58,14 +60,14 @@ bin_uw __bin_mask(bin_uw a, int n)
 bin_uw __bin_sext(bin_uw a, int wn, int n)
 {
     bin_uw mw, mn;
-    if (wn <= 0 || wn >= n || n > 32)
+    if (wn <= 0 || wn >= n || n > 64)
         return a;
     mw = bin_mod(wn);
     mn = bin_mod(n);
     a = MOD(a, mw);
     if (a < mw / 2)
         return a;
-    return mn - mw + a;
+    return mn - mw + a;   /* n=64：mn=2^63 域内，63 位 sext 精确（S2） */
 }
 
 
