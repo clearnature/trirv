@@ -258,3 +258,9 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 4. `_exit`/`exit` 在某些布局下改变行为 → **seed 对代码/数据布局极度敏感**（加一行 exit 探针即变）= 存在**布局敏感的内存破坏**（UB），ASan/UBSan 无法在 host 复现（`__tryte` 类型 host 不识别）
 5. 唯一可信：guest exit 码（return 形式）+ host ASan + 源二分
 **残余（诚实）**：seed 编 we.c 仍 halted=0——`malloc` 空闲链自环（cur=32，profile+trace 实锤于 malloc [515000,515440)）。TRI_FREE_HEAD=201968 被写 32 但 free/insert_free 未调用→**BSS 污染源未定位**（候选：tccelf.c 未修的 SHF 位测试族致 section 布局错→越界写）。**下轮**：优先用 HOST_C 运行期覆盖 tccelf.c（根因族一次性根治），再复测 we.c。
+
+## B1 根因 #3：命令行方言宏延迟 parse（2026-12-31 04:50，决定性）
+**根因**：`-D__TRIRV_X__` 走 `tcc_define_symbol` → `cmdline_defs` 文本 → `preprocess_start` 只**打开** `<command line>` 缓冲，`#define` 到**首次 next()** 才 parse。而 `tri_lang_mode_reset` 在 preprocess_start 后立即调用 → `define_find` 恒 NULL（`[DF] no_bin=0 host_c=0` 实证）。**后果**：命令行 opt-out/HOST_C **从未生效**，seed 一直按方言编译——此前所有“seed 已 opt-out”的假设全假。
+**修复**：`tcc_set_dialect_flags` 在 args 解析 -D/-U 时同步 `TCCState.tri_dialect_no_binint/host_c`；reset/parse_btype 读字段；HOST_C 常量折叠用二进制语义（`tri_fold_tritwise` 对 HOST_C 跳过）。
+**验证**：shf `f&2` HOST_C exit=15 ✓、方言 TU exit=6 隔离 ✓、`tccelf_new` 后 nb_sections=8 且 TRI_FREE_HEAD 净 ✓（HOST_C 的 `sh_flags & SHF_PRIVATE` 正确分区）；tri_tcc_e2e 0、binint 31/31、binary_char 12/12、B1.0 612/612、abi_e2e 0、tier0 0。
+**残余（精确收敛）**：seed 编 we.c 仍 halted=0——探针链：main 入口 FH 净 → link_driver 后净 → tccelf_new 后净 → **preprocess 后仍净** → 污染与死循环均在 **`tccgen_compile` 内**（we.c 的解析/代码生成）。profile：18 步周期 LB/ADDI/LWU/BGE/SW，`cur=32 [32]=? [40]=96` 恒定，ra=529512（单函数内循环），`__sym_malloc` 未触发。**下轮**：tccgen_compile 内 exit 编码二分（decl→func body→gen），定位越界写 TRI_FREE_HEAD 的精确语句。
