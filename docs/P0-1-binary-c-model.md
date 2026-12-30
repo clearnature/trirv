@@ -154,3 +154,6 @@ unrecognized=libtcc.c:1174（对象加载 switch default）。AFF 位表核实�
 
 ### 死循环单点锁定（60M/100M 步采样同一指令）
 **pc=431688 ∈ build_got_entries [429720, 431916)**——TriRV 链接器 GOT 构建函数原地打转（重定位循环计数不前进嫌疑）。属 A1 链接器审计组邻居域。修复点明确：tri-link/tccelf 的 GOT entries 循环（63 位承载下 GOT 偏移算术或 for 边界）。
+
+## B1 二批定位（当前布局 2229 符号表）
+死循环 pc=431688/431604 ∈ **pstrncpy [431588, 431772)**（libtcc.c:188，next=tcc_basename）。调用点 **tccpp.c:1988** `pstrncpy(name, size, tokc.str.data, tokc.str.size−1)`——词法 token 链外层循环变量不前进（32 步周期=x10 恒定）。pstrncpy 本体有 buf_size 钳制安全——嫌疑在 **tokc.str.size 的 63 位承载值语义**（word 相位）或 tccpp:1988 所在循环条件。opt-out 后 tccpp 仍 dialect？——**待查点：seed flags 的 opt-out 是否覆盖 tccpp.c TU**（A/B 探针法）。build_got_entries 归属为旧布局误配，已废弃。
