@@ -836,7 +836,7 @@ static int vmt_index_depth(Node*l, LocVar**out, int*depth){
 static int rt_stride_off(LocVar*v,int depth){
     if(!v||depth<0) return -1;
     if(v->is_vmt){ VmtVar*vi=vmt_var_of(v); return (vi&&depth<vi->ndims)?vi->stride_off[depth]:-1; }
-    if(v->is_vla){ int levels=v->vla_ndims-1; return depth<levels?v->off+18+9*(depth+1):-1; }
+    if(v->is_vla){ int levels=v->vla_ndims-1; return depth<levels?v->off+16+8*depth:-1; }   /* 40-trit：槽=off+16+8*l（9-tryte 旧式残留已清） */
     return -1;
 }
 /* 标量初始化项：拆掉包着标量的花括号（`(int){{7}}`、成员 `{3}`、`int x = {7}`）。
