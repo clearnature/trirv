@@ -220,3 +220,14 @@ tri_tcc_e2e **rc=0**（逐tritmin/max/异或用例恢复三值 TAND/TOR/XOR ✓�
 pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器的 libgcc 等价物）。**全部历史观测统一**：bin_mod/pstrncpy/memcmp/mallocz/L.169 采样=编译器正常工作被软件除法放大的不同热点（32 步循环=udivmod 内轮次；海量 long long 除法×几千步/次=步数爆炸）。
 **修复方案（性能工程，bin.c 域）**：63 位除法 32 位分解快速路径——hi/lo 两个 <2^32 half 各 native DIV 精确（域内），schoolbook 组合（参照 __bin_mul 16 位分解先例）；出参 (q, r) 双 word。发射侧：long long 除法（native TU）改调该快速例程替代 tri_u128_udivmod 通用路径。方言 TU 的 BinInt(64) 除法同步受益。
 **口径**：非 bug（除法例程语义正确），是「63 位承载的软件除法成本」——ADR-01 v2 63 位承载的性能配套工程。
+
+## B1 熔断停止点（2026-12-31 01:00，两轮性能修复未解 → 按纪律停）
+**已落地修复（全部保留，独立根因资产）**：① Makefile 依赖（trirv_FILES 补 tri-wide.h/tri-isa.h——假绿漏洞堵死，touch 验证 ✓）；② HOST_C 正交维度（tri_host_c_mode）；③ memcmp word 级；④ u128 63 位快速路径；⑤ libtcc 位测试除法取模；⑥ ext 防护。
+**死循环现场链（证据完备，未定案）**：
+- memcmp 入口两次 (a,b,n)=(16,168,168)——低地址前置区比较、n 正常
+- 死循环窗口 pc=431688 ∈ pstrncpy 兜底区（多 static 未导出），**ra=445384 ∈ tcc_strdup**（strcpy 逐字节路径）
+- mallocz caller 现场：ra=445260 ∈ tcc_mallocz 自身（memset 返回点），上一级 callers=tri_link_driver(size=27268)/tcc_set_str 邻区(size=1184)
+- tcc_set_str 仅 3 个一次性调用点（非循环）→ 排除
+- **无长串 strdup**（sl>120 探针零输出）
+**嫌疑排序**：① tcc_strdup_debug 的 strlen(str)——**str 指向未终止缓冲**（pstrncpy(buf,...) 的 buf 栈数组被 include 循环反复覆写、某调用点悬垂）；② 符号表查重 O(n²)；③ tccpp:1531 tcc_strdup(buf)（include 搜索循环）。
+**下轮首查**：tcc_strdup_debug 入口断点（打印 str 前 64 字节原始内容+caller），确认悬垂/未终止缓冲的写入者。工具：TRV_BREAK_PC+CMDS 脚本（r 命令可打印寄存器但 m 命令待验证）。
