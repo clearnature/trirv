@@ -204,3 +204,6 @@ tcc_strdup_debug 的 `sl>120` 探针**零输出**——死循环**非长串 strd
 **已做性能修复**：memcmp word 级前缀比较（musl.c，同 memcpy/memset 先例）——提速后 2.1B 步仍不完成=**外层循环海量迭代是主因**（每迭代 ~10333 步：一批 mallocz+memset(168)）。
 **画像收敛**：tri_link_driver 的某个初始化/字符串循环（tcc_set_str 链）**每迭代重建 168 字节对象且不前进**——嫌疑 tri_set_str/tcc_concat_str 的循环条件或字符串 size 语义。
 **下轮首查**：① tcc_set_str/tcc_concat_str 源码（443772 区）的循环条件；② 断点抓 tcc_set_str 入口的 (s, v) 参数随迭代的变化——锁定不前进的变量。修后 g1.c 直通 → TF40/Mini-Selfhost/T6b → Tier1 303 → Z1。
+
+## 终态核验（2026-12-31，tri-gen 还原+除法取模位测试+memcmp word 级）
+tri_tcc_e2e **rc=0**（逐tritmin/max/异或用例恢复三值 TAND/TOR/XOR ✓）；binint 31/31、binary_char 12/12、B1.0 612/612、abi_e2e/tier0/L1/L2 全绿。**libtcc 位测试=除法取模**（(flags/64)%2，三值语义精确）——BIN 位误判修复保留（ext 防护+位测试双保险）。教训：trirv-tcc 二进制缓存（make 增量未重链）曾致两次假观测——**换源后必须 rm trirv-tcc 强制全量重建**。死循环 memcmp/mallocz 链（tri_link_driver→tcc_set_str）留档下轮。
