@@ -271,3 +271,9 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 **排除链（guest exit 码 return 形式）**：main 入口 FH 净→link_driver 后净→tccelf_new 后净→preprocess 后净→**decl 内**；gen_function 入口未到；parse_btype ≤20；参数链非环；type_decl 探针因 host 编译 seed 时 decl 自身 >30（正常）无法区分 host/guest——**残余精确位置：decl 单次迭代内、type_decl→gen_function 之间**（we.c 的 `main(void)` 声明符解析）。
 **熔断**：~260 次工具调用，三处根因修复（#1 popt->flags、#2 filetype ASM、#3 -D 延迟 parse）均已提交验证；seed 死循环残余需**下轮用 guest-only 探针**（如 `if (tcc_state->output_type==215)` 等 TCCState 门控而非 static 计数）定位。
 **教训追加（第 6 条）**：探针污染的 trirv-tcc 二进制再次致假崩盘（binint 3/31）——任何 `git checkout` 源后**必须 rm trirv-tcc 重链**。
+
+## B1 最后一跳收敛（2026-12-31 05:37，#ifdef __SEED_PROBE__ 隔离法）
+**方法论升级**：探针包 `#ifdef __SEED_PROBE__`，host 二进制零探针（/tmp/trirv-tcc-clean），仅编 seed 时 `-D`——彻底解决"探针在 host 编译 seed 自身时触发"污染。`run_all_tests.py` 加 `_check_tcc_fresh()`：源比 trirv-tcc 新即自动重链（教训#6 根治）。
+**排除链（guest return 编码，全部 ≤阈值未触发）**：decl 顶层调用 ≤3 → type_decl 入口/post_type 前/后均 ≤12 → 参数链非环 → FUNC_OLD 未误判 → external_sym 未到 → gen_function 入口未到。
+**精确结论**：死在**首次 `decl(VT_CONST)`（`<command line>` 虚拟 TU）内部**，且**不在 type_decl**——即 **`parse_btype` 内部**（typedef/struct/enum 的类型解析：`tcc_predefs` 的内建 typedef 如 `__SIZE_TYPE__`/`__PTRDIFF_TYPE__` 等 + `-D` 宏展开后的声明）。`parse_btype` 对 **`__TRIRV_HOST_C__`/`__TRIRV_NO_BINARY_INT__` 等方言宏的 `-D` 值解析**（`tok_alloc_const`/`define_find`）或在 **typedef 符号查找**（`sym_find`→hash 表）死循环——**与 profile 热点 `malloc` 空闲链自环（cur=32）一致**：`sym_find` 遍历符号栈 `sym->prev` 链成环。
+**下轮首查**：parse_btype 内 `sym_find`/`table_ident` 的符号栈遍历（`while (s) { s = s->prev; }`），用 `#ifdef __SEED_PROBE__` return 编码二分 parse_btype 各分支（typedef/struct/union/enum）。

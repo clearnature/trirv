@@ -688,7 +688,23 @@ def run_one(script, name, known_gap, strict, timeout, fuzz_seed="0"):
     return ("XPASS" if known_gap else "PASS"), dt, summarize(out)
 
 
+def _check_tcc_fresh():
+    """S2/B1 教训#6 保险：trirv-tcc 二进制不得旧于任何源切片/头文件——
+    git checkout 还原源后忘记 make 会导致整轮假崩盘/假绿（已踩 3 次）。
+    过期即自动重链（而非仅告警），杜绝人肉 rm。"""
+    import os, subprocess, glob
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tcc = os.path.join(root, "tinycc", "trirv-tcc")
+    if not os.path.exists(tcc):
+        return
+    srcs = glob.glob(os.path.join(root, "tinycc", "*.c")) + glob.glob(os.path.join(root, "tinycc", "*.h"))
+    if any(os.path.getmtime(s) > os.path.getmtime(tcc) for s in srcs):
+        subprocess.run(["make", "-C", os.path.join(root, "tinycc"), "trirv-tcc", "-j4"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def main():
+    _check_tcc_fresh()
     ap = argparse.ArgumentParser()
     ap.add_argument("--fast", action="store_true", help="跳过慢套件")
     ap.add_argument("--only", default=None, help="只跑名字/脚本名含该子串的套件")
