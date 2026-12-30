@@ -18,6 +18,7 @@
       "-Dfalse=0",
       "-D__TRIRV__=1",
       "-D__TRIRV_BINARY__=1",
+      "-D__TRIRV_HOST_C__=1",
       "-D__TRIRV_NO_BINARY_INT__=1",
       "-DTCC_TARGET_TRIRV=1",
       "-I",

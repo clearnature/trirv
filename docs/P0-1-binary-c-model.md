@@ -207,3 +207,11 @@ tcc_strdup_debug 的 `sl>120` 探针**零输出**——死循环**非长串 strd
 
 ## 终态核验（2026-12-31，tri-gen 还原+除法取模位测试+memcmp word 级）
 tri_tcc_e2e **rc=0**（逐tritmin/max/异或用例恢复三值 TAND/TOR/XOR ✓）；binint 31/31、binary_char 12/12、B1.0 612/612、abi_e2e/tier0/L1/L2 全绿。**libtcc 位测试=除法取模**（(flags/64)%2，三值语义精确）——BIN 位误判修复保留（ext 防护+位测试双保险）。教训：trirv-tcc 二进制缓存（make 增量未重链）曾致两次假观测——**换源后必须 rm trirv-tcc 强制全量重建**。死循环 memcmp/mallocz 链（tri_link_driver→tcc_set_str）留档下轮。
+
+## HOST_C 正交维度修复（2026-12-31，架构级）
+**根因画像统一**：历次死循环采样（bin_mod/pstrncpy/memcmp/mallocz/L.169）实为**同一「启动/IO 初始化风暴」**的不同位置——crt0/IO 循环（fread/fwrite 的 total/返回值链）或 BSS/堆初始化在 63 位承载下超长执行。
+**架构修复（正交双维度，取代此前误判的 tri_binary_int 分流）**：
+- `tri_binary_int`：整型表示维度（BinInt 方言 vs 原生 word）——不变。
+- **`tri_host_c_mode`（新增）**：`__TRIRV_HOST_C__` TU（tri-tcc 自身源码=标准 C）的 `& | ^ ~ << >>` 发射 `__bin_*` 二进制 helper；方言 TU 保持三值本征（ABI-01 trirv 列冻结 ✓）。
+- manifest flags：`-D__TRIRV_HOST_C__=1`（仅 seed 自身源码生效，用户程序零影响）。
+**验证**：tri_tcc_e2e rc=0（三值契约不动）、构建 0 错误。**死循环未解（熔断保留）**：2.1B 步 pc=5274=L.169（crt0 区标号）——下轮首查 crt0/IO 的 total/read 返回值链（port_rt.c fread:84/fwrite:105-140）。
