@@ -143,3 +143,6 @@ seed 编译任意输入（含空文件）在 bin.c 运行时簇无限打转（__
 - 有符号：|v| < 2^62 精确；±(2^62..2^63) 区间 raw 相位语义（损耗登记）
 - 字面量 >3^40−1 仍编译期诚实拒绝（bin_runtime WIDTHS 保持 n≤32）
 - n=64 mul：32 分解段损耗口径（低 32 位精确）——完整 63 位乘需 16 位分解推广（S2 续）
+
+## B1 移交补记（2026-12-30 深夜）
+unrecognized=libtcc.c:1174（对象加载 switch default）。AFF 位表核实：BIN=0x40、PRINT=0x10、MASK=(7|0x40)。矛盾遗留：entry 探针 s->filetype=0 与 1243 前 BIN 位真的断言并存——下轮第一步 `git -C tinycc diff libtcc.c` 核对唯一探针 diff 后单探针跑（避免多 seed/多探针态混淆），grep tcc_add_file_internal 三个调用点（1267/1278/tccelf.c:4138）逐个排除。
