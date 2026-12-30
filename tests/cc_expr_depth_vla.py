@@ -94,10 +94,10 @@ VLA_CASES = [
      "int main(void) { int a[4]; int m[2][3]; a[3] = 9; m[1][2] = 7; return a[3] + m[1][2]; }\n"),
 ]
 
-# 三值目标模型：sizeof(int)=9 tryte，故 `int a[sizeof(int)]` 有 9 个元素（宿主为 4）。
+# 三值目标模型：sizeof(int)=8 tryte，故 `int a[sizeof(int)]` 有 8 个元素（宿主为 4）。
 TERNARY_ONLY = [
-    ("`int a[sizeof(int)]` 仍按运行期维度接受（期望 9）",
-     "int main(void) { int a[sizeof(int)]; return sizeof(a) / sizeof(a[0]); }\n", 9),
+    ("`int a[sizeof(int)]` 仍按运行期维度接受（期望 8）",
+     "int main(void) { int a[sizeof(int)]; return sizeof(a) / sizeof(a[0]); }\n", 8),
 ]
 
 # (标签, 源码, stderr 必含)——B 组：诚实拒绝

@@ -19,6 +19,11 @@
 "rc": 0,
 "src": "4bac438ca1ef3eae"
 },
+"S:cc/cc.c": {
+"out": "6992bba605022fc24d974fb6225fb417a7416347b7b91ae7863e5cf0562db704",
+"rc": 0,
+"src": "e8379b12cd3f0030"
+},
 "S:cc/crt.c": {
 "out": "11dbaab1f58a361793663893f7f37472b5efa42c554b111138fc1f33a24f59ea",
 "rc": 0,
@@ -28,6 +33,11 @@
 "out": "4289e517795f7166365d7c25fc0d61e1769ddcbb7efe684176e6745d88ff8a81",
 "rc": 0,
 "src": "4f3f04db4c0a5c0a"
+},
+"S:cc/declit.c": {
+"out": "c2991d0a516bf6dd94fcce70d1a0942ead6cea89d4cad5e011eb3dcbdd326297",
+"rc": 0,
+"src": "595d32f3a87b449d"
 },
 "S:cc/guest_mem.c": {
 "out": "ab6595b8ce07dd02d37320c60102a6bcd96970bc315039782d26af8ed5fbe3f4",
@@ -42,7 +52,12 @@
 "S:cc/libc.c": {
 "out": "c1842b2ab1e996fde0d7ec915aa379916024c422039ae4238b6842b4bf08321b",
 "rc": 0,
-"src": "2e8d8a26675ee6eb"
+"src": "2f84b1db5840c518"
+},
+"S:cc/main.c": {
+"out": "6992bba605022fc24d974fb6225fb417a7416347b7b91ae7863e5cf0562db704",
+"rc": 0,
+"src": "b93d30c5b9176299"
 },
 "S:cc/musl.c": {
 "out": "5f5543de3b8cc17430e96939a0698b2332916983836d8f2373eec4d9f7d10382",
@@ -80,9 +95,9 @@
 "src": "4383b96084cba296"
 },
 "S:cpp/c/cpp_ir_gate.c": {
-"out": "415e3669570c74f3b3c2b3241f95089de3a2357f114ab4da430ffadab7bb75f5",
+"out": "a77e77ef6486f6a6d7308e739b1a9e8513f519ef071f8ff5cc57b8aa6307946c",
 "rc": 0,
-"src": "b9cb4ae2d71fac29"
+"src": "a38f3e653608c097"
 },
 "S:cpp/c/cpp_ir_stmt.c": {
 "out": "75a6b58cb22428b9e59242cc23f0c8b7657a753e271924b0c1a15169438b4a88",
@@ -460,9 +475,9 @@
 "src": "cd5c814a4f1ba84c"
 },
 "S:tests/corpus/type_whitebox.c": {
-"out": "86688b3e2c91137951e89f526687c7b32b43c30e9cecb40e43a1631da5bd1e35",
+"out": "f8eee7ef0b2b426b35a709aa3404ac91aad378de0e16c566b79d6d42451134ba",
 "rc": 0,
-"src": "26397f4018a3fae9"
+"src": "59badb6947b9bfea"
 },
 "S:tests/matrix/abi_callconv.c": {
 "out": "aa19cd30bd7fa422b2ddf028a76c0a61b297b0d91fc4400856d4cb78eec323ca",
