@@ -2633,8 +2633,8 @@ int main(int argc,char**argv){
         for(int i=0;i<8;i++) fwrite(&base[outaddr+i],1,1,stdout);  /* 8 tryte */
     } else fwrite(vms[0].output,1,vms[0].out_len,stdout);
     long total_steps=0;for(int r=0;r<repeat;r++)total_steps+=vms[r].steps;
-    fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d\n",
-            repeat,nprog,total_steps,sec,sec>0?total_steps/sec/1e6:0,(long long)vms[0].exit_code,vms[0].halted,shared);
+    fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d pc=%d\n",
+            repeat,nprog,total_steps,sec,sec>0?total_steps/sec/1e6:0,(long long)vms[0].exit_code,vms[0].halted,shared,vms[0].pc_);
     trv_tele_dump(&vms[0], total_steps);
 #ifdef TRV_PROFILE
     trv_prof_dump(total_steps);
