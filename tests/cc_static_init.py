@@ -88,7 +88,7 @@ REJECTS = [
     ("mod_zero", "int x=1%0;\nint main(void){return x;}", "除数为零"),
     ("read_nonconst", "int a=1;\nint b=a;\nint main(void){return b;}", "非常量"),
     ("neg_shift", "int x=1<<-1;\nint main(void){return x;}", "移位量为负"),
-    ("shift_overflow", "long x=3<<44;\nint main(void){return (int)x;}", "超出 45-trit"),
+    ("shift_overflow", "long x=3<<44;\nint main(void){return (int)x;}", "超出 40-trit"),
     ("static_to_auto", "int f(void){ int x=1; static int *p=&x; return p!=0; }\n"
                        "int main(void){return f();}", "编译期常量"),
     ("unknown_symbol", "extern_undefined int *p=&no_such;\nint main(void){return 0;}", ""),

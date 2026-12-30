@@ -166,7 +166,7 @@ int main(void) {
     if (e.quot != 1666666666LL || e.rem != 2) f += 2;
     {
         int a[5] = {5, 1, 4, 2, 3};
-        qsort(a, 5, 9, cmp_int);
+        qsort(a, 5, 8, cmp_int);   /* int = 1 字 = 8 tryte（40-trit word 修订） */
         if (a[0] != 1 || a[4] != 5 || a[2] != 3) f += 4;
     }
     if (strtol("42", 0, 10) != 42) f += 8;

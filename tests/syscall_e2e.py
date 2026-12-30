@@ -34,7 +34,7 @@ CASES = [
     ("mmap 写读",
      "int main(){ int *p=mmap(0,90,3,2,-1,0); p[0]=77; return p[0]; }", 77),
     ("mmap 两次不相交",
-     "int main(){ int *p=mmap(0,90,3,2,-1,0); int *q=mmap(0,90,3,2,-1,0); int d=p-q; if(d<0) d=0-d; return d; }", 10),  # 90/9=10 (int 单位)
+     "int main(){ int *p=mmap(0,90,3,2,-1,0); int *q=mmap(0,90,3,2,-1,0); int d=p-q; if(d<0) d=0-d; return d; }", 12),  # len=8 对齐后 96 tryte，96/8=12 (int 单位)
     ("munmap/mprotect stub",
      "int main(){ int *p=mmap(0,90,3,2,-1,0); return mprotect(p,90,0)+munmap(p,90); }", 0),
     # --- 文件（6.3b 虚拟磁盘真实透传：不存在→ENOENT=-2；O_CREAT→真开；

@@ -8,7 +8,7 @@
   3. 函数指针：定义带签名形参、函数名取地址、(*f)(args) 间接调用、
      前向引用（__libc_start_main 调后面定义的 main）
   4. 双 VM 一致：PyVM 与 C VM 跑同一份 .trv 结果一致
-  5. 零页 ABI：argc@0 / argv数组@9 / envp@18 布局差分
+  5. 零页 ABI：argc@0 / argv数组@8 / envp@16 布局差分（1 字 = 8 tryte）
 
 本文件所有用例必须在 TRV_CC_STRICT=1（C 后端）下通过 —— 启动链是新
 C 后端能力，Python 参考后端不支持全局变量/函数指针。
@@ -193,11 +193,11 @@ if _os.path.exists(CVM):
     cvm_argc_bytes = r.stdout
     prog, mem = compile_trv(src)
     p = vm.VM(prog, mem_init=mem, argv=["x", "a", "b", "c"], mem_size=vm.MEMSZ)
-    py_argc_bytes = bytes(p.mem[0:9])
+    py_argc_bytes = bytes(p.mem[0:8])
     check("ABI/零页argc一致", list(cvm_argc_bytes), list(py_argc_bytes))
-    r = subprocess.run([CVM, "-o", "9", tf, "--", "a", "b", "c"], capture_output=True)
+    r = subprocess.run([CVM, "-o", "8", tf, "--", "a", "b", "c"], capture_output=True)
     check("ABI/零页argv一致",
-          list(r.stdout), list(bytes(vm.VM(prog, mem_init=mem, argv=["x", "a", "b", "c"], mem_size=vm.MEMSZ).mem[9:18])))
+          list(r.stdout), list(bytes(vm.VM(prog, mem_init=mem, argv=["x", "a", "b", "c"], mem_size=vm.MEMSZ).mem[8:16])))
     os.unlink(cf)
     os.unlink(tf)
 else:

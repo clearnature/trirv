@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """DEF-INT-LIT-01：整数字面量在进入目标字值域前必须拒绝溢出（三进制口径）。
 
-TriRV 的字是 45 trit / 9 tryte；一个 tryte 3^5=243 个值。整字最大无符号值是
-45 trit 全 2，即 3^45-1；第一个越界值是 3^45（需要 46 trit）。平台的第二原生进制是
-十二进制：12^19 仍在字域内，12^20 已越过 3^45。
+TriRV 的字是 40 trit / 8 tryte；一个 tryte 3^5=243 个值。整字最大无符号值是
+40 trit 全 2，即 3^40-1；第一个越界值是 3^40（需要 41 trit）。平台的第二原生进制是
+十二进制：12^17 仍在字域内，12^18 已越过 3^40。
 
 C 源里的整数字面量只能写成十进制 / 八进制 / 十六进制 / 二进制文本（C23 6.4.4 的拼写），
 这些文本是目标值的**转写**，不是判据；本锁的边界与期望一律按 trit 数、3 的幂与 12 的幂定义。
 宿主容器不能代替目标字域：unsigned __int128 只容纳到 3^80，3^81 起本身回绕，
-所以每次乘加前都必须按 3^45-1 预检。
+所以每次乘加前都必须按 3^40-1 预检。
 
 用法：python3 tests/cc_int_lit.py [--red]
 环境变量 TRV_INTLIT_CC / TRV_INTLIT_CC_SRC 可指定被测二进制 / 源码。
@@ -27,8 +27,8 @@ ROOT = _bootstrap._R
 CC_SRC = os.environ.get("TRV_INTLIT_CC_SRC") or os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 MARK = "literal overflow"
-WORD = 3 ** 45            # 第一个越界值（46 trit）
-MAX_WORD = WORD - 1       # 45 trit 全 2
+WORD = 3 ** 40            # 第一个越界值（41 trit）
+MAX_WORD = WORD - 1       # 40 trit 全 2
 MAX_PRECHECK = "if(uv > (litlim-ud)/ub){ ovf=1; }"
 # 宿主 unsigned __int128 的容量边界（trit）：3^80 装得下，3^81 起回绕
 HOST_TRIT_CAP = 80
@@ -46,24 +46,24 @@ def _group3(v):
 
 
 VALID_RUN = [
-    ("3^44（44 trit 的 3 的幂，字域内）", str(3 ** 44), (3 ** 44) % 251, "run"),
-    ("3^44 数字分隔符拼写", _group3(3 ** 44), (3 ** 44) % 251, "run"),
-    ("12^19（十二进制幂，字域内）", str(12 ** 19), (12 ** 19) % 251, "run"),
-    ("45 trit 全 2（无符号上界 3^45-1；有符号读数即 -1）", str(MAX_WORD), MAX_WORD % 251, "urun"),
+    ("3^39（39 trit 的 3 的幂，字域内）", str(3 ** 39), (3 ** 39) % 251, "run"),
+    ("3^39 数字分隔符拼写", _group3(3 ** 39), (3 ** 39) % 251, "run"),
+    ("12^17（十二进制幂，字域内）", str(12 ** 17), (12 ** 17) % 251, "run"),
+    ("40 trit 全 2（无符号上界 3^40-1；有符号读数即 -1）", str(MAX_WORD), MAX_WORD % 251, "urun"),
 ]
 VALID_COMPILE = [
-    ("45_trit_all_2_ull", "%dULL" % MAX_WORD),
-    ("12^19_ull", "%dULL" % (12 ** 19)),
+    ("40_trit_all_2_ull", "%dULL" % MAX_WORD),
+    ("12^17_ull", "%dULL" % (12 ** 17)),
 ]
 INVALID = [
-    ("3^45（46 trit，首个越界）", str(WORD)),
-    ("12^20（十二进制越过 3^45）", str(12 ** 20)),
+    ("3^40（41 trit，首个越界）", str(WORD)),
+    ("12^18（十二进制越过 3^40）", str(12 ** 18)),
     ("3^81（宿主 __int128 容量边界外）", str(3 ** 81)),
     ("3^128（137 trit，远超宿主容器）", str(3 ** 128)),
     ("82 trit 的十进制拼写（历史泄漏形态）", LEAK_TEXT),
-    ("3^45 的十六进制拼写", "0x%xULL" % WORD),
-    ("3^45 的二进制拼写", "0b%sULL" % bin(WORD)[2:]),
-    ("3^45 的八进制拼写", "0%sULL" % oct(WORD)[2:]),
+    ("3^40 的十六进制拼写", "0x%xULL" % WORD),
+    ("3^40 的二进制拼写", "0b%sULL" % bin(WORD)[2:]),
+    ("3^40 的八进制拼写", "0%sULL" % oct(WORD)[2:]),
 ]
 
 
@@ -75,7 +75,7 @@ def compile_source(cc, scratch, name, literal, mode):
     if mode == "run":
         body = "int main(void){ long long n=%s; return (int)(n %% 251); }\n" % literal
     elif mode == "urun":
-        # 45 trit 全 2 在目标有符号语义下是 -1；上界读数必须按无符号类型取
+        # 40 trit 全 2 在目标有符号语义下是 -1；上界读数必须按无符号类型取
         body = "int main(void){ unsigned long long n=%s; return (int)(n %% 251); }\n" % literal
     elif mode == "compile":
         body = "unsigned long long n=%s; int main(void){ (void)n; return 0; }\n" % literal
@@ -130,8 +130,8 @@ def main():
         print("%s %s%s" % ("PASS" if ok else "FAIL", name,
                            (": " + str(detail).replace("\n", " ")[-240:]) if not ok else ""))
 
-    check("判据：3^44 与 12^19 在 45-trit 字域内，3^45 与 12^20 越界",
-          3 ** 44 < WORD and 12 ** 19 < WORD <= 12 ** 20 and MAX_WORD == WORD - 1)
+    check("判据：3^39 与 12^17 在 40-trit 字域内，3^40 与 12^18 越界",
+          3 ** 39 < WORD and 12 ** 17 < WORD <= 12 ** 18 and MAX_WORD == WORD - 1)
     check("判据：宿主容器只到 3^%d（3^%d 起回绕，故预检不可省）"
           % (HOST_TRIT_CAP, HOST_TRIT_CAP + 1),
           3 ** HOST_TRIT_CAP <= 2 ** 127 < 3 ** (HOST_TRIT_CAP + 1))
@@ -160,12 +160,12 @@ def main():
         if mutant:
             ref = os.environ.get("TRV_INTLIT_CC") or build_host_cc()
             check("M1 变异编译器与原样二进制不同", sha(mutant) != sha(ref))
-            good_src = str(3 ** 44)
+            good_src = str(3 ** 39)
             rr, _, rout = compile_source(ref, scratch, "red_good_ref", good_src, "run")
             mr, _, mout = compile_source(mutant, scratch, "red_good_mut", good_src, "run")
             good_equal = (rr == 0 and mr == 0 and os.path.exists(rout) and os.path.exists(mout)
                           and open(rout, "rb").read() == open(mout, "rb").read()
-                          and vm_exit(rout) == vm_exit(mout) == (3 ** 44) % 251)
+                          and vm_exit(rout) == vm_exit(mout) == (3 ** 39) % 251)
             check("M1 合法 3^44 在原样/变异体产物与运行值一致", good_equal)
             br, bmsg, bout = compile_source(ref, scratch, "red_bad_ref", LEAK_TEXT, "reject")
             mr, _, mout = compile_source(mutant, scratch, "red_bad_mut", LEAK_TEXT, "reject")

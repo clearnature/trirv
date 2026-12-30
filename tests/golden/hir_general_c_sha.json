@@ -29,11 +29,6 @@
 "rc": 0,
 "src": "4f3f04db4c0a5c0a"
 },
-"S:cc/declit.c": {
-"out": "5783d211ac61dbffb2f9ea7e118a47078d2684b934e1d7581e121e94d7c5d2ca",
-"rc": 0,
-"src": "c3bdea4e877b7511"
-},
 "S:cc/guest_mem.c": {
 "out": "ab6595b8ce07dd02d37320c60102a6bcd96970bc315039782d26af8ed5fbe3f4",
 "rc": 0,

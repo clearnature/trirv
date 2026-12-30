@@ -1,7 +1,7 @@
 """TriRV 指针/char/统一内存 端到端验证。
 
 覆盖：&x 取址、*p 解引用读写、char 类型、char* 下标与指针算术、
-int* 9-tryte 步长、strlen/strcpy 风格循环。验证后回归既有工具链。
+int* 8-tryte 步长、strlen/strcpy 风格循环。验证后回归既有工具链。
 """
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
@@ -11,7 +11,7 @@ import vm as vm
 
 S = isa.to_signed_word
 MOD = isa.MOD_X
-WORD = 9   # int* 步长 9 tryte
+WORD = 8   # int* 步长 8 tryte
 
 CASES = [
     # (名称, C 源码, 期望 a0, 预置 int 内存 {base: [ints]})
@@ -21,8 +21,8 @@ CASES = [
     ("char* s[0]",       "int main(){ char *s=\"ABC\"; return s[0]; }", 65, None),
     ("char* s[2]",       "int main(){ char *s=\"ABC\"; return s[2]; }", 67, None),
     ("*(s+1) 指针算术",  "int main(){ char *s=\"ABC\"; return *(s+1); }", 66, None),
-    ("int* p[2] 步长9",  "int main(){ int *p=500; return p[2]; }", 30, {500: [10, 20, 30]}),
-    ("*(int*+1) 步长9",  "int main(){ int *p=500; return *(p+1); }", 20, {500: [10, 20, 30]}),
+    ("int* p[2] 步长8",  "int main(){ int *p=500; return p[2]; }", 30, {500: [10, 20, 30]}),
+    ("*(int*+1) 步长8",  "int main(){ int *p=500; return *(p+1); }", 20, {500: [10, 20, 30]}),
     ("char* p[i] 写读",  "int main(){ char *p=900; p[0]=88; p[1]=89; return p[0]+p[1]; }", 177, None),
     ("strlen 循环",      "int main(){ char *s=\"HELLO\"; int n=0; while(s[n]!=0){ n=n+1; } return n; }", 5, None),
     ("strcpy 后 dst[1]", "int main(){ char *src=\"HI\"; char *dst=800; int i=0; while(src[i]!=0){ dst[i]=src[i]; i=i+1; } dst[i]=0; return dst[1]; }", 73, None),

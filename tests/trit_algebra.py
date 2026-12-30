@@ -97,8 +97,8 @@ def exec1(name, regs, rd=1, rs1=2, rs2=3, steps=1):
 
 def main():
     # 1) 编码 0/1/2 非平衡
-    check("Trit 编码 0/1/2（XLEN=45，非平衡）",
-          isa.XLEN == 45 and ref("lit1", 0) % 3 == 1
+    check("Trit 编码 0/1/2（XLEN=40，非平衡）",
+          isa.XLEN == 40 and ref("lit1", 0) % 3 == 1
           and ref("lit1", 2) % 3 == 0
           and ref("lit2", 0) % 3 == 2 and ref("lit2", 1) % 3 == 0)
 
@@ -236,8 +236,8 @@ def main():
           and exec1("TSEXT", {2: 122}) == isa.MOD_X - 121)
 
     # 10) tryte 宽度：5 trit = 243 态（库 PackedByte），非 6 trit Tryte/T⁶
-    check("tryte=5 trit/243 态；word=9 tryte；非 T⁶(729)",
-          isa.XLEN == 45 and 45 // 9 == 5 and 3 ** 5 == 243
+    check("tryte=5 trit/243 态；word=8 tryte；非 T⁶(729)",
+          isa.XLEN == 40 and 40 // 8 == 5 and 3 ** 5 == 243
           and 3 ** 6 == 729)
 
     print(f"三值代数对齐契约：{PASS} PASS / {FAIL} FAIL")

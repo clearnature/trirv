@@ -5,10 +5,9 @@
  * （WB_MASK = WB_MASK * 3 + f），最后用 write(1) 写出「WB_MASK <n>」，四列都必须是 0
  * （VM 的退出码只有 8 位视图，装不下掩码）。只用 int、unsigned 和指针。
  *
- * 期望一律按「字」写，不写死任何宿主数字：请求 n tryte 占 2 + (n + 8) / 9 个字，每字
- * 9 tryte；步长 s 在运行期由这条公式推出（wb_stride），用例里的尺寸都是 wb_bytes(字数)。
- * 宿主列是步长 8 的适配副本（long 字）：适配只改 wb_need / wb_bytes 里的步长，
- * 所以这两个函数是语料里唯一写步长字面量的地方。
+ * 期望一律按「字」写，不写死任何宿主数字：请求 n tryte 占 2 + (n + 7) / 8 个字，每字
+ * 8 tryte；步长 s 在运行期由这条公式推出（wb_stride），用例里的尺寸都是 wb_bytes(字数)。
+ * guest 字宽 8 tryte 与宿主 long（8 字节）同宽，宿主列不再需要步长改写。
  *
  * 堆的形态：wb_run 开头先做一次分配再释放，堆从此是「堆底一块空闲区、铺到堆顶」。
  * 每个分配型用例开头用 wb_pad 把这一块整个占掉——之后每块都从堆顶分配、彼此相邻，
@@ -23,13 +22,13 @@ static int WB_R;                  /* 伪随机序列的状态（纯算术，四�
 /* 与分配器同一公式：请求 n tryte 占多少个字（含 2 字块头） */
 static int wb_need(int n)
 {
-    return 2 + (n + 8) / 9;
+    return 2 + (n + 7) / 8;
 }
 
 /* words 个字的请求量（数据 words - 2 字）：wb_need(wb_bytes(w)) == w */
 static int wb_bytes(int words)
 {
-    return (words - 2) * 9;
+    return (words - 2) * 8;
 }
 
 /* 步长（每字多少 tryte）：wb_need(s + 1) 是第一个占 4 字的请求 */
@@ -187,7 +186,7 @@ static void t01(void)
     wb(f);
 }
 
-/* t02 tri_align9_ovf / tri_need 边界：小值逐个核对；最大可对齐值通过且值正确，再大 1 报溢出。
+/* t02 tri_align8_ovf / tri_need 边界：小值逐个核对；最大可对齐值通过且值正确，再大 1 报溢出。
  * 期望的「步长的倍数」先用乘法验过（余数落在 0..s-1），不拿除法去验除法。
  * 最大可对齐值是 mx - (s-1)：n + (s-1) 恰好放得下；再大 1 就溢出。 */
 static void t02(void)
@@ -198,14 +197,14 @@ static void t02(void)
     mx = tri_umax();
     q = mx / s;
     if (mx - q * s > s - 1) f = 1;
-    if (tri_align9_ovf(0, &o) || o != 0) f = 1;
-    if (tri_align9_ovf(1, &o) || o != s) f = 1;
-    if (tri_align9_ovf(s - 1, &o) || o != s) f = 1;
-    if (tri_align9_ovf(s, &o) || o != s) f = 1;
-    if (tri_align9_ovf(s + 1, &o) || o != 2 * s) f = 1;
-    if (tri_align9_ovf(2 * s - 1, &o) || o != 2 * s) f = 1;
-    if (tri_align9_ovf(mx - (s - 1), &o) || o != q * s) f = 1;   /* 最大的可对齐值 */
-    if (!tri_align9_ovf(mx - (s - 2), &o)) f = 1;               /* 再大 1：溢出 */
+    if (tri_align8_ovf(0, &o) || o != 0) f = 1;
+    if (tri_align8_ovf(1, &o) || o != s) f = 1;
+    if (tri_align8_ovf(s - 1, &o) || o != s) f = 1;
+    if (tri_align8_ovf(s, &o) || o != s) f = 1;
+    if (tri_align8_ovf(s + 1, &o) || o != 2 * s) f = 1;
+    if (tri_align8_ovf(2 * s - 1, &o) || o != 2 * s) f = 1;
+    if (tri_align8_ovf(mx - (s - 1), &o) || o != q * s) f = 1;   /* 最大的可对齐值 */
+    if (!tri_align8_ovf(mx - (s - 2), &o)) f = 1;               /* 再大 1：溢出 */
     if (tri_need(0, &w) || w != 2) f = 1;
     if (tri_need(1, &w) || w != 3) f = 1;
     if (tri_need(s, &w) || w != 3) f = 1;

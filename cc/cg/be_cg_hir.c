@@ -1182,7 +1182,10 @@ static int hir_tree_ok(Node *st, int depth){
  * 按 2^64 乘除拆 hi/lo（E 锁禁移位：宿主是二进制位移、目标是 ×3^k/÷3^k，两列
  * 语义不同——乘除同义，load_imm128 的 3^20 分段同族）；消费侧一律经 hr_wide_of
  * 还原。guest 列 tri_uw 是 40-trit 无符号字、容得下 2^64，hi 上界 ~80，两列同源。 */
-#define TRI_HW ((tri_uw)18446744073709551615ULL + (tri_uw)1)   /* 2^64：hi/lo 拆分基 */
+/* ADR-01 v2：TRI_HW 从 2^64 改为 3^20（40-trit 半字分割基）。
+ * 原 2^64 超 40-trit 值域（3^40=1.216e19 < 2^64=1.845e19）→ guest 自举 literal overflow。
+ * 3^20=3486784401 < 3^40 ✓：80-trit HirWord = hi×3^20 + lo，hi/lo 各 < 3^20 < 3^40 ✓。 */
+#define TRI_HW ((tri_uw)3486784401ULL)   /* 3^20：40-trit 半字分割基 */
 static HirWord hr_word_of(tri_wide v){
     HirWord w;
     tri_uw a;
