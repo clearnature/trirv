@@ -53,3 +53,11 @@ vm/bin/trirv_vm tmp/bi.trv -
 
 接力方向：decl-init/赋值存储的 BinInt 常量物化点（非 tri-gen.c:942 装载器）——
 把该点的 c.i→word 路径与 __bin_canon 契约对齐后，S2-S5 阶段按 tcc-40 报告推进。
+
+## bin_mod(64) 哨兵修复后状态（2026-12-30 18:0x）
+
+- binint_dialect 30/31：sub32 从（旧的意外通过）转 FAIL——`_BinInt(32) a=1u,b=2u; (a-b)==0xFFFFFFFFu`
+  简单减法域内应过；实测 exit=1 → sub 结果或 == 比较仍偏差一层（decl-init 或 gv/spill）。
+- bi2 加法链 b=0/c=1/a==−16 全真 ✓（bin_mod 哨兵修复生效实证）。
+- seed 构建 rc=0（761188B）+ 启动 OOM 消失（2.6M 步编译推进），新层 DIV/0（编译深段）待查。
+- 下轮：sub32/decl-init 存储探针（bidbg2 已在位）→ DIV/0 层 → B1.0 差分。
