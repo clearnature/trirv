@@ -171,3 +171,7 @@ b) **递归安全**：bin.c 运行路径无 &| ^ << >>（bin_bitop 用 %/；`~a`
 c) **同族盘点**：<< >>（三值=×3^k）复合赋值一并修；常量折叠 host 端已二进制（2633 区 l1&l2）✓ 分裂仅在运行期；and_probe 实测常量未折叠（16&64 非零）→ 折叠触发条件另查（不阻塞本修）。
 d) **not/and 63 位边界**：__bin_not(a,64)=2^63−1−a 域内精确（数学+host）；n≤32 由 612/612 背书。
 **实施方案（tri-gen 层拦截改为 tccgen 层拦截——解雷 2 寄存器踩踏）**：gen_op 位运算/移位段加 `!tri_binary_int` 分流：& → __bin_and(a,b,64)、| → __bin_or、^ → __bin_xor、~ → __bin_not(a,64)（或 xor 全 1 掩码）、<< → __bin_shl、>>/sar → __bin_shr/__bin_sar；gfunc_call 序照 binint_canon_runtime 框架（寄存器保存自动）。方言 TU（tri_binary_int）路径零改动。修后第一步复跑 g1.c 验证死循环是否随之消失（双因叠加则按 32 步 PC 现场续查）。
+
+## B1 熔断收口（2026-12-31，按熔断线停止）
+**已修复（host 实测 exit=3）**：tri-gen 三段 opt-out 分流——`&|^`→__bin_and/or/xor(·,·,64)、`<< >> sar`→__bin_shl/shr/sar、`~`→__bin_not；and_probe（常量）与 apv（运行期变量 `16 & (64<<argc)`）双探针 exit=3=二进制语义正确。BIN 位误判根除（guess 不再被绕过——ext 防护+位语义修复双保险）。
+**熔断遗留（32 步现场实测）**：seed 编译 g1.c 仍 120M 步耗尽——死循环独立因子未除。现场：pc=431688（60M/100M/3B 步恒定）、32 步周期（steps 130784→130816）、ra=431604、x10=16780160(0xFFCC00) 恒定、x11=47、归属 pstrncpy[431588,431772)（当前布局 2229 符号表）——嫌疑 tokc.str.size（BinInt 63 位 word 值）在 pstrncpy/memcpy 的 n 语义。**下轮首查：pstrncpy 入口（pc=431588=0x695e4）断点抓 a0/a1/a2 三参原始值**（本轮 TRV_BREAK_PC 十六进制断点未命中，改用十进制或 dbg_parse_addr 格式核对）。
