@@ -198,3 +198,9 @@ memcmp 入口现场（pc=506940 JAL → memcmp，steps=160630）：**a=x10=0（s
 
 ## B1 三批观测（2026-12-31）：无长串 strdup → 海量短串查重画像
 tcc_strdup_debug 的 `sl>120` 探针**零输出**——死循环**非长串 strdup**。结合 BGE x11=x12=167（计数）、32 步周期、x10=0x1000B80 恒定（短串缓冲）：**画像=海量短串逐字节操作**——**符号表查重 O(n²) 退化**（hash 失效→线性链遍历：每新符号 × 167 既有符号逐字节比较）或 cstr 查重。**下轮首查**：① tcc 的 symbol hash 计算（tccgen/tccelf 的 hash 函数——BinInt 63 位下的 hash 值语义）是否失效退化；② strcmp 调用计数探针（定位查重热点 file:line）。另有 tccpp.c 编译期常量折叠同源确认（一行档案，非阻塞）。
+
+## B1 死循环链路全图（2026-12-31 终版，seed_mw2 布局 2227 符号）
+**调用链实测**：`tri_link_driver`（441552，size=27268 大分配）→ `tcc_set_str`（443772，size=1184）→ `tcc_mallocz`（445132）→ memset(168) 海量 → 内含 memcmp(16,168,168)。
+**已做性能修复**：memcmp word 级前缀比较（musl.c，同 memcpy/memset 先例）——提速后 2.1B 步仍不完成=**外层循环海量迭代是主因**（每迭代 ~10333 步：一批 mallocz+memset(168)）。
+**画像收敛**：tri_link_driver 的某个初始化/字符串循环（tcc_set_str 链）**每迭代重建 168 字节对象且不前进**——嫌疑 tri_set_str/tcc_concat_str 的循环条件或字符串 size 语义。
+**下轮首查**：① tcc_set_str/tcc_concat_str 源码（443772 区）的循环条件；② 断点抓 tcc_set_str 入口的 (s, v) 参数随迭代的变化——锁定不前进的变量。修后 g1.c 直通 → TF40/Mini-Selfhost/T6b → Tier1 303 → Z1。
