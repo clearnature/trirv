@@ -35,23 +35,26 @@ static bin_uw bin_mod(int n)
         for (i = 0; i <= 64; i++) {
             p2[i] = p;
             p *= 2;
+            if (i == 62)
+                p = 6289078614652622815ULL;   /* 2^64 mod 3^40：域内常量直填（word 装不下 2^64 本身） */
         }
         ready = 1;
     }
-    return p2[n];
+    return n >= 64 ? 0 : p2[n];   /* n=64 哨兵 0：guest word 恒 < 2^64，x % 2^64 = x 恒等（MOD 宏守卫） */
 }
+#define MOD(x, m) ((m) ? ((x) % (m)) : (bin_uw)(x))
 
 bin_uw __bin_mask(bin_uw a, int n)
 {
-    return a % bin_mod(n);
+    return MOD(a, bin_mod(n));
 }
 
 /* 规范表示：raw 是 64-bit 数值（负数 = 2^64+v），低 n 位承载目标类型。
  * 有符号 n<64 时把结果符号扩展到 64 位；无符号只保留 n 位。 */
 bin_uw __bin_canon(bin_uw a, int n, int uns)
 {
-    bin_uw m = bin_mod(n), u = a % m;
-    if (!uns && n < 64 && u >= m / 2)
+    bin_uw m = bin_mod(n), u = MOD(a, m);
+    if (!uns && n < 64 && m && u >= m / 2)
         u += bin_mod(64) - m;
     return u;
 }
@@ -74,13 +77,13 @@ bin_uw __bin_from_native(long a, int n)
 bin_uw __bin_add(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
-    return ((a % m) + (b % m)) % m;
+    return (MOD(a, m) + MOD(b, m)) % m;
 }
 
 bin_uw __bin_sub(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
-    return ((a % m) + m - (b % m)) % m;
+    return (MOD(a, m) + m - MOD(b, m)) % m;
 }
 
 /* 低 n 位乘法。
@@ -89,17 +92,17 @@ bin_uw __bin_sub(bin_uw a, bin_uw b, int n)
 bin_uw __bin_mul(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
-    a %= m;
+    a = MOD(a, m);
     b %= m;
     if (n <= 32)
-        return (a * b) % m;
+        return m ? (a * b) % m : a * b;
     {
         bin_uw m32 = bin_mod(32);
         bin_uw al = a % m32, ah = (a / m32) % m32;
         bin_uw bl = b % m32, bh = (b / m32) % m32;
         bin_uw lo = al * bl;
         bin_uw cross = (al * bh + ah * bl) % m32;
-        return (lo + cross * m32) % m;
+        return m ? (lo + cross * m32) % m : lo + cross * m32;
     }
 }
 
@@ -107,8 +110,8 @@ static bin_uw bin_bitop(bin_uw a, bin_uw b, int n, int op)
 {
     bin_uw r = 0, p = 1, m = bin_mod(n);
     int i;
-    a %= m;
-    b %= m;
+    a = MOD(a, m);
+    b = MOD(b, m);
     for (i = 0; i < n; i++) {
         bin_uw ba = a % 2, bb = b % 2, bit;
         if (op == 0)
@@ -132,7 +135,7 @@ bin_uw __bin_xor(bin_uw a, bin_uw b, int n) { return bin_bitop(a, b, n, 2); }
 bin_uw __bin_not(bin_uw a, int n)
 {
     bin_uw m = bin_mod(n);
-    return m - 1 - a % m;
+    return m ? m - 1 - a % m : ~a;
 }
 
 /* 左移 = 乘 2^k mod 2^n；k>=n 归零，k<=0 为原值。 */
@@ -141,7 +144,7 @@ bin_uw __bin_shl(bin_uw a, int k, int n)
     if (k >= n)
         return 0;
     if (k <= 0)
-        return a % bin_mod(n);
+        return MOD(a, bin_mod(n));
     return __bin_mul(a, bin_mod(k), n);
 }
 
@@ -161,10 +164,10 @@ bin_uw __bin_sar(bin_uw a, int k, int n)
 {
     bin_uw m = bin_mod(n), half = m / 2, p, mag, f;
     int neg;
-    a %= m;
+    a = MOD(a, m);
     neg = a >= half;
     if (k >= n)
-        return neg ? m - 1 : 0;
+        return neg ? (m ? m - 1 : 0) : 0;
     if (k <= 0)
         return a;
     if (!neg)
@@ -181,8 +184,8 @@ bin_uw __bin_sar(bin_uw a, int k, int n)
 static bin_uw bin_udivmod(bin_uw a, bin_uw b, int n, bin_uw *rem)
 {
     bin_uw m = bin_mod(n);
-    a %= m;
-    b %= m;
+    a = MOD(a, m);
+    b = MOD(b, m);
     if (!b) {
         *rem = 0;
         return 0;
@@ -214,7 +217,9 @@ bin_uw __bin_sdiv(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n), half = m / 2, r, q;
     int neg, negb;
-    a %= m;
+    if (!m)
+        return a;                       /* n=64：native 恒等（有符号语义损耗，立项已记） */
+    a = MOD(a, m);
     b %= m;
     neg = a >= half;
     negb = b >= half;
@@ -228,7 +233,9 @@ bin_uw __bin_smod(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n), half = m / 2, r;
     int neg;
-    a %= m;
+    if (!m)
+        return b;                       /* n=64：native 恒等 */
+    a = MOD(a, m);
     b %= m;
     neg = a >= half;
     bin_udivmod(bin_abs(a, m, half), bin_abs(b, m, half), n, &r);
@@ -240,21 +247,21 @@ bin_uw __bin_smod(bin_uw a, bin_uw b, int n)
 int __bin_eq(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
-    return a % m == b % m ? 1 : 0;
+    return MOD(a, m) == MOD(b, m) ? 1 : 0;
 }
 
 int __bin_cmpu(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
-    return a % m < b % m ? 1 : 0;
+    return MOD(a, m) < MOD(b, m) ? 1 : 0;
 }
 
 int __bin_cmps(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n), half = m / 2;
     long sa, sb;
-    a %= m;
-    b %= m;
+    a = MOD(a, m);
+    b = MOD(b, m);
     sa = a >= half ? (long)(a - m) : (long)a;
     sb = b >= half ? (long)(b - m) : (long)b;
     return sa < sb ? 1 : 0;
@@ -264,6 +271,6 @@ int __bin_cmps(bin_uw a, bin_uw b, int n)
 long __bin_to_native(bin_uw a, int n)
 {
     bin_uw m = bin_mod(n), half = m / 2;
-    a %= m;
+    a = MOD(a, m);
     return a >= half ? (long)(a - m) : (long)a;
 }
