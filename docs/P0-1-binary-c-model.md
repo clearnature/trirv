@@ -175,3 +175,8 @@ d) **not/and 63 位边界**：__bin_not(a,64)=2^63−1−a 域内精确（数学
 ## B1 熔断收口（2026-12-31，按熔断线停止）
 **已修复（host 实测 exit=3）**：tri-gen 三段 opt-out 分流——`&|^`→__bin_and/or/xor(·,·,64)、`<< >> sar`→__bin_shl/shr/sar、`~`→__bin_not；and_probe（常量）与 apv（运行期变量 `16 & (64<<argc)`）双探针 exit=3=二进制语义正确。BIN 位误判根除（guess 不再被绕过——ext 防护+位语义修复双保险）。
 **熔断遗留（32 步现场实测）**：seed 编译 g1.c 仍 120M 步耗尽——死循环独立因子未除。现场：pc=431688（60M/100M/3B 步恒定）、32 步周期（steps 130784→130816）、ra=431604、x10=16780160(0xFFCC00) 恒定、x11=47、归属 pstrncpy[431588,431772)（当前布局 2229 符号表）——嫌疑 tokc.str.size（BinInt 63 位 word 值）在 pstrncpy/memcpy 的 n 语义。**下轮首查：pstrncpy 入口（pc=431588=0x695e4）断点抓 a0/a1/a2 三参原始值**（本轮 TRV_BREAK_PC 十六进制断点未命中，改用十进制或 dbg_parse_addr 格式核对）。
+
+## 2119460 补账实测（2026-12-31，三件全过）
+1. **__bin_not 边界（host gcc 实测 bin.c）**：not(0,64)=9223372036854775807 ✓、not(7,64)=...800 ✓、`flags&=~64`=16 ✓、`(15+7)&~7`=16 ✓、`__bin_and(16,__bin_not(16,64),64)&0x7f`=0 ✓——不越 3^40−1、无符号/平衡一致。
+2. **复合赋值同源**：tccgen.c:9115-9123 `TOK_ASSIGN(t) → gen_op(TOK_ASSIGN_OP(t))` 全量汇聚 gen_op → tri-gen 分流覆盖（&= |= ^= <<= >>= 与直接运算同路径）✓；常量折叠 host 端二进制 ✓。
+3. **bin.c 防自递归明文**：bin.c 运行路径**零位算子**（bin_bitop 用 %/ 逐位回环；唯一 `~a` 在 bin_mod(64)≠0 后为死代码）；helper 发射条件 `!tri_binary_int`，而 bin.c TU=opt-out（tri_binary_int=0）→ **bin.c 的位运算会走 helper，但其实现（bin_bitop）不含位算子** → 无自递归 ✓。
