@@ -243,3 +243,18 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 **三态对照**：`-o` 无值→exit=1（缺参报错）/ `-o X`→死循环 / add_file 处 return→不死。**根因修复**：两处位测试改除法取模（`(flags%2)`、`(flags/2)%2`，标准 C，三值域内精确）。**验证**：min seed `-o X` → exit=1 halted=1 ✓。
 **教训**：50+ 轮用 stderr 标记/TRV_BREAK_PC/A1SYM 符号归属全部不可靠（VM 吞 stderr、断点不命中、-g 关闭时 static 函数兜底归属错）——**唯一可信=guest exit 码 + host ASan + 二分 seed 源**。之前所有“根因实锤”均为误配，本轮作废。
 **残余 #2**：`we.c` 编译（add_file 之后）仍 halted=0——下一层独立根因。
+
+## B1 根因 #2 修复 + 取证方法论终局（2026-12-31 02:00）
+**已落地（host 回归绿）**：
+- #1 `popt->flags` 位测试（optarg 不消耗→.trv 当输入）
+- #2 `filetype & (ASM|ASMPP)` 三值 min 致 .c 被当汇编→tcc_assemble 死循环（836）
+- add_file_internal 位测试族（AFF_TYPE_BIN/PRINT_ERROR/LIB）全部除法取模；ext 防护随根因修复退役
+- tri_host_c_mode 置位时机改 tri_lang_mode_reset（编译期静态属性，非 parse_btype 延迟）
+**根因家族定性**：TriRV C 语言层 `&`/`|` 是三值本征（2026-11-22 拍板），tcc 自身源码按标准 C 写——**所有 `int flags & 常量` 位测试在 guest 内语义错**。tccelf.c 内 SHF_* 族 30+ 处尚未修（需 HOST_C 运行期覆盖或逐点除法取模——**架构决策项**）。
+**取证方法论终局（血泪教训，全部实证）**：
+1. VM 吞/缓冲 guest stderr → write/printf 标记不可信
+2. TRV_BREAK_PC 断点在 seed 上不命中（机制缺陷）
+3. A1SYM 符号名错位（STOK_SAVE 不存在）→ 地址可信、名字不可信
+4. `_exit`/`exit` 在某些布局下改变行为 → **seed 对代码/数据布局极度敏感**（加一行 exit 探针即变）= 存在**布局敏感的内存破坏**（UB），ASan/UBSan 无法在 host 复现（`__tryte` 类型 host 不识别）
+5. 唯一可信：guest exit 码（return 形式）+ host ASan + 源二分
+**残余（诚实）**：seed 编 we.c 仍 halted=0——`malloc` 空闲链自环（cur=32，profile+trace 实锤于 malloc [515000,515440)）。TRI_FREE_HEAD=201968 被写 32 但 free/insert_free 未调用→**BSS 污染源未定位**（候选：tccelf.c 未修的 SHF 位测试族致 section 布局错→越界写）。**下轮**：优先用 HOST_C 运行期覆盖 tccelf.c（根因族一次性根治），再复测 we.c。
