@@ -1366,6 +1366,10 @@ static long long rec_try(const char*line,int*ok){
     if(!d) return 0;
     if(d->fmt==5) return 0;                       /* TC 文本 → RAW */
     if(!strncmp(op,"CSRR",4)) return 0;           /* CSR 仅 TRVO 文本输入：走 asm_line 专用编码分支 */
+    /* F 指令同 CSRR 先例：走 asm_line 专用分支。rec_try 的 find_reg 是整数表，
+     * FLW a0 会被按整数 rd 静默脏编（itab 锁 J 组 02c 守的正是这个）；
+     * asm_line 的 freg_ck/fmt 分派才有 freg 纪律与 BADREG 点名（J 报文依赖）。 */
+    if(d->op==19||d->op==20||d->op==21) return 0;
     if(!strcmp(op,"ECALL")||!strcmp(op,"FENCE.I")||!strcmp(op,"FENCE")||!strcmp(op,"EBREAK")){
         *ok=1;
         return rec_pack((int)(d-ITAB)+REC_KIND_INS,0,0,0);
