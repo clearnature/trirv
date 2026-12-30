@@ -164,3 +164,10 @@ pc=431688 ∈ pstrncpy（libtcc.c:188），调用者=**tccpp.c:1481 include 搜�
 ## B1 终批：native TU 三值 AND 根因实锤（2026-12-31）
 探针 and_probe（`#define __TRIRV_NO_BINARY_INT__` TU 内 `16&64`、`12&10`）：exit=0——**两判定全假**——native（opt-out）TU 的 `&` 编译为 TriRV 三值本征 AND（trit min），≠二进制位 AND。**影响面=全部 opt-out TU 的位运算**（flags 位测试→BIN 位误判根因；对齐掩码/hash 同族）。BIN 污染与死循环同根因。
 **修复方向（已裁决）**：native TU 整型 `&`/`|`/`^`/`~` 发射 `__bin_and/or/xor/not(·,·,64)`（bin.c 现成，63 位精确；调用序照 binint_canon_runtime 模式）；发射点=gen_op 位运算 OP_AND 流转/tri-gen 后端映射（需考古 op 枚举名）。tcc-40 轮未完成此修复（跑偏旧记忆），且其 bin_uw=unsigned 改动已拒绝（破坏 63 位承载）；tccelf.c 声明保留。
+
+## B1 四项前置核查结果（2026-12-31，全过 → 修复放行）
+a) **契约**：abi_lock bitwise_golden 双列（binary|trirv）实锤**双轨架构**——cc=三值目标模型（ABI-01 冻结不动）、tri-tcc=标准 C 二进制。tri-gen.c:1516 区注释「2026-11-22 方言拍板」只覆盖三值目标模型场景，**opt-out TU 的 & 走三值 TAND=实现缺陷**（tcc 自身源码按标准 C 写）→ 口径 A 成立，修复合法。
+b) **递归安全**：bin.c 运行路径无 &| ^ << >>（bin_bitop 用 %/；`~a` 为死代码）→ helper 化无自递归。
+c) **同族盘点**：<< >>（三值=×3^k）复合赋值一并修；常量折叠 host 端已二进制（2633 区 l1&l2）✓ 分裂仅在运行期；and_probe 实测常量未折叠（16&64 非零）→ 折叠触发条件另查（不阻塞本修）。
+d) **not/and 63 位边界**：__bin_not(a,64)=2^63−1−a 域内精确（数学+host）；n≤32 由 612/612 背书。
+**实施方案（tri-gen 层拦截改为 tccgen 层拦截——解雷 2 寄存器踩踏）**：gen_op 位运算/移位段加 `!tri_binary_int` 分流：& → __bin_and(a,b,64)、| → __bin_or、^ → __bin_xor、~ → __bin_not(a,64)（或 xor 全 1 掩码）、<< → __bin_shl、>>/sar → __bin_shr/__bin_sar；gfunc_call 序照 binint_canon_runtime 框架（寄存器保存自动）。方言 TU（tri_binary_int）路径零改动。修后第一步复跑 g1.c 验证死循环是否随之消失（双因叠加则按 32 步 PC 现场续查）。
