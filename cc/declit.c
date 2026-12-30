@@ -61,7 +61,11 @@
 #define TRV_DL_TIE_UP 1
 #endif
 #ifndef TRV_DL_WINDOW
-#define TRV_DL_WINDOW 1                            /* 窗口路径的默认开关；0 = 关闭（同构对拍用）*/
+#ifdef __TRIRV__
+#define TRV_DL_WINDOW 0   /* guest：2^16 limb 窗口路径精度不足 → 精确路径（正确性优先） */
+#else
+#define TRV_DL_WINDOW 1   /* host：窗口路径正常 */
+#endif                            /* 窗口路径的默认开关；0 = 关闭（同构对拍用）*/
 #endif
 /* 双宽度条件编译（2026-12-29，guest 40-trit 字回绕修复）：
  *   host：limb 基 2^32，limb×f+carry ≈ 2^64，trv_dl_u64（真 64 位）精确；
