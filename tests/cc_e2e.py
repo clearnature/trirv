@@ -219,11 +219,11 @@ def test_data_region():
 
     cases = [
         # (名, 源, 期望 rc==0?, 报错 needle 或 None)
-        ("越界拒绝 big[30000]", "int big[30000]; int id(int x){return x;} "
-         "int main(void){ big[29999]=1; return id(0)+big[0]; }", False, "栈基址"),
-        ("越界精确 b[29200]", "int b[29200]; int main(void){ b[29199]=9; return 0; }",
-         False, "栈基址"),
-        ("边界安全 b[29000](<262144)", "int b[29000]; int main(void){ b[28999]=9; return b[28999]&255; }",
+        ("越界拒绝 big[33000]", "int big[33000]; int id(int x){return x;} "
+         "int main(void){ big[32999]=1; return id(0)+big[0]; }", False, "栈基址"),   # 40-trit：33000×8=264000>262144
+        ("越界精确 b[32744]", "int b[32744]; int main(void){ b[32743]=9; return 0; }",
+         False, "栈基址"),   # 32744×8+200=262152 恰越界
+        ("边界安全 b[32700](恰内)", "int b[32700]; int main(void){ b[32699]=9; return b[32699]&255; }",
          True, None),
         ("常规正例 ok[300]", "int ok[300]; int main(void){ ok[299]=7; return ok[299]&255; }",
          True, None),
