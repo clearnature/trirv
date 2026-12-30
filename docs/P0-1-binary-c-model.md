@@ -72,3 +72,17 @@ vm/bin/trirv_vm tmp/bi.trv -
 - 关联：tcc-40 L3「_BitInt 宽度域解析返回 64」+ lead「__bin_add n=32」实证——_BitInt(N)
   宽度域（VT_BININT_W 存 n/8、BITINT_WIDTH 读原值=字节口径 vs binint_width×8 口径）
   两套宽度读法不一致（BITINT_WIDTH 应改用 binint_width 或统一存 bits）——W2-native 后续首查点。
+
+## W1 最后一层精确诊断（2026-12-30 18:2x，lead 收口）
+
+已实证（bi2）：加法链 b=0 ✓ c=1 ✓、printf 渲染 ✓——仅剩 `a == -16` 混合宽度比较假。
+机制：右操作数 -16 经方言降级为 BinInt(32)，提升块 n=max(8,32)=32；
+左 a(_BitInt(8)) 的 word=raw 240、右 canon64(-16,32,0)=raw 4294967280（tri_canon64 删符号扩展后 ✓ 域内）
+→ __bin_eq(240, 4294967280, 32) → 240 ≠ 4294967280 → 假 ✗。
+值语义上两者都是 -16（8 位与 32 位补码）→ 相等应真。
+
+修复 spec（新会话单点）：混合宽度 BinInt 比较前，窄侧 word 需按值语义重编码到宽侧——
+guest OP_REM/OP_DIV 是**值精确**的（三值余数），故
+`__bin_from_native(v, n_wide)`（v=guest 有符号值）已能产出正确宽 raw（实测 from_native 本体逻辑正确）；
+问题出在发射侧操作数装载（gv 到 32-bit 原生寄存器截断 40-trit word，或提升后未对窄侧做 from_native 重编码）。
+定位顺序：gen_binop 尾部 gfunc_call 前的两操作数 gv 路径 → 对 BinInt(8) 变量与 BinInt(32) 常量的实际寄存器内容取证。
