@@ -157,3 +157,6 @@ unrecognized=libtcc.c:1174（对象加载 switch default）。AFF 位表核实�
 
 ## B1 二批定位（当前布局 2229 符号表）
 死循环 pc=431688/431604 ∈ **pstrncpy [431588, 431772)**（libtcc.c:188，next=tcc_basename）。调用点 **tccpp.c:1988** `pstrncpy(name, size, tokc.str.data, tokc.str.size−1)`——词法 token 链外层循环变量不前进（32 步周期=x10 恒定）。pstrncpy 本体有 buf_size 钳制安全——嫌疑在 **tokc.str.size 的 63 位承载值语义**（word 相位）或 tccpp:1988 所在循环条件。opt-out 后 tccpp 仍 dialect？——**待查点：seed flags 的 opt-out 是否覆盖 tccpp.c TU**（A/B 探针法）。build_got_entries 归属为旧布局误配，已废弃。
+
+## B1 三批：死循环外层定位（终）
+pc=431688 ∈ pstrncpy（libtcc.c:188），调用者=**tccpp.c:1481 include 搜索循环**（`for(;;){++i; ...}`）——i==1 分支 `pstrncpy(buf, sizeof buf, p, tcc_basename(p)-p)`。结构有限但死转——**终嫌疑：`k = j − s1->nb_include_paths` 的 nb 值**（include_paths 数组 count 的 63 位/word 值语义）或 IS_ABSPATH 分支的 name 值。下轮：探针打印 nb_include_paths 与 j 的推进（一次 write 探针）→ 修复单点。回退探针：tccelf.c 的 [R] 探针待清。
