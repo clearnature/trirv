@@ -58,3 +58,13 @@ tri-gen gcall_or_jmp：binary_int 下 BinInt 混合表达式的函数调用被�
 操作数的 gv 路径，或 gcall_or_jmp 对 `vtop->r < VT_CONST && VT_SYM`
 的组合补挂 LUI_ABS 补丁。最小复现：binary_int 下
 `int len = strlen("abc") + 1 + len_param;` 形态。
+
+---
+
+## 终局定性（2026-12-30 15:0x，tcc-40 三轮递进取证后）
+
+1. 绑定层证伪维持：26,040 条补丁 0 非对齐、0 真 2 槽重叠、44 个 strlen 补丁 tgt 一致。
+2. cstr_cat 调用点 JAL_SLOT 补丁正确（out[7309]=JAL −4453 → cstr_cat@11424）——"调用序列破坏"假设亦证伪。
+3. 运行时指针追踪实锤：strlen 5 次调用中 3 次收到越界指针 67042848/67042816 = 4×(16760712/16760704)（>16MiB 上界），head 字节 [11,10,11,4] 为三值 word 的 tryte 字节（非 ASCII）→ 永不见 NUL → 垃圾返回 → cstr.size 污染 → malloc(1.79GB) OOM。
+4. **定性：tryte 地址被 ×4 二次换算**（word/tryte 单位混淆 + binary_c char=2-tryte 步长双重应用）。port_rt.c/mem_bytes.c 字符串/指针操作按旧 1-tryte-char 模型编写，与 binary_c 桥接不匹配。45 时代旧 seed 产物 OOM 逐字节同现象 → **预存在缺陷，非 trit-40 迁移回归**。
+5. 修复路径（独立 P0）：port_rt.c 全套字符串函数按 binary_c char 模型重写，或改链 bchar_libc.c 系（mem_bytes 的 mem* 排他约定一并处理）；fcvt_roundtrip（long double rodata ±2.33×3^628）同属 binary_c 桥接族，随本立项覆盖。
