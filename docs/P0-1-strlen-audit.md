@@ -68,3 +68,16 @@ tri-gen gcall_or_jmp：binary_int 下 BinInt 混合表达式的函数调用被�
 3. 运行时指针追踪实锤：strlen 5 次调用中 3 次收到越界指针 67042848/67042816 = 4×(16760712/16760704)（>16MiB 上界），head 字节 [11,10,11,4] 为三值 word 的 tryte 字节（非 ASCII）→ 永不见 NUL → 垃圾返回 → cstr.size 污染 → malloc(1.79GB) OOM。
 4. **定性：tryte 地址被 ×4 二次换算**（word/tryte 单位混淆 + binary_c char=2-tryte 步长双重应用）。port_rt.c/mem_bytes.c 字符串/指针操作按旧 1-tryte-char 模型编写，与 binary_c 桥接不匹配。45 时代旧 seed 产物 OOM 逐字节同现象 → **预存在缺陷，非 trit-40 迁移回归**。
 5. 修复路径（独立 P0）：port_rt.c 全套字符串函数按 binary_c char 模型重写，或改链 bchar_libc.c 系（mem_bytes 的 mem* 排他约定一并处理）；fcvt_roundtrip（long double rodata ±2.33×3^628）同属 binary_c 桥接族，随本立项覆盖。
+
+---
+
+## W2 阶段记录（2026-12-30，用户裁决 W2→W1→W3 串行）
+
+已落盘（域安全修复，不动 expr_const 域守卫）：
+- tccpp.c：TRI_BIG_MOD=(3^40-1)+1（域外常量）→ TRI_BIG_MAX=3^40-1，消费点 MOD-(1+t) ≡ MAX-t 等价改写；
+- tccgen.c：TRI_FOLD_MOD 同形 → TRI_FOLD_MAX + tri_fold_mod() 运行期合成（lazy，u128 域内）。
+
+binary_int 模式 seed 构建 rc=0（760044B）✓——W2 的 binary_int 侧已闭合；
+native 模式（无 -D__TRIRV_BINARY__）仍红于第二层：expr_const32 拒 val=-558778513335778557
+(hex 0xf83ed1e714800303，报点 tccpp.c:82)，为折叠产物而非源码字面量——未再深挖（熔断纪律），
+留 W2-native 后续工作包（新会话专攻，调试方法=tccgen expr_const 处打印 val/wc 即可复现）。
