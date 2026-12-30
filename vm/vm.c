@@ -1809,16 +1809,16 @@ static inline void step(VM *v){
         case OP_SUB:v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]);break;
         case OP_MUL:v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]);break; /* 只需低半 mod 3^40 */
         case OP_DIV:{__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
-            if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+            if(b==0){fprintf(stderr,"[div0] pc=%d a=%lld b=%lld ra=%d\n",v->pc_,(long long)a,(long long)b,(int)v->reg[1]);v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);break;}   /* 无除法器 */
         case OP_REM:{__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
-            if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+            if(b==0){fprintf(stderr,"[div0] pc=%d a=%lld b=%lld ra=%d\n",v->pc_,(long long)a,(long long)b,(int)v->reg[1]);v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t r;divmod_word(a,b,NULL,&r);v->reg[rd]=u(r);break;}   /* 无除法器 */
         case OP_MULH:case OP_MULHSU:case OP_MULHU:
             v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]);break;  /* 90位高半,无除法 */
         case OP_DIVU:case OP_REMU:{
             __uint128_t av=v->reg[rs1],bv=v->reg[rs2];
-            if(bv==0){v->exit_code=136;v->halted=1;return;}  /* 0.1.1b 除零 trap */
+            if(bv==0){fprintf(stderr,"[div0] pc=%d a=%lld b=%lld ra=%d\n",v->pc_,(long long)av,(long long)bv,(int)v->reg[1]);v->exit_code=136;v->halted=1;return;}  /* 0.1.1b 除零 trap */
             __int128_t q,r;
             divmod_word((__int128_t)av,(__int128_t)bv,&q,&r);  /* 正数幅值,无除法 */
             v->reg[rd]=(in->op==OP_DIVU)?(__uint128_t)q:(__uint128_t)r;
@@ -2148,16 +2148,16 @@ static void vm_run_cg(VM *v, long max_steps){
 L_ADD:   { __int128_t r=(__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]; TRI_PROF_ADD(r); v->reg[rd]=u(r); } NEXT();
 L_SUB:   { __int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]),r=a-b; TRI_PROF_SUB(a,b,r); v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]); } NEXT();
 L_MUL:   TRI_PROF_MUL(v->reg[rs1],v->reg[rs2]); v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^40 */
-L_DIV:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_DIV:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){fprintf(stderr,"[div0] pc=%d a=%lld b=%lld ra=%d\n",v->pc_,(long long)a,(long long)b,(int)v->reg[1]);v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);} NEXT();          /* 无除法器 */
-L_REM:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_REM:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){fprintf(stderr,"[div0] pc=%d a=%lld b=%lld ra=%d\n",v->pc_,(long long)a,(long long)b,(int)v->reg[1]);v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t r;divmod_word(a,b,NULL,&r);v->reg[rd]=u(r);} NEXT();          /* 无除法器 */
 L_MULH:   v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
 L_MULHSU: v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
 L_MULHU:  v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
-L_DIVU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,1);if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_DIVU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,1);if(!bv){fprintf(stderr,"[div0] pc=%d a=%lld b=%lld ra=%d\n",v->pc_,(long long)av,(long long)bv,(int)v->reg[1]);v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
            else{__int128_t q;divmod_word((__int128_t)av,(__int128_t)bv,&q,NULL);v->reg[rd]=(__uint128_t)q;}} NEXT();
-L_REMU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,0);if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_REMU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,0);if(!bv){fprintf(stderr,"[div0] pc=%d a=%lld b=%lld ra=%d\n",v->pc_,(long long)av,(long long)bv,(int)v->reg[1]);v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
            else{__int128_t r;divmod_word((__int128_t)av,(__int128_t)bv,NULL,&r);v->reg[rd]=(__uint128_t)r;}} NEXT();
 L_ADDI:  { __int128_t r=(__int128_t)v->reg[rs1]+imm; TRI_PROF_ADDI(r); v->reg[rd]=u(r); } NEXT();
 L_SLL:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shl3(v->reg[rs1],sh);} NEXT();          /* 2187=3^7 常量除数 */

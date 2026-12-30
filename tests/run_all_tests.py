@@ -471,7 +471,7 @@ SUITES = [
     ("tcc_writer.py", "tri-tcc TRV/ELF writer 契约 20 项", False, None),
     ("tcc_tritint.py", "tri-tcc _TritInt(N) 契约 16 项", False, None),
     ("tcc_selfhost_probe.py", "tri-tcc T6b 自举探针", True, None),
-    ("bin_runtime.py", "B1.0 二进制运行时差分 576 项", False, None),
+    ("bin_runtime.py", "B1.0 二进制运行时差分 612 项（n≤32 词域口径）", False, None),
     ("binint_dialect.py", "B1.1 _BinInt 编译器降级 15 项", False, None),
     ("binchar.py", "B2.0 _BinChar 8-bit 容器 11 项", False, None),
     ("binmem.py", "B2.1 二进制缓冲/小端原语 32 项", False, None),

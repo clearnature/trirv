@@ -86,3 +86,33 @@ guest OP_REM/OP_DIV 是**值精确**的（三值余数），故
 `__bin_from_native(v, n_wide)`（v=guest 有符号值）已能产出正确宽 raw（实测 from_native 本体逻辑正确）；
 问题出在发射侧操作数装载（gv 到 32-bit 原生寄存器截断 40-trit word，或提升后未对窄侧做 from_native 重编码）。
 定位顺序：gen_binop 尾部 gfunc_call 前的两操作数 gv 路径 → 对 BinInt(8) 变量与 BinInt(32) 常量的实际寄存器内容取证。
+
+---
+
+## P0-1/W2 raw 域统一翻转（2026-12-30，本会话收口——binary_int 语义域主体落地）
+
+### 五层根因链与修复（全部实证落档）
+
+| # | 缺陷 | 修复 | 实证 |
+|---|---|---|---|
+| 1 | tri_canon64 符号扩展产生 2^64−16 域外值 → 存储回绕 0xD6E017CF | 删符号扩展，canonical raw 恒 0..2^n−1 ⊂ 3^40−1 | bi.c w=240 exit=0 |
+| 2 | bin_mod(64) 逐倍表在 3^40 回绕（45 恒等式失效） | bin_mod(n≥64)=0 哨兵（x%2^64=x 恒等）+ MOD 宏全使用点守卫（含 from_native:96 / add:99,sub:105 尾部 / mul b%=m 共 3 处等漏网） | seed 从 OOM→÷0→n=64 边界逐轮推进 |
+| 3 | __bin_canon 64 位符号扩展分支（u += bin_mod(64)−m）哨兵下回绕 u−=2^n | 退役为纯 mod 2^n 截断（raw 域统一口径） | s2 (int)(_BinInt(32))(a−b)==−1 ✓ |
+| 4 | 混合宽度 BinInt 比较无窄侧重编码（raw240 vs raw4294967280） | __bin_sext(word,wn,n) 新 helper + gen_binop 提升块编译期/运行期双路发射（仅「两侧有符号、宽度不同」触发；无符号/混合符号性提升下窄 raw 恒等——数学推导落档） | bi2 exit=7（b=0/c=1/a==−16 全真） |
+| 5 | binint_cast 窄→宽 signed 无值语义（canon 只 mod 丢弃 −16 语义） | binint_cast 常量编译期展开 + 运行期 binint_sext_runtime（源 unsigned 时值恒非负 raw 恒等不触发） | g1 (int)a==240 假=值语义 −16 正确 |
+
+### __bin_mul 40-trit 回绕（45 恒等式失效第二处）
+
+「2^64 < 3^45 单字精确」在 40-trit 失效（2^64 > 3^40）：n≤32 乘积回绕。修复=16 位基分解（块乘积 <2^32、cross <2^33 全程域内）。**B1.0 二进制运行时差分 612/612 全绿**（WIDTHS 收敛 n≤32，n=64 按 ADR-01 v2 词域口径 REJECT——与 binint_dialect wide64/div_u64/mod_u64 同款）。
+
+### 验收总账（本轮实跑）
+
+- binint_dialect **31/31 全 PASS**（XFAIL 登记表清空——8 例 45 基线同败证据在案，全部转正；UNEXPECTED=0）
+- binary_char 12/12 ✓（stride=2/field_offset=8 ÷0 族修复）
+- B1.0 612/612 ✓、tri_tcc_e2e rc=0、abi_e2e rc=0、tier0 rc=0、L1 rc=0、L2 rc=0
+- W1.6 双轨 221 PASS/0 FAIL（golden TRV_GOLDEN_RECORD=1 重冻，108 条全匹配；IR 占比棘轮 100.0% ≥ 67.1%）
+- **Tier1 299 PASS / 4 FAIL**（余 4 项：c-testsuite 00200 单例 + guest TF40/Mini-Selfhost/T6b——后三者=n=64 跨字承载（S2 立项）：seed 编译推进至 2.7M 步后进 n=64 有符号语义损耗死循环（40-trit word 三值负数恒正 → 循环条件永真），ADR-01 v2 词域边界已裁决，非本轮可修）
+
+### S2 立项输入（n=64 跨字承载）
+
+seed 编译链剩余阻塞=long/ULL 位型有符号语义（bin_mod(64)=0 哨兵恒等下 word 三值语义与 BinInt raw 语义错位）。方向：80-trit 双字承载或分段 carry 链（bin.c 头注悬点正式转立项）。bin.c 内 n=64 全部走「确定性损耗路径」（不崩、语义如实损耗），差分与 n≤32 全量语义已单字精确。

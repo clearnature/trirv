@@ -88,21 +88,14 @@ CASES = [
 
 
 # ---- B1 逐例裁决（trit-40，tree-fb5ac78191bd0470；2026-12-30）----
-# XFAIL：45-trit 基线（git HEAD 102f1f67 的 trirv-tcc）同样失败——非 40 回归，
-# 属 _BinInt 语义 M6 在办项。基线证据：基线二进制跑本套件 21/31，失败清单 =
-# add32/and8/or8/xor8/not8/sar16/wide64/div_s32/div_s32_neg/div_u64（compile_rc=0
-# exit=1 族）。本批（40-trit）失败清单 = 同 8 例 + wide64/div_u64/mod_u64 转为
-# n=64 诚实拒绝（见 REJECT 登记注）。
-XFAIL = {
-    "add32":      "45 基线同失败（decl-init/窄化族，M6 在办）",
-    "and8":       "45 基线同失败（同上）",
-    "or8":        "45 基线同失败（同上）",
-    "xor8":       "45 基线同失败（同上）",
-    "not8":       "45 基线同失败（同上）",
-    "sar16":      "45 基线同失败（同上）",
-    "div_s32":    "45 基线同失败（同上）",
-    "div_s32_neg": "45 基线同失败（同上）",
-}
+# XFAIL 登记表（2026-12-30 清空）：原 8 例（add32/and8/or8/xor8/not8/sar16/
+# div_s32/div_s32_neg，45-trit 基线 git HEAD 102f1f67 同败证据在案）已随
+# P0-1/W2 raw 域统一翻转全部转正：tri_canon64 删符号扩展（域内 raw）+
+# bin_mod(64)=0 哨兵 MOD 守卫（__bin_from_native ÷0 雷修复）+ __bin_canon
+# 退役 64 位符号扩展分支 + __bin_sext 混合宽度值语义重编码（gen_binop/
+# binint_cast 双路）。本套件当前 31/31 全 PASS（UNEXPECTED=0）。
+# 45 基线对照口径不变：wide64/div_u64/mod_u64 的 n=64 诚实拒绝见 REJECT。
+XFAIL = {}
 # REJECT 登记：ADR-01 v2 词域 3^40-1 < 2^64，_BinInt(64) 超出单字承载能力，
 # 编译期诚实拒绝 = 架构口径（n=64 重推导已立项；lead 裁决 2026-12-30）。
 # 45 基线对照：wide64/div_u64 在 45 下能编（2^64 < 3^45）但 exit=1 语义仍错；

@@ -19,7 +19,11 @@ LIB = os.path.join(ROOT, "cc", "bin.c")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
 
-WIDTHS = (8, 16, 32, 64)
+# ADR-01 v2 词域口径（lead 裁决 2026-12-30）：3^40-1 < 2^64，n=64 项的
+# 字面量（2^64-1 族）超出 40-trit 单词承载，编译期诚实拒绝——与
+# binint_dialect 的 wide64/div_u64/mod_u64 REJECT 同款；n=64 跨字承载重
+# 推导已立项（docs/P0-1-binary-c-model.md S2）。差分面收敛 n<=32。
+WIDTHS = (8, 16, 32)
 OPS = ("add", "sub", "mul", "udiv", "umod", "sdiv", "smod",
        "and", "or", "xor", "not", "shl", "shr", "sar", "eq", "cmpu",
        "cmps")

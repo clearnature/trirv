@@ -49,14 +49,37 @@ bin_uw __bin_mask(bin_uw a, int n)
     return MOD(a, bin_mod(n));
 }
 
+/* 混合宽度符号扩展（raw 域，P0-1/W2）：wn 位 raw a 按有符号值语义
+ * 重编码到 n 位 raw（n > wn）。全程域内（n ≤ 32；n=64 走哨兵损耗路径，
+ * ADR-01 v2 词域口径一致）。raw_n = a（正/零）或 2^n - 2^wn + a（负，
+ * 符号位为 1）。调用契约：gen_binop 仅在「两侧有符号、宽度不同」时
+ * 发射——无符号/混合符号性提升下窄 raw 恒等（值 mod 2^n = raw），无需
+ * 调用。 */
+bin_uw __bin_sext(bin_uw a, int wn, int n)
+{
+    bin_uw mw, mn;
+    if (wn <= 0 || wn >= n || n > 32)
+        return a;
+    mw = bin_mod(wn);
+    mn = bin_mod(n);
+    a = MOD(a, mw);
+    if (a < mw / 2)
+        return a;
+    return mn - mw + a;
+}
+
+
 /* 规范表示：raw 是 64-bit 数值（负数 = 2^64+v），低 n 位承载目标类型。
  * 有符号 n<64 时把结果符号扩展到 64 位；无符号只保留 n 位。 */
 bin_uw __bin_canon(bin_uw a, int n, int uns)
 {
-    bin_uw m = bin_mod(n), u = MOD(a, m);
-    if (!uns && n < 64 && m && u >= m / 2)
-        u += bin_mod(64) - m;
-    return u;
+    /* P0-1/W2 统一 raw 域口径：canonical raw 恒 0..2^n-1，纯 mod 2^n
+     * 截断；符号解释在读路径（__bin_to_native/__bin_cmps）。旧「有符号
+     * 扩展到 64 位 raw」分支（u += bin_mod(64) − m）随 bin_mod(64)=0
+     * 哨兵一并退役——哨兵下回绕成 u −= 2^n（s2 取证实证）。窄→宽
+     * signed 的值语义由 tccgen 发射 __bin_sext 显式承载。 */
+    (void)uns;
+    return MOD(a, bin_mod(n));
 }
 
 /* 非 _BinInt 的原生整数（可能是三值负数）转规范 raw。
@@ -68,6 +91,8 @@ bin_uw __bin_canon(bin_uw a, int n, int uns)
 bin_uw __bin_from_native(long a, int n)
 {
     bin_uw m = bin_mod(n);
+    if (!m)
+        return (bin_uw)a;   /* n=64 哨兵：x % 2^64 = x 恒等（MOD 宏同语义） */
     long r = a % (long)m;
     if (r < 0)
         r += (long)m;
@@ -77,13 +102,13 @@ bin_uw __bin_from_native(long a, int n)
 bin_uw __bin_add(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
-    return (MOD(a, m) + MOD(b, m)) % m;
+    return m ? (MOD(a, m) + MOD(b, m)) % m : a + b;   /* n=64 哨兵恒等 */
 }
 
 bin_uw __bin_sub(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
-    return (MOD(a, m) + m - MOD(b, m)) % m;
+    return m ? (MOD(a, m) + m - MOD(b, m)) % m : a - b;   /* n=64 哨兵恒等 */
 }
 
 /* 低 n 位乘法。
@@ -93,10 +118,22 @@ bin_uw __bin_mul(bin_uw a, bin_uw b, int n)
 {
     bin_uw m = bin_mod(n);
     a = MOD(a, m);
-    b %= m;
-    if (n <= 32)
-        return m ? (a * b) % m : a * b;
+    b = MOD(b, m);
+    if (n <= 16)
+        return m ? (a * b) % m : a * b;   /* <2^32 <3^40 域内精确 */
+    if (n <= 32) {
+        /* P0-1/W2：40-trit native 乘回绕——2^64 > 3^40，45 时代
+         * 「2^64 < 3^45 单字精确」恒等式失效。16 位基分解：块乘积
+         * <2^32、cross <2^33，全程域内。 */
+        bin_uw a0 = a % 65536, a1 = (a / 65536) % 65536;
+        bin_uw b0 = b % 65536, b1 = (b / 65536) % 65536;
+        bin_uw lo = a0 * b0;
+        bin_uw cross = a0 * b1 + a1 * b0;          /* <2^33 域内 */
+        bin_uw r = lo + (cross % 65536) * 65536;
+        return m ? r % m : r;
+    }
     {
+        /* n=64：哨兵损耗路径（确定性保留 32 分解形态，ADR-01 v2）。 */
         bin_uw m32 = bin_mod(32);
         bin_uw al = a % m32, ah = (a / m32) % m32;
         bin_uw bl = b % m32, bh = (b / m32) % m32;
@@ -153,7 +190,7 @@ bin_uw __bin_shr(bin_uw a, int k, int n)
 {
     if (k >= n)
         return 0;
-    a %= bin_mod(n);
+    a = MOD(a, bin_mod(n));
     if (k <= 0)
         return a;
     return a / bin_mod(k);
@@ -220,7 +257,7 @@ bin_uw __bin_sdiv(bin_uw a, bin_uw b, int n)
     if (!m)
         return a;                       /* n=64：native 恒等（有符号语义损耗，立项已记） */
     a = MOD(a, m);
-    b %= m;
+    b = MOD(b, m);
     neg = a >= half;
     negb = b >= half;
     q = bin_udivmod(bin_abs(a, m, half), bin_abs(b, m, half), n, &r);
@@ -236,7 +273,7 @@ bin_uw __bin_smod(bin_uw a, bin_uw b, int n)
     if (!m)
         return b;                       /* n=64：native 恒等 */
     a = MOD(a, m);
-    b %= m;
+    b = MOD(b, m);
     neg = a >= half;
     bin_udivmod(bin_abs(a, m, half), bin_abs(b, m, half), n, &r);
     if (neg)
