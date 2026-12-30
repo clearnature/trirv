@@ -4865,7 +4865,7 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
         SYM.ICONSUME_DEPTH++;
         for(int i=n0;i<n;i++){
             InitStep st=SYM.ISTEPS[i];
-            int sz=st.adt?(int)type_size(st.adt):9;   /* C2-e1；M3-3b B2：串兜底退役，无语义类型按未知尺寸 9 */
+            int sz=st.adt?(int)type_size(st.adt):8;   /* C2-e1；M3-3b B2：串兜底退役，无语义类型按未知尺寸 9 */
             if(st.off>=size) break;
             if(sz<1||st.off+sz>size) sz=size-st.off;
             init_encode(st.adt,st.item,d+st.off,sz,strinit,cxinit);

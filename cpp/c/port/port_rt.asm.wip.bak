@@ -1,0 +1,9 @@
+_start:
+LW a0, 0(zero)
+LW a1, 8(zero)
+JAL ra, main
+ADDI a7, zero, 93
+ECALL
+main:
+_L1:
+JALR zero, 0(ra)

@@ -62,8 +62,8 @@ int main(void){int a[2][4];a[1][2]=42;return sum(a);}
 ''', 42),
     ("VMT sizeof 行宽", r'''
 int f(int m,int (*p)[m]){
-  if (sizeof(*p) != m*9) return 1;
-  if (sizeof(p[0]) != m*9) return 2;
+  if (sizeof(*p) != m*8) return 1;
+  if (sizeof(p[0]) != m*8) return 2;
   return 0;
 }
 int main(void){int a[2][4];return f(4,a);}
@@ -77,7 +77,7 @@ int main(void){char a[2][4];a[1][2]=42;return f(4,a);}
 ''', 42),
     ("VMT 指针算术", r'''
 int f(int m,int (*p)[m]){
-  if ((int)(p+1) - (int)p != m*9) return 1;
+  if ((int)(p+1) - (int)p != m*8) return 1;
   return 0;
 }
 int main(void){int a[2][4];return f(4,a);}
@@ -100,9 +100,9 @@ int main(void){int a[2][5][4];a[1][2][3]=42;return f(4,a);}
 ''', 42),
     ("3D sizeof 行宽", r'''
 int f(int m,int k,int (*p)[m][k]){
-  if (sizeof(*p) != m*k*9) return 1;
-  if (sizeof(p[0]) != m*k*9) return 2;
-  if (sizeof(p[0][0]) != k*9) return 3;
+  if (sizeof(*p) != m*k*8) return 1;
+  if (sizeof(p[0]) != m*k*8) return 2;
+  if (sizeof(p[0][0]) != k*8) return 3;
   return 0;
 }
 int main(void){int a[2][4][5];return f(4,5,a);}
@@ -110,7 +110,7 @@ int main(void){int a[2][4][5];return f(4,5,a);}
     ("3D 指针算术", r'''
 int f(int m,int k,int (*p)[m][k]){ return (int)(p+1)-(int)p; }
 int main(void){int a[2][4][5];return f(4,5,a);}
-''', 180),
+''', 160),   # 3D stride = 4*5*8
     ("4D 指针形参", r'''
 int f(int m,int k,int j,int (*p)[m][k][j]){ return p[1][2][3][4]; }
 int main(void){int a[2][4][5][6];a[1][2][3][4]=42;return f(4,5,6,a);}

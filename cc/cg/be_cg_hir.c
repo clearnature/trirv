@@ -2941,8 +2941,8 @@ static int hr_emit_expr(HirNode *n){
         int base=rwcopy(hr_emit_expr(n->a));   /* F3-a-27：常量基址（s 系寄存器）不能就地累加 */
         int dbase=CG.TDN;
         int idx=hr_emit_expr(n->b);
-        int es=et?(int)type_size(et):9;
-        if(es<=0) es=9;
+        int es=et?(int)type_size(et):8;
+        if(es<=0) es=8;
         if(es!=1){
             load_imm(SCRATCH,es);
             if(in_tpool(idx)) emit_rr("MUL", idx, idx, SCRATCH);

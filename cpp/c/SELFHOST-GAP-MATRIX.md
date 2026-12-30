@@ -41,6 +41,6 @@
 | `cpp_sema_vec.c` | LINK | link error: undefined reference to 'realloc' (in sema_ptrs_push) |
 | `cpp_types.c` | LINK | link error: undefined reference to 'type_ctx_new' (in ctx) |
 | `tricpp.c` | LINK | link error: undefined reference to 'fopen' (in read_file) |
-| `cc.c` | OTHER | literal overflow: 18446744073709551615ULL exceeds 40-trit word (3^40) |
+| `cc.c` | LINK | link error: undefined reference to 'strcmp' (in lex_is_keyword) |
 
-合计：语法/代码面 36 / RED 1
+合计：语法/代码面 37 / RED 0

@@ -892,8 +892,8 @@ static int addr_of(Node*n){
     if(lv->k==N_INDEX){
         Type *bt=expr_type_adt(lv->l);
         Type *et=bt?type_base(bt):NULL;
-        int es=et?(int)type_size(et):9;
-        if(es<=0) es=9;
+        int es=et?(int)type_size(et):8;
+        if(es<=0) es=8;
         int base = (bt && type_kind(bt)==TY_ARRAY)? addr_of(lv->l)
                                                     : rwcopy(eval(lv->l));
         LocVar *vv=NULL; int vdepth=-1;
@@ -2688,7 +2688,7 @@ static void gen_brtrue(Node*c,const char*lbl){
     CG.TDN=base;
 }
 
-/* P3 VLA 运行时分配（栈向上）：基址对齐到 9，size/stride 落隐式槽，
+/* P3 VLA 运行时分配（栈向上）：基址对齐到 8（40-trit 字），size/stride 落隐式槽，
  * 分配量按 8 对齐抬高 sp；返回/函数尾声由 s0 统一恢复。 */
 static void gen_vla_decl(Node*n,int i,LocVar*v){
     Node **dims=n->dx->dvla_dims[i];
