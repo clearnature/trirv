@@ -140,7 +140,7 @@ CASES_R = [
      "compound assignment", False),
     ("R09 复数→实数转换（M6 第三刀：隐式转换保持诚实拒绝——显式取分量用 __real__）",
      "_Complex double c = {1,2}; int main(void){ double x = c; return (int)x; }",
-     "floating-point conversion 'struct __trv_complex -> double' is not supported", True),
+     "复数↔实数隐式转换未支持：取实部用 __real__", True),
     ("R10 十六进制浮点字面量", "int main(void){ double a = 0x1p3; return (int)a; }",
      "0x1p3", True),
 ]

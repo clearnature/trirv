@@ -7,8 +7,8 @@
   - printf %u / %o / %x / %X / %d 混合，含多位数、零、大 word
   - 编译器 unsigned 与 unsigned int 两种写法等价
 
-关键约定：unsigned 与 int 同为 9 tryte 整字，仅除法/取模/关系比较改用无符号指令；
-三补码 word 天然是 mod 3^45 的非负表示，故 %x 等直接按 word 位型展开即可。
+关键约定：unsigned 与 int 同为 8 tryte 整字，仅除法/取模/关系比较改用无符号指令；
+三补码 word 天然是 mod 3^40 的非负表示，故 %x 等直接按 word 位型展开即可。
 """
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
@@ -39,7 +39,7 @@ CASES = [
     ("printf %x 零", "int main(){ return printf(\"z=%x\", 0); }", 3, "z=0", True),
     ("printf 混合格式", "int main(){ return printf(\"%x/%u/%o/%d\", 16, 10, 9, 0-7); }",
      11, "10/10/11/-7", True),
-    ("printf 大 word 按 %x", "int main(){ return printf(\"%x\", 0-1); }", 18, None, True),
+    ("printf 大 word 按 %x", "int main(){ return printf(\"%x\", 0-1); }", 16, None, True),  # 3^40-1 = 0xa8b8b452291fe820（40-trit word 修订，原 3^45-1 为 18 位）
 ]
 
 

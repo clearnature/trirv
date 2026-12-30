@@ -51,6 +51,12 @@ void sd_big_init(void)
 }
 
 /* 十进制 → TF40 的精确内核：与 cc/cc.c 包含的是同一个文件。 */
+/* guest 垫片（2026-12-30）：内核入口的 TRV_DL_TRACE 诊断行引用 getenv/fprintf/stderr——
+ * 那是宿主编译器侧的诊断面，guest 无 stdio/stdlib。包含点按常量 0 折叠成空语句
+ * （trace 在 guest 恒关；宿主两列不经此处，不受影响）。 */
+#define getenv(n) 0
+#define fprintf(f, s) 0
+#define stderr 0
 #include "../../cc/declit.c"
 
 /* ---- 解析辅助（字符码点风格，同 strtol_tri）---- */
