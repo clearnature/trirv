@@ -704,8 +704,7 @@ static int trv_declit_win(const TrvDlScan *st,const char *s,int len,TrvDlOut *ou
  * 外部链接：这是两处包含者唯一该调的函数，也是本文件唯一对外的符号（其余全是 static）——
  * 实现标准锁 A 第 1 列把每个模块 .c 单独 -std=c23 -Werror 编译一遍，纯 static 的文件会报 unused function。 */
 int trv_declit(const char *s,int len,int allow_sep,TrvDlOut *out){
-    if(getenv("TRV_DL_TRACE")) fprintf(stderr,"[dl] entry err_prev=%d
-",TRV_DL_ERR_CAP);
+    if(getenv("TRV_DL_TRACE")) fprintf(stderr,"[dl] entry\n");
     trv_dl_limb mb[TRV_DL_KLIMBS];
     TrvDlScan st; int rc,mag;
     trv_dl_init(&st.m,mb,TRV_DL_KLIMBS);           /* 直接初始化，不经结构体赋值：tri-tcc 把它降级成 memmove 库调用 */
