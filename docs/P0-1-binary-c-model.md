@@ -277,3 +277,13 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 **排除链（guest return 编码，全部 ≤阈值未触发）**：decl 顶层调用 ≤3 → type_decl 入口/post_type 前/后均 ≤12 → 参数链非环 → FUNC_OLD 未误判 → external_sym 未到 → gen_function 入口未到。
 **精确结论**：死在**首次 `decl(VT_CONST)`（`<command line>` 虚拟 TU）内部**，且**不在 type_decl**——即 **`parse_btype` 内部**（typedef/struct/enum 的类型解析：`tcc_predefs` 的内建 typedef 如 `__SIZE_TYPE__`/`__PTRDIFF_TYPE__` 等 + `-D` 宏展开后的声明）。`parse_btype` 对 **`__TRIRV_HOST_C__`/`__TRIRV_NO_BINARY_INT__` 等方言宏的 `-D` 值解析**（`tok_alloc_const`/`define_find`）或在 **typedef 符号查找**（`sym_find`→hash 表）死循环——**与 profile 热点 `malloc` 空闲链自环（cur=32）一致**：`sym_find` 遍历符号栈 `sym->prev` 链成环。
 **下轮首查**：parse_btype 内 `sym_find`/`table_ident` 的符号栈遍历（`while (s) { s = s->prev; }`），用 `#ifdef __SEED_PROBE__` return 编码二分 parse_btype 各分支（typedef/struct/union/enum）。
+
+## H2 根因修复落地（2026-12-31 07:55，按裁决执行）
+**D4 取证终局**：`(bin_uw)-8` 常量折叠 = `(2^64−8)%3^40=0x57474badd6e017d7`（你的计算正确，我的 `(3^40−x)%2^63` 得 16/0 对不上实测 22/14）。**触发点=gen_cast 常量分支 `sbt=VT_INT dbt=VT_LLONG|VT_UNSIGNED c.i=-8`**（host 侧 [GC] 实证）：host int64 补码（2^64 域）直接泄漏进 40-trit word。运行期 cast 走三补码正确，仅常量折叠错（r2/r3/r4 三形态）。
+**三处修复（均验证）**：
+1. `tccgen.c gen_cast`：有符号 int 源→无符号 llong 目标，`c.i<0` 时 `+3^40`（拆 `0xa8b8b452291fe820ULL+1` 避超域字面量）→ s1r 四形态全 `3^40−8` ✓
+2. `tri-gen.c HOST_C &|^/~`：操作数 `__bin_from_native(·,32)` 归一（负 int 三补码→mod 2^32 raw），helper n=32 → C1-C7 全对（-1&15=15、22&-8=16、flags&~7=120、~0==-1、-1|0=-1、-8^-1=7、u>0=1）
+3. `tri-gen.c HOST_C 移位`：被移位数 from_native(·,32)+n=32；sar 结果 `__bin_to_native(·,32)` 符号化 → C8 `-16>>2=-4` ✓
+**libc 无责**：realloc 收缩+free 复用独立复现全对（rsz=4/rnext=0/c=rest+16）。
+**残余（诚实）**：seed 编 we.c 仍 halted=0——free 自环（cur=32）位置迁移至 [590540,590596)，污染窗口 **125000–135000 步**，`realloc(202072, 32)` 收缩时 `osz=12`（块 size 已被外部写坏——**BSS 污染另有源，非 & 负数**）。H2 修复让 seed 走得更远（新 seed 628924B），但未根除。
+**回归**：tri_tcc_e2e 0、binint 31/31、binary_char 12/12、B1.0 612/612、abi_e2e 0、tier0 0。
