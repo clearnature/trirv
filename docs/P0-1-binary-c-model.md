@@ -190,3 +190,8 @@ d) **not/and 63 位边界**：__bin_not(a,64)=2^63−1−a 域内精确（数学
 memcmp 入口现场（pc=506940 JAL → memcmp，steps=160630）：**a=x10=0（strtab data=NULL/空）、b=x11=22686（符号名）、n=x12=1**、ra=x1=301156 → **put_elf_str [301004,301176)**（ELF 字符串表写入）。
 **根因**：put_elf_str/strtab 管理在 63 位承载下 **strtab data/data_offset/size 出现三值负数相位**（比较偏移=0、某次 n=相位巨大值）→ memcmp/memcpy 超长循环（seed 编译 120M+ 步不完成）。同族：506812 memmove、507132 memset（三 mem 函数连排均可能受害）。
 **下轮修复单点**：put_elf_str（libtcc.c/tccelf.c）+ strtab section（dstrtab）的 data_offset/size 管理——探针打印 strtab->data_offset 逐步比对；预计与 tcc_add_symbol/ELF 输出的 section 头算术（BinInt 63 位）相关。修复后 g1.c 应编译直通 → TF40/Mini-Selfhost/T6b 级联解阻 → Tier1 303 全绿 → Z1。
+
+## B1 现场终校（2026-12-31，seed_g2 布局实测）
+**死循环真身修正**：tcc_strdup 的 strcpy 逐字节路径（ra=445384 ∈ tcc_strdup [445280,445416)，非 memcmp）。**BGE 操作数实测**：x10=40、x11=167、x12=167（167 字节长符号串）；x10=0x1000B80（转录笔误前值 0xFFCC00 作废）。轨迹 8 点=LB/SD/ADD/BGE 逐字节拷贝循环。
+**画像**：**同一 167 字节长符号被海量 tcc_strdup**——符号解析/strtab 循环不命中 → 反复 strdup+strcpy（每次 32 步周期）→ 亿万步。关联 put_elf_str 现场strcmp（a=0 现象=stttab 早期状态）。
+**下轮首查**：① tcc_strdup 的调用者循环（符号解析 tcc_add_symbol/put_elf_str 链）为何不命中——探针打印被 strdup 的字符串内容与调用计数；② 167 字节符号名的来源（哪个符号这么长）。修复单点=该循环的终止/命中条件。
