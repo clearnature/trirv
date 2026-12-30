@@ -18,6 +18,7 @@
       "-Dfalse=0",
       "-D__TRIRV__=1",
       "-D__TRIRV_BINARY__=1",
+      "-D__TRIRV_NO_BINARY_INT__=1",
       "-DTCC_TARGET_TRIRV=1",
       "-I",
       "cpp/c/port_tcc",
@@ -42,8 +43,13 @@
     ],
     "parallel": {
       "jobs": 8,
-      "flags_remove": ["-DONE_SOURCE=1"],
-      "flags_add": ["-DONE_SOURCE=0", "-fno-common"],
+      "flags_remove": [
+        "-DONE_SOURCE=1"
+      ],
+      "flags_add": [
+        "-DONE_SOURCE=0",
+        "-fno-common"
+      ],
       "sources": [
         "tinycc/tcc.c",
         "tinycc/libtcc.c",
@@ -274,8 +280,16 @@
         "version": "ok",
         "farith_exit": 7,
         "flits_exit": 0,
-        "abi": {"a9": 45, "a12": 78, "sret": 34, "va10": 55},
-        "deterministic_corpus": ["farith", "flits"]
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
       },
       "note": "stage1x 自产 main/a/bin 三个 .trvo 并链接运行 exit 42"
     },
@@ -293,8 +307,16 @@
         "version": "ok",
         "farith_exit": 7,
         "flits_exit": 0,
-        "abi": {"a9": 45, "a12": 78, "sret": 34, "va10": 55},
-        "deterministic_corpus": ["farith", "flits"]
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
       }
     },
     {
@@ -311,8 +333,16 @@
         "version": "ok",
         "farith_exit": 7,
         "flits_exit": 0,
-        "abi": {"a9": 45, "a12": 78, "sret": 34, "va10": 55},
-        "deterministic_corpus": ["farith", "flits"]
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
       }
     },
     {
@@ -665,7 +695,11 @@
     },
     "vm_fastpaths": {
       "date": "2026-12-03",
-      "build_flags": ["TRIRV_NOPRUN", "TRIRV_LOADFAST", "TRIRV_ARITHFAST"],
+      "build_flags": [
+        "TRIRV_NOPRUN",
+        "TRIRV_LOADFAST",
+        "TRIRV_ARITHFAST"
+      ],
       "farith": {
         "steps": 2032199674,
         "base_mips": 137.8,
@@ -693,18 +727,33 @@
       "target": "-c -o X.trvo (TRVOBJ) + trirv-tcc -o prog.trv a.trvo b.trvo",
       "host_suite": "tests/tcc_multi_tu.py 21/21",
       "guest": "stage1x 自产 main/a/bin .trvo 链接 exit 42；并行三对象构建链接 exit 42",
-      "stage1x": {"steps": 379570176120, "seconds": 2274.7, "mips": 166.86},
-      "stage2x": {"steps": 379570176120, "seconds": 2225.2, "mips": 170.58},
+      "stage1x": {
+        "steps": 379570176120,
+        "seconds": 2274.7,
+        "mips": 166.86
+      },
+      "stage2x": {
+        "steps": 379570176120,
+        "seconds": 2225.2,
+        "mips": 170.58
+      },
       "sha256": "25d5bc1cae0ce33c6c1161192f5ab779507e4cdeda633ce383b6124b7d7753ee",
-      "stage3x": {"steps": 379570176120, "seconds": 2162.4, "mips": 175.53},
+      "stage3x": {
+        "steps": 379570176120,
+        "seconds": 2162.4,
+        "mips": 175.53
+      },
       "parallel": {
         "sources": 17,
         "jobs": 8,
         "sha256": "dedc20b66ccb990f70303d5deb316e1960a4b025e1bbf723cafc8b8442e7c111",
         "size": 815148,
-        "seconds": [1233.4, 1262.6],
+        "seconds": [
+          1233.4,
+          1262.6
+        ],
         "single_tu_seconds": 2093.6,
-        "speedup_vs_single": 1.70,
+        "speedup_vs_single": 1.7,
         "fixed_point": "parallel1 ≡ parallel2 ≡ parallel3",
         "exact_host_seed": "nc_v25 842d… → p1 仍 dedc…（guest 产物不变）",
         "host_tf45_exact": "40 random binary64 + 6 边界对 trirv_float oracle 100%"

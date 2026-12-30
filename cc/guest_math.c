@@ -373,3 +373,13 @@ unsigned long long __fixunsxfdi(long double a)
         return 0;
     return (unsigned long long)(long long)a;
 }
+
+/* S2：double → unsigned long long（seed 编译器 opt-out 后浮点转换走原生
+ * 路径触发的 libtcc1 缺口）。负值截 0（同 __fixunsxfdi 契约）；上限按
+ * 63 位承载口径（2^63−1 < 3^40−1）损耗登记。 */
+unsigned long long __fixunsdfdi(double a)
+{
+    if (a < 0.0)
+        return 0;
+    return (unsigned long long)(long long)a;
+}

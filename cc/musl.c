@@ -1,3 +1,4 @@
+#define __TRIRV_NO_BINARY_INT__ 1
 /* ============================================================
    musl.c —— musl 风格 libc 层（C 子集实现，TriRV 原生）
 
@@ -39,8 +40,14 @@ void *memcpy(void *dst, const void *src, unsigned n) {
 #ifndef __TRIRV_MEM_BYTES__
 void *memset(void *s, int c, unsigned n) {
     unsigned char *p = s;
-    unsigned i;
-    for (i = 0; i < n; i++) p[i] = c;
+    unsigned char b = (unsigned char)c;
+    while (n && ((unsigned long)p % 8u)) { *p++ = b; n--; }
+    {
+        unsigned long w = 0x0101010101010101UL * (unsigned long)b;
+        unsigned long *pw = (unsigned long *)p;
+        while (n >= 8u) { *pw++ = w; n -= 8u; }
+    }
+    while (n) { *p++ = b; n--; }
     return s;
 }
 #endif
