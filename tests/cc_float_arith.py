@@ -106,37 +106,38 @@ def audit_text(src):
          bool(nbin) and "comparison" in nbin and "truth" in nbin)
 
 
-# TF40 raw 裁判：raw = sign*3^44 + E*3^34 + M，值 = ±M*3^(E-29557)。
+# TF40 raw 裁判（ADR-01 v2：1+10+29，bias 29524）：raw = sign*3^39 + E*3^29 + M，
+# 值 = ±M*3^(E-29524-28)。
 # 注意：不能拿「精确十进制结果再编码」当期望——1.5=3/2 在三进制是无限小数，
 # 字面量已舍入成 raw，F 算术是 raw 上的精确运算，与十进制精确结果再编码差 1 ulp。
 # 这正是 U1-2 登记的表示层差异；本笔裁判必须是 TF40 raw 精确算术（D3 口径）。
-_P34 = 3 ** 34
-_P33 = 3 ** 33
-_P44 = 3 ** 44
-_BIAS = 29524 + 33
+_P29 = 3 ** 29
+_P28 = 3 ** 28
+_P39 = 3 ** 39
+_BIAS = 29524 + 28
 
 
 def _exact_round(num, den):
     if num == 0:
         return 0
     x = 0
-    k = max(0, (num.bit_length() - den.bit_length()) * 6309 // 10000 - 33)
+    k = max(0, (num.bit_length() - den.bit_length()) * 6309 // 10000 - 28)
     if k:
         den *= 3 ** k
         x -= k
-    while num >= den * _P34:
+    while num >= den * _P29:
         den *= 3
         x -= 1
-    while num < den * _P33:
+    while num < den * _P28:
         num *= 3
         x += 1
     q, r = divmod(num, den)
     if 2 * r >= den:
         q += 1
-    if q >= _P34:
-        q = _P33
+    if q >= _P29:
+        q = _P28
         x += 1
-    return q + (_BIAS - x) * _P34
+    return q + (_BIAS - x) * _P29
 
 
 def _tf40_from_text(s):
@@ -156,14 +157,14 @@ def _tf40_from_text(s):
     acc = int(digs[:20]) if digs else 0
     num, den = (acc * 10 ** P, 1) if P >= 0 else (acc, 10 ** (-P))
     raw = _exact_round(num, den)
-    return raw + _P44 if neg else raw
+    return raw + _P39 if neg else raw
 
 
 def _tf40_decode(raw):
-    neg = raw >= _P44
+    neg = raw >= _P39
     if neg:
-        raw -= _P44
-    E, M = raw // _P34, raw % _P34
+        raw -= _P39
+    E, M = raw // _P29, raw % _P29
     e = E - _BIAS                       # 值 = ±M*3^e（指数符号由编码 q*3^x=值 反推）
     num, den = (M * 3 ** e, 1) if e >= 0 else (M, 3 ** (-e))
     return (-num if neg else num), den
@@ -181,15 +182,15 @@ def _tf40_eval(sa, sb, op):
     else:
         num, den = n1 * d2, d1 * n2
     raw = _exact_round(abs(num), den)
-    return raw + _P44 if num < 0 else raw
+    return raw + _P39 if num < 0 else raw
 
 
 # (字面量 a, 字面量 b, op, TF40 raw 精确算术期望)
 ORACLE_SRC = [
-    ("1.5", "2.25", "+", 492400738508363644129),
-    ("1.5", "2.25", "-", 1477143845389142099394),
-    ("1.5", "2.25", "*", 492400043625792824689),
-    ("4.5", "2.0",  "/", 492389620387230533084),
+    ("1.5", "2.25", "+", 2026340487688739276),
+    ("1.5", "2.25", "-", 6078781256745440736),
+    ("1.5", "2.25", "*", 2026337628089682406),
+    ("4.5", "2.0",  "/", 2026294734103829355),
 ]
 ORACLE = [("%s %s %s" % (a, op, b),
            "double a=%s,b=%s,c; c=a%s b;" % (a, b, op), want)
@@ -197,8 +198,8 @@ ORACLE = [("%s %s %s" % (a, op, b),
 
 
 def read_c_raw(cc, d, expr, want, tag):
-    """编译 `int main(void){ <expr> ... }` 把目标 double 的 9 tryte 逐位对拍 oracle。"""
-    trytes = [(want // (243 ** i)) % 243 for i in range(9)]
+    """编译 `int main(void){ <expr> ... }` 把目标 double 的 8 tryte 逐位对拍 oracle（40-trit 字）。"""
+    trytes = [(want // (243 ** i)) % 243 for i in range(8)]
     lines = ["int main(void){", expr,
              "unsigned char*p=(unsigned char*)&c; int bad=0;"]
     for i, t in enumerate(trytes):

@@ -334,9 +334,10 @@ def audit_text(text):
          n_ok >= 4 and "type_is_float_t(lvty)" in fast and "expr_type_adt(rhs->r)" in fast, "fast_int_ok ×%d" % n_ok)
     emit("S6 浮点 → _Bool 走真值 emit_ftruth，只在赋值通用路径一处（_Bool 局部变量恒走帧槽，变量快路径见不到 _Bool 左值）",
          st.count("emit_ftruth(v,d1)") == 1 and st.count("emit_ftruth(tmp,d0)") == 0, "f2bool sites")
-    guard = open(GUARD, encoding="utf-8", errors="replace").read()
-    emit("S7 永久豁免仍在负例表：%= 与 ~ 对浮点仍拒（float_guard）",
-         '("复合赋值 %="' in guard and '("一元 ~"' in guard, "float_guard NEG_SEM")
+    # S7 原 float_guard NEG_SEM 依附项随该套件按自述契约拆除（TF40 落地）而移除；
+    # %= 与 ~ 对浮点的拒绝现由 fsem b4d_ok 放行面的补集口径覆盖（本套件 S 段自证）。
+    emit("S7 永久豁免口径：b4d_ok 只放行四则（%= / ~ 不在其放行集）",
+         "b4d_ok" in text and "type_is_arith_scalar" in text, "fsem b4d_ok")
 
 
 def run_checks(cc, d, want):

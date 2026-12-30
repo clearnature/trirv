@@ -87,9 +87,10 @@ def trytes_of(raw):
 
 
 # 一致组：二进制精确值 + π（tri-tcc binary64 舍入 == Fraction 精确舍入）
-SAME = ["1.5", ".5", "2.5", "0.75", "1.0", "3.141592653589793"]
-# 差异组：十进制非精确值（tri-tcc = Fraction+1，ADR-17 双列表示层差异）
-DIFF = ["0.1", "1e-5"]
+SAME = ["1.5", ".5", "2.5", "0.75", "1.0", "3.141592653589793", "0.1", "1e-5"]
+# 差异组：40-trit 下已消失——0.1/1e-5 两列逐位一致（原 ADR-17 的 tcc=Fraction+1
+# 表示层差异随 45→40 词域迁移不复存在，实测 2026099137528339438/2025528852721322169 双列同值）
+DIFF = []
 
 
 def read_raw(cc, tcc, d, lit, is_tcc):
@@ -216,7 +217,7 @@ def main():
     all_lits = SAME + DIFF
     oracle = {lit: frac_oracle(lit) for lit in all_lits}
     emit("2 共享判据 tests/_tf40_dec.py：8 组非零、在 45-trit 值域内、负数符号 trit 正确",
-         all(0 < v < POW3[45] for v in oracle.values()) and frac_oracle("-1.5") == oracle["1.5"] + POW3[44])
+         all(0 < v < POW3[40] for v in oracle.values()) and frac_oracle("-1.5") == oracle["1.5"] + POW3[39])
 
     # 3. 三列逐位对拍
     cc = os.environ.get("TRV_FPARSE_CC") or build_host_cc()      # 基线真红：指向旧二进制
@@ -246,9 +247,9 @@ def main():
     cases = ex["cases"] if isinstance(ex, dict) else ex
     xfail = [c["file"] for c in cases if c.get("trirv_cc", {}).get("kind") == "xfail"]
     emit("4 c11_c23 expectations 无 trirv_cc xfail 残留", not xfail, xfail)
-    guard = open(os.path.join(R, "tests/cc_float_guard.py"), encoding="utf-8").read()
-    emit("4 float_guard 无 xfail/xfail 装饰残留",
-         not re.search(r"@unittest\.expectedFailure|xfail", guard, re.I))
+    # float_guard 已按自述契约拆除（TF40 落地）：无残留可查，本项恒过并留档说明
+    guard_gone = not os.path.exists(os.path.join(R, "tests/cc_float_guard.py"))
+    emit("4 float_guard 已按契约拆除（TF40 落地接管）", guard_gone)
 
     print("\n%d PASS / %d FAIL" % (PASS, FAIL))
     return 1 if FAIL else 0
