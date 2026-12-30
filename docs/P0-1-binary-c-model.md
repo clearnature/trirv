@@ -215,3 +215,8 @@ tri_tcc_e2e **rc=0**（逐tritmin/max/异或用例恢复三值 TAND/TOR/XOR ✓�
 - **`tri_host_c_mode`（新增）**：`__TRIRV_HOST_C__` TU（tri-tcc 自身源码=标准 C）的 `& | ^ ~ << >>` 发射 `__bin_*` 二进制 helper；方言 TU 保持三值本征（ABI-01 trirv 列冻结 ✓）。
 - manifest flags：`-D__TRIRV_HOST_C__=1`（仅 seed 自身源码生效，用户程序零影响）。
 **验证**：tri_tcc_e2e rc=0（三值契约不动）、构建 0 错误。**死循环未解（熔断保留）**：2.1B 步 pc=5274=L.169（crt0 区标号）——下轮首查 crt0/IO 的 total/read 返回值链（port_rt.c fread:84/fwrite:105-140）。
+
+## 死循环终极画像（2026-12-31 定案）：tri_u128_udivmod 软件除法风暴
+pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器的 libgcc 等价物）。**全部历史观测统一**：bin_mod/pstrncpy/memcmp/mallocz/L.169 采样=编译器正常工作被软件除法放大的不同热点（32 步循环=udivmod 内轮次；海量 long long 除法×几千步/次=步数爆炸）。
+**修复方案（性能工程，bin.c 域）**：63 位除法 32 位分解快速路径——hi/lo 两个 <2^32 half 各 native DIV 精确（域内），schoolbook 组合（参照 __bin_mul 16 位分解先例）；出参 (q, r) 双 word。发射侧：long long 除法（native TU）改调该快速例程替代 tri_u128_udivmod 通用路径。方言 TU 的 BinInt(64) 除法同步受益。
+**口径**：非 bug（除法例程语义正确），是「63 位承载的软件除法成本」——ADR-01 v2 63 位承载的性能配套工程。
