@@ -264,3 +264,10 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 **修复**：`tcc_set_dialect_flags` 在 args 解析 -D/-U 时同步 `TCCState.tri_dialect_no_binint/host_c`；reset/parse_btype 读字段；HOST_C 常量折叠用二进制语义（`tri_fold_tritwise` 对 HOST_C 跳过）。
 **验证**：shf `f&2` HOST_C exit=15 ✓、方言 TU exit=6 隔离 ✓、`tccelf_new` 后 nb_sections=8 且 TRI_FREE_HEAD 净 ✓（HOST_C 的 `sh_flags & SHF_PRIVATE` 正确分区）；tri_tcc_e2e 0、binint 31/31、binary_char 12/12、B1.0 612/612、abi_e2e 0、tier0 0。
 **残余（精确收敛）**：seed 编 we.c 仍 halted=0——探针链：main 入口 FH 净 → link_driver 后净 → tccelf_new 后净 → **preprocess 后仍净** → 污染与死循环均在 **`tccgen_compile` 内**（we.c 的解析/代码生成）。profile：18 步周期 LB/ADDI/LWU/BGE/SW，`cur=32 [32]=? [40]=96` 恒定，ra=529512（单函数内循环），`__sym_malloc` 未触发。**下轮**：tccgen_compile 内 exit 编码二分（decl→func body→gen），定位越界写 TRI_FREE_HEAD 的精确语句。
+
+## T1 代码差异分析结论 + 熔断登记（2026-12-31 05:00）
+**45 基线 manifest（4b55d7f）实证**：flags **无** `__TRIRV_NO_BINARY_INT__`/`HOST_C`——45 时代 seed 的 tcc 源是**纯 binary_int 方言编译**（int=BinInt(32)，位运算经 gen_binop→__bin_* 本就是二进制语义）。**45 真实口径=全方言**，不是 opt-out。
+**45→40 硬断点实证**：40 编译器编不了 45 源（dwarf.h:996 `integer constant exceeds 40-trit word`）——3^45 域常量跌破 40 词域，交叉实验不可行。
+**排除链（guest exit 码 return 形式）**：main 入口 FH 净→link_driver 后净→tccelf_new 后净→preprocess 后净→**decl 内**；gen_function 入口未到；parse_btype ≤20；参数链非环；type_decl 探针因 host 编译 seed 时 decl 自身 >30（正常）无法区分 host/guest——**残余精确位置：decl 单次迭代内、type_decl→gen_function 之间**（we.c 的 `main(void)` 声明符解析）。
+**熔断**：~260 次工具调用，三处根因修复（#1 popt->flags、#2 filetype ASM、#3 -D 延迟 parse）均已提交验证；seed 死循环残余需**下轮用 guest-only 探针**（如 `if (tcc_state->output_type==215)` 等 TCCState 门控而非 static 计数）定位。
+**教训追加（第 6 条）**：探针污染的 trirv-tcc 二进制再次致假崩盘（binint 3/31）——任何 `git checkout` 源后**必须 rm trirv-tcc 重链**。
