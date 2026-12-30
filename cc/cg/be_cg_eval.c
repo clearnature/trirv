@@ -834,6 +834,7 @@ static int vmt_index_depth(Node*l, LocVar**out, int*depth){
 /* 深度为 depth 的数组操作数取下标用的运行期步长槽（VMT 形参查 stride_off 表，VLA 查维度槽）。
  * 这一层是静态大小则返回 -1：调用方按类型大小算。下标、sizeof、指针运算三处共用。 */
 static int rt_stride_off(LocVar*v,int depth){
+    if(getenv("TRVStrideDbg")&&v&&v->name) fprintf(stderr,"[stride] var=%s depth=%d is_vmt=%d is_vla=%d nd=%d\n",v->name,depth,v->is_vmt,v->is_vla,v->vla_ndims);
     if(!v||depth<0) return -1;
     if(v->is_vmt){ VmtVar*vi=vmt_var_of(v); return (vi&&depth<vi->ndims)?vi->stride_off[depth]:-1; }
     if(v->is_vla){ int levels=v->vla_ndims-1; return depth<levels?v->off+16+8*depth:-1; }   /* 40-trit：槽=off+16+8*l（9-tryte 旧式残留已清） */
@@ -2697,15 +2698,22 @@ static void gen_vla_decl(Node*n,int i,LocVar*v){
     int accoff=v->off+16+8*nd;          /* 累加器槽 */
     int a=tacq(); load_imm(a,elem);
     store_off(a,8,accoff,slot_int_t()); CG.TDN=0;
-    for(int l=nd-1;l>=0;l--){
-        int d=eval(dims[l]);
+    /* 40-trit 语义修订：slot[l]（0..nd-2）= 第 l 层下标的步距 = elem×dims[l+1..nd-1]。
+     * 旧实现把 dims[0] 也乘进 slot[0]（槽值=分配总量），帧内自洽但与跨函数
+     * （VMT 形参/静态布局）的地址口径差 dims[0] 倍。首维只进分配总量。 */
+    for(int l=nd-2;l>=0;l--){
+        int d=eval(dims[l+1]);
         int acc=tacq();
-        load_off(acc,8,l==nd-1?accoff:(v->off+16+8*(l+1)),slot_int_t());
+        load_off(acc,8,l==nd-2?accoff:(v->off+16+8*(l+1)),slot_int_t());
         emit_rr("MUL", acc, acc, d);
         store_off(acc,8,v->off+16+8*l,slot_int_t());
         CG.TDN=0;
     }
-    int total=tacq(); load_off(total,8,v->off+16,slot_int_t());
+    int st=tacq();
+    if(nd>=2) load_off(st,8,v->off+16,slot_int_t()); else load_imm(st,elem);
+    int d0=eval(dims[0]);
+    emit_rr("MUL", st, st, d0);
+    int total=st;
     store_off(total,8,v->off+8,slot_int_t());
     int base=tacq();
     emit_ri("ADDI", base, SP, 8);

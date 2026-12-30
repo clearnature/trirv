@@ -5038,6 +5038,7 @@ static char *param_array_decay(Node *f, char *pt, Type *padt, Type *pldt, Type *
         }
         expect("]");
         if(nsl<VMT_MAXD){ sl[nsl]=sc; srt[nsl]=rt; nsl++; }   /* 声明符维度（书写顺序；空维 -1） */
+        if(rt) vrt=1;                          /* 任一括号含运行期维度即 VLA 形参——含首维（int a[n][5] 内维静态：不注册 VMT 则形参走 is_vla 而 stride 槽不初始化 */
         if(nsl>=2){                       /* 声明符的首维退化为指针，只保留它的内层维度 */
             if(vn>=VMT_MAXD){ fprintf(stderr,"UNSUPPORTED: too many VLA dimensions\n"); exit(2); }
             vd[vn]=dd; vs[vn]=sc; vn++;
