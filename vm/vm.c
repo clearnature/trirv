@@ -593,6 +593,11 @@ static long trv_rcatch_pc = -1;   /* TRV_REALLOC_CATCH：拦截入口 pc，x10<0
 static void trv_rcatch_init(void){ const char *e = getenv("TRV_REALLOC_CATCH"); trv_rcatch_pc = e ? atol(e) : -1; }
 static void trv_rcatch_dump(VM *v, int pc){
     long p = (long)v->reg[10], n = (long)v->reg[11];
+    { const char *fh = getenv("TRV_FH_ADDR");
+      if (fh) { long fa = atol(fh); __uint128_t fval = load_word(v, fa);
+        fprintf(stderr,"[FH] step=%ld FH@%ld=%lld mem[0]=%lld mem[8]=%lld mem[16]=%lld mem[24]=%lld\n",
+            v->steps, fa, (long long)fval, (long long)load_word(v,0), (long long)load_word(v,8),
+            (long long)load_word(v,16), (long long)load_word(v,24)); } }
     if (p != 0 && p < 0x1000) {
         long fp = (long)v->reg[8];
         fprintf(stderr, "[RCATCH] step=%ld pc=%d p=%ld size=%ld ra=%lld sp=%lld fp=%ld\n",
@@ -609,6 +614,11 @@ static void dbg_tick(VM *v, Inst *in, int oldpc)
 {
     int i;
     if (trv_rcatch_pc >= 0 && oldpc == trv_rcatch_pc) { trv_rcatch_dump(v, oldpc); return; }
+    { const char *jl = getenv("TRV_JAL_LOG");   /* 诊断：JAL/JALR 追踪（步窗 TRV_JAL_FROM/TO） */
+      if (jl && v->steps >= atol(getenv("TRV_JAL_FROM")?getenv("TRV_JAL_FROM"):"0") && v->steps <= atol(getenv("TRV_JAL_TO")?getenv("TRV_JAL_TO"):"2250") && (in->op == OP_JAL || in->op == OP_JALR)) {
+        long tgt = (long)(in->op == OP_JAL ? oldpc + (long)in->imm_s * 4 : (long)v->reg[in->rs1] + (long)in->imm_s);
+        fprintf(stderr, "[JAL] step=%ld pc=%d -> %ld x10=%lld x1=%lld\n", v->steps, oldpc, tgt, (long long)v->reg[10], (long long)v->reg[1]);
+      } }
     if (!g_dbg.on || g_dbg.halt) return;
     g_dbg_vm = v;
     if (g_dbg.stop_at >= 0 && v->steps == g_dbg.stop_at) {

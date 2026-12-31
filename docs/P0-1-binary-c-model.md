@@ -323,3 +323,17 @@ step=129999 pc=592016 ∈ realloc  [202072]=32
 **决定性旁证**：VM `TRV_BRK_LOG` 日志 **brk syscall 0 次调用**——`malloc(32)` 未经 brk 直接返回 16；BSS `[16..48]` 启动时全零（非残留）。**根因在 libc.c malloc 内部**（`cur = (int*)brk(0)` 路径或 free list 读取——brk 未被调即返回，疑 `brk()` 包装 `TRI_SYS_RET((int)(e))` 在 HOST_C/符号链接下内联错位）。
 **分 TU 验证**：tcc HOST_C + libc/musl/bin/port 纯原生（seed_split 630324B）**仍死**——排除 HOST_C 污染 libc 假设。
 **停手（硬边界 6：不改 cc/）**。下轮：libc.c `malloc` 入口 `brk(0)` 调用点——为何 `brk` 未被调（内联/符号绑定/TRI_SYS_RET cast）。
+
+## 真凶实锤：HOST 链接存根被 seed 当作 `__tri_syscall` 真实定义（2026-12-31 09:50）
+**铁证链（全量 JAL 追踪 TRV_JAL_LOG，step 0–2250）**：
+```
+step=405 pc=590276 -> 593672 (brk 入口)   x10=0
+step=436 pc=593792 -> 414220 (__tri_syscall) x10=6214   ← 跳到 414220 而非 blob(pc=20)！
+step=468 pc=414344 -> 593796 (返回 brk)     x10=0        ← 返回 0
+step=472 pc=593808 -> 590280               x10=0        ← brk(0)=0
+```
+ECALL 日志 0 次（blob 未执行）；`malloc 入口 TRI_FREE_HEAD=0`（E2 直读）；`mem[0]=4` 是 argc=4 启动字非 malloc 写穿（纠偏）。
+**根因**：`tccelf.c:4230` 的 HOST 链接存根 `long __tri_syscall(...){return 0;}`（W1 轮 tcc-40 为 host 链接加的）——ONE_SOURCE 下被编入 tcc.c TU，**seed 自举时成为 symtab 中 st_shndx≠UNDEF 的真实定义** → `tri_patch_symbol` 的白名单（仅 idx<=0 生效）不命中 → `tri_sym_final`→414220 → JAL 跳到存根 → **所有 syscall 返回 0** → `brk(0)=0` → `malloc(32)=0+2×8=16` → `tcc_free(16)` → free 链污染 → realloc 收缩踩自环。
+**修复**：存根 `#ifndef __TRIRV__`（host 编译保留，guest 自举排除）。
+**验证**：JAL → 20（blob）✓、ECALL pc=48 num=6214 ✓、brk 推进真实堆 16777264→16783120 ✓、153 次 syscall；**原 free 自环死循环根除**（profile 热点不再 tight loop）。回归 6 项绿。
+**新层（下一根因）**：184145 步后进 `tcc_basename` 死循环——`strchr(name,0)` 返回 `3^20=3486784401`（非指针）→ `while(p>name) --p` 无限。疑 HOST_C 下 musl `strchr` 内部位运算错位。
