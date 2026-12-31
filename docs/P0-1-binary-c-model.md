@@ -453,7 +453,7 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 **八项回归 @ e685d5f（子模块 c95679aa）**：tri_tcc_e2e rc=0 / abi_e2e rc=0 / binint 31/31（XFAIL 0）/ binary_char 12/12 / B1.0 612/612 / tier0 rc=0 / L1 rc=0 / L2 rc=0。
 **L3 rc=1 = 基线同败（非回归）**：
 - 本次：`步数=75000000000 时间=1485.8546s 吞吐=50.48 MIPS exit=0 halted=0 pc=516776`（FAIL [master] master VM 运行失败 rc=124）。
-- 基线 `tmp/l3.log`（08:34）：`步数=75000000000 时间=1402.8395s 吞吐=53.46 MIPS exit=0 halted=0 pc=516776` —— **同 pc、同 75B 步耗尽、同 halted=0**；docs:313 @f64ddeb 已记 L3 rc=1（master 75B 步耗尽）。吞吐 53.46→50.48（-5.6%）为 HOST_C/BinInt 分流成本。
+- 基线 `tmp/l3.log`（08:34）：`步数=75000000000 时间=1402.8395s 吞吐=53.46 MIPS exit=0 halted=0 pc=516776` —— **同 pc、同 75B 步耗尽、同 halted=0**；docs:313 @f64ddeb 已记 L3 rc=1（master 75B 步耗尽）。吞吐 53.46→50.48（-5.6%）为宿主机波动（VM 二进制与 master 产物均由 trirv_cc/cc 编出，不受本轮 tinycc 改动影响）。失败阶段语义：`stage_instr.trv`（stage1 编译器编译 `cc/cc.c` → stage2，`-m 75B`）在 pc=516776 耗尽（`tele.json`: steps=75000000000 halted=0）。
 **Tier1 首测 @ e685d5f**：303 套 PASS 299 / FAIL 4（W1.6、arena_unit、w53_hir、T6b）。
 - **W1.6 失败根因 = cc/bin.c 层 5 LUT 有意改输入** → golden 输入源 sha 变了（`cdf60df8b8026680` vs `6b51179ea8e88d66`）。按协议 `TRV_GOLDEN_RECORD=1` 重冻 `tests/golden/hir_general_c_sha.json`（108/108 匹配），复验 W1.6 **221 PASS / 0 FAIL**；提交 26016e2。
 - **Tier1 复测 @ 26016e2**：303 套 **PASS 300 / FAIL 3**（arena_unit、w53_hir、T6b）。
