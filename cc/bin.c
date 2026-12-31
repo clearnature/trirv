@@ -145,24 +145,51 @@ bin_uw __bin_mul(bin_uw a, bin_uw b, int n)
     }
 }
 
+/* S2/B1 层 5 性能：3 位一组 LUT（8x8，纯二进制真值表——与 trit 编码无关，
+   raw 的二进制位由 a%8 直接取）。循环 32/3=11 次（n=32）/ 21 次（n=63），
+   vs 旧逐位 32/63 次（JAL 分布 bin_bitop 56.9% 主热点）。B1.0 612 项差分兜底。 */
+static const unsigned char bin_lut_and[64] = {
+    0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 0, 1, 0, 1, 0, 1,
+    0, 0, 2, 2, 0, 0, 2, 2,
+    0, 1, 2, 3, 0, 1, 2, 3,
+    0, 0, 0, 0, 4, 4, 4, 4,
+    0, 1, 0, 1, 4, 5, 4, 5,
+    0, 0, 2, 2, 4, 4, 6, 6,
+    0, 1, 2, 3, 4, 5, 6, 7 };
+static const unsigned char bin_lut_or[64] = {
+    0, 1, 2, 3, 4, 5, 6, 7,
+    1, 1, 3, 3, 5, 5, 7, 7,
+    2, 3, 2, 3, 6, 7, 6, 7,
+    3, 3, 3, 3, 7, 7, 7, 7,
+    4, 5, 6, 7, 4, 5, 6, 7,
+    5, 5, 7, 7, 5, 5, 7, 7,
+    6, 7, 6, 7, 6, 7, 6, 7,
+    7, 7, 7, 7, 7, 7, 7, 7 };
+static const unsigned char bin_lut_xor[64] = {
+    0, 1, 2, 3, 4, 5, 6, 7,
+    1, 0, 3, 2, 5, 4, 7, 6,
+    2, 3, 0, 1, 6, 7, 4, 5,
+    3, 2, 1, 0, 7, 6, 5, 4,
+    4, 5, 6, 7, 0, 1, 2, 3,
+    5, 4, 7, 6, 1, 0, 3, 2,
+    6, 7, 4, 5, 2, 3, 0, 1,
+    7, 6, 5, 4, 3, 2, 1, 0 };
+
 static bin_uw bin_bitop(bin_uw a, bin_uw b, int n, int op)
 {
+    const unsigned char *lut = (op == 0) ? bin_lut_and : (op == 1) ? bin_lut_or : bin_lut_xor;
     bin_uw r = 0, p = 1, m = bin_mod(n);
-    int i;
+    int rem = n;
     a = MOD(a, m);
     b = MOD(b, m);
-    for (i = 0; i < n; i++) {
-        bin_uw ba = a % 2, bb = b % 2, bit;
-        if (op == 0)
-            bit = (ba && bb) ? 1 : 0;          /* AND */
-        else if (op == 1)
-            bit = (ba || bb) ? 1 : 0;          /* OR  */
-        else
-            bit = (ba != bb) ? 1 : 0;          /* XOR */
-        r += bit * p;
-        a /= 2;
-        b /= 2;
-        p *= 2;
+    while (rem > 0) {
+        unsigned xa = (unsigned)(a % 8), xb = (unsigned)(b % 8);
+        r += (bin_uw)lut[xa * 8 + xb] * p;
+        a /= 8;
+        b /= 8;
+        p *= (rem >= 3) ? 8 : ((rem == 2) ? 4 : 2);
+        rem -= 3;
     }
     return r;
 }

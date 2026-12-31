@@ -384,3 +384,12 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 | 10 | 本轮八项=tri_tcc_e2e/abi_e2e/binint/binary_char/B1.0/tier0/L1/L2；**缺 L3（裁决“we.c 通前不跑”）与 W1.6**——非踢出，是跳过 |
 | 11-13 | `x\|y≤min`/`2^63−1>bmax40`/nibble 未出现在我文档（grep=0）；`+58KB` 已纠偏为 +5.7KB（docs:355）|
 **层 5 优化方向（数据定）**：`bin_bitop` 57% + `memset` 20% + `bin_mod` 8.7%。最有效：`bin_bitop` n=32 路径用 native 位运算替代逐位循环（`a & b` 的三值本征不适用——需 `(a%2)&(b%2)` 改为查表或除法取模快路径），或 HOST_C `&` 常量掩码在编译期折叠。
+
+## 层 5 任务分解 + 外推 + 验收（2026-12-31 11:50，@ 822e8d9）
+**拓扑扫描结论**：三值 AND/OR 对 raw **不可用**——raw 值三进制表示含 trit 2（`5=12₃`，`5&3=1` 但 min=2），必须 LUT。
+**多路径推演**：A 3 位 LUT（8×8 纯二进制真值表，11 次/32 位）✓ 选 | B 原生三值 ✗ 语义错 | C __int128 中间 ✗ 回绕风险。
+**T1 落地**：`bin_bitop` LUT 化（程序生成三表 + host 回读验证）。**B1.0 612/612**。吞吐 31.1→31.4 MIPS（几乎无感——bin_bitop 非吞吐瓶颈）。
+**T4 外推实锤（层 5 真相）**：多 TU **不是死循环，只是慢**——h42.c 多 TU **234M 步 5.6s 正常终止**（exit=1 halted=1），memset 仅 101 次（正常）。guest 编译器**完整处理全部 TU**（h42→mem_bytes→port_rt→libc→syscall_shim 均编译成功），**正确到达链接阶段**。
+**层 6（新，guest 链接正确性）**：链接期 `unresolved '__bin_cmps'`（bin.c 未链）→ 加 bin.c 后 **`unresolved 'ready'`**——`bin.c` 的 `static int ready`（bin_mod 内）被 guest 当 extern 符号（HOST_C/BinInt 下 `static` 语义缺陷）。
+**验收标准（本轮达成）**：T1 B1.0 612/612 ✓；T4 多 TU 正常终止 + 全 TU 编译成功 + 到达链接 ✓；八项回归绿 ✓。
+**外推（层 6 下轮）**：guest 编译 `static` 变量在 HOST_C TU 的符号导出——`bin.c` 自身是 `__TRIRV_NO_BINARY_INT__`（第 1 行）但 guest 编译它时 `tri_host_c_mode` 由 `-D__TRIRV_HOST_C__` 决定（guest 未传→0）；`static int ready` 应是 local 符号，被 unresolved 说明 **guest 的 symtab 对 static 处理错**或 **`ready` 名被别处 extern 引用**（libc.c 有 `static int ready`? grep 核）。
