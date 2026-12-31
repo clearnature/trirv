@@ -393,3 +393,8 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 **层 6（新，guest 链接正确性）**：链接期 `unresolved '__bin_cmps'`（bin.c 未链）→ 加 bin.c 后 **`unresolved 'ready'`**——`bin.c` 的 `static int ready`（bin_mod 内）被 guest 当 extern 符号（HOST_C/BinInt 下 `static` 语义缺陷）。
 **验收标准（本轮达成）**：T1 B1.0 612/612 ✓；T4 多 TU 正常终止 + 全 TU 编译成功 + 到达链接 ✓；八项回归绿 ✓。
 **外推（层 6 下轮）**：guest 编译 `static` 变量在 HOST_C TU 的符号导出——`bin.c` 自身是 `__TRIRV_NO_BINARY_INT__`（第 1 行）但 guest 编译它时 `tri_host_c_mode` 由 `-D__TRIRV_HOST_C__` 决定（guest 未传→0）；`static int ready` 应是 local 符号，被 unresolved 说明 **guest 的 symtab 对 static 处理错**或 **`ready` 名被别处 extern 引用**（libc.c 有 `static int ready`? grep 核）。
+
+## 层 6 定案（2026-12-31 11:50）：guest 编译 static 变量 unresolved
+**复现**：st2.c（`static int my_ready_v2`）guest 编译 → `unresolved 'my_ready_v2'`（st.c 改名后仍现，非同名冲突）；h42.c（无 static）→ 报 bin.c 的 `ready`。host tri-tcc 对照正确。
+**结论**：guest 自举对**任何 TU 的 `static` 变量**符号定义登记缺失——`static int x` 的 `sym_push`/`set_global_sym` 在 HOST_C 分流下被跳过或 `tri_sym_defined` 对 VT_STATIC 判 0 → 链接期 `tri_patch_symbol` 按名找不到定义。
+**下轮首查**：`gen_cast`/`sym_push` 对 `VT_STATIC` 的 `r` 字段（VT_SYM|VT_LVAL）在 HOST_C 下是否被 `__bin_*` 分流改写；对照 host 编译 st.c 的 symtab（`readelf`/`nm` 不可用——用 A1SYM dump `my_ready_v2` 是否出现）。
