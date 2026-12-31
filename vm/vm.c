@@ -1202,7 +1202,28 @@ static inline __uint128_t load_word_nl(VM *v, __int128_t addr){
     }
     return g0 + g1*P243[4];
 }
+/* S2/B1 T4 写 watchpoint（TRV_WATCH=a,b,c  TRV_WATCH_FROM/TO=步窗）：
+   抓 BSS 污染写点——free 自环 cur=32 的写入者。只读诊断，默认关闭零开销。 */
+static long trv_watch_addrs[8]; static int trv_watch_n = -1;
+static long trv_watch_from, trv_watch_to;
+static void trv_watch_init(void){
+    const char *e = getenv("TRV_WATCH");
+    trv_watch_n = 0;
+    if (e && *e) { const char *p = e; while (*p && trv_watch_n < 8) {
+        trv_watch_addrs[trv_watch_n++] = strtol(p, (char **)&p, 0); if (*p == ',') p++; } }
+    const char *f = getenv("TRV_WATCH_FROM"), *t = getenv("TRV_WATCH_TO");
+    trv_watch_from = f ? atol(f) : 0; trv_watch_to = t ? atol(t) : 1L<<60;
+}
+static inline void trv_watch_hit(VM *v, __int128_t addr, __uint128_t val){
+    if (trv_watch_n <= 0 || v->steps < trv_watch_from || v->steps > trv_watch_to) return;
+    long a = (long)addr;
+    for (int i = 0; i < trv_watch_n; i++)
+        if (a <= trv_watch_addrs[i] && trv_watch_addrs[i] < a + 8)
+            fprintf(stderr, "[WATCH] step=%ld pc=%d addr=%ld target=%ld val=%lld ra=%lld\n",
+                    v->steps, v->pc_, a, trv_watch_addrs[i], (long long)val, (long long)v->reg[1]);
+}
 static inline void store_word(VM *v, __int128_t addr, __uint128_t val){
+    trv_watch_hit(v, addr, val);
     if(v->shared) sh_lock(v->sync);
     store_word_nl(v,addr,val);
     if(v->shared){ __atomic_fetch_add(&v->sync->version,1,__ATOMIC_RELAXED); sh_unlock(v->sync); }
@@ -2368,6 +2389,7 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
        生成约 2.1 KB/层，AST_DEPTH_MAX=4096 峰值 ≈8.6 MiB，16 MiB 留
        约 2× 余量；堆仍有 ~48 MiB（stage2 编译自身需 >32 MiB，实测）。 */
     v->heap_base=1<<24;v->brk_ptr=v->heap_base;v->mmap_ptr=MEMSZ-(1<<16);
+    trv_watch_init();
     v->stack_limit=v->heap_base-(1<<16);   /* 栈耗尽安全带：留 64K 不碰堆 */
     /* 未初始化读取探针：默认关闭；TRV_STACK_POISON / TRV_HEAP_POISON
        用指定字节预填 guest 栈/堆，比较不同填充下的产物 SHA。 */

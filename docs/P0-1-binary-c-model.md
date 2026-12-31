@@ -287,3 +287,20 @@ pc=5274 ∈ **tri_u128_udivmod**（63 位软件除模例程，guest 无除法器
 **libc 无责**：realloc 收缩+free 复用独立复现全对（rsz=4/rnext=0/c=rest+16）。
 **残余（诚实）**：seed 编 we.c 仍 halted=0——free 自环（cur=32）位置迁移至 [590540,590596)，污染窗口 **125000–135000 步**，`realloc(202072, 32)` 收缩时 `osz=12`（块 size 已被外部写坏——**BSS 污染另有源，非 & 负数**）。H2 修复让 seed 走得更远（新 seed 628924B），但未根除。
 **回归**：tri_tcc_e2e 0、binint 31/31、binary_char 12/12、B1.0 612/612、abi_e2e 0、tier0 0。
+
+## 裁决 D2-D5 执行（2026-12-31 08:10）
+**D2 C8 移位分流**：按 `vtop[-1].type.t` 分流——int→n=32、long→n=63；sar/shr 仅 signed 时 `__bin_to_native` 符号化（unsigned 保留 raw）。**常量折叠移位同步 HOST_C 二进制分支**（`0x80000000u>>1` 三值残留实证）。验证 `-16>>2=-4`、`0x80000000u>>1=0x40000000` ✓
+**D3 `~` 类型分流**：int→n=32、long→n=63；`&|^` 按较宽操作数。验证 `0x100000007UL & ~7UL = 0x100000000` ✓、`(long)-8&22=16` ✓
+**D4 gen_cast int64 隐患核查（只读）**：下游 6 处 c.i 符号判定——全部 `==0` 比较或显式 `(int64_t)`，`value64` 走 uint64 语义；无一处依赖 `c.i<0` 做语义分支。**结论：隐患不成立，无需额外修法**。
+**D5 free 自环写点铁证（VM 写 watchpoint，TRV_WATCH 环境变量）**：
+```
+step=129031 pc=591684 ∈ realloc  [32]=19  ra=591544∈realloc
+step=129035 pc=591700 ∈ realloc  [40]=0
+step=129102 pc=590812 ∈ free     [32]=19  ra=591712∈realloc
+step=129106 pc=590828 ∈ free     [40]=32   ← 自环节点
+step=129112 pc=590856 ∈ free     [202072]=32 ← TRI_FREE_HEAD 被写
+step=129999 pc=592016 ∈ realloc  [202072]=32
+```
+**链路**：realloc(p=垃圾≈48, n=32) 收缩 → `blk=p−2=32`、`rest=32+need` → `free(rest+2)` → 写 `[32]/[40]` 入链 → `*fh=32`。**libc 无责**（realloc(0,n)/收缩独立复现全对）。**最后一跳 = 某处传给 realloc 非法小指针（≈48）**——下轮从 realloc 入口外层 ra（x1 被内联覆盖，需 `TRV_WATCH` 扩展记录 caller 帧）反查调用者。
+**12 用例全对**：C1-C8 + B1 `0x80000000u>>1=0x40000000`（我上轮探针期望值写错，已核）+ B2 `(u)-1&15=15` + B3 `(long)-8&22=16` + B4 `~7UL` 高位保留。
+**九项回归全绿**：tri_tcc_e2e 0、abi_e2e 0、binint 31/31、binary_char 12/12、B1.0 612/612、tier0 0、L1 0、L2 0、W1.6 221/0。
