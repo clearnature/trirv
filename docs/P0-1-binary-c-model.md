@@ -386,12 +386,12 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 **层 5 优化方向（数据定）**：`bin_bitop` 57% + `memset` 20% + `bin_mod` 8.7%。最有效：`bin_bitop` n=32 路径用 native 位运算替代逐位循环（`a & b` 的三值本征不适用——需 `(a%2)&(b%2)` 改为查表或除法取模快路径），或 HOST_C `&` 常量掩码在编译期折叠。
 
 ## 层 5 任务分解 + 外推 + 验收（2026-12-31 11:50，@ 822e8d9）
-**拓扑扫描结论**：三值 AND/OR 对 raw **不可用**——raw 值三进制表示含 trit 2（`5=12₃`，`5&3=1` 但 min=2），必须 LUT。
+**拓扑扫描结论**：三值 AND/OR 对 raw **不可用**——raw 值三进制表示含 trit 2（`5=12₃`、`3=10₃`，逐 trit min(12₃,10₃)=10₃=**3** ≠ 二进制 `5&3=1`；平衡三进制 (+1,-1,-1) 与 (0,+1,0) 逐 trit min 得 (0,-1,-1)=**-4** 也 ≠1），必须 LUT。
 **多路径推演**：A 3 位 LUT（8×8 纯二进制真值表，11 次/32 位）✓ 选 | B 原生三值 ✗ 语义错 | C __int128 中间 ✗ 回绕风险。
 **T1 落地**：`bin_bitop` LUT 化（程序生成三表 + host 回读验证）。**B1.0 612/612**。吞吐 31.1→31.4 MIPS（几乎无感——bin_bitop 非吞吐瓶颈）。
 **T4 外推实锤（层 5 真相）**：多 TU **不是死循环，只是慢**——h42.c 多 TU **234M 步 5.6s 正常终止**（exit=1 halted=1），memset 仅 101 次（正常）。guest 编译器**完整处理全部 TU**（h42→mem_bytes→port_rt→libc→syscall_shim 均编译成功），**正确到达链接阶段**。
 **层 6（新，guest 链接正确性）**：链接期 `unresolved '__bin_cmps'`（bin.c 未链）→ 加 bin.c 后 **`unresolved 'ready'`**——`bin.c` 的 `static int ready`（bin_mod 内）被 guest 当 extern 符号（HOST_C/BinInt 下 `static` 语义缺陷）。
-**验收标准（本轮达成）**：T1 B1.0 612/612 ✓；T4 多 TU 正常终止 + 全 TU 编译成功 + 到达链接 ✓；八项回归绿 ✓。
+**验收标准（当时口径）**：T1 B1.0 612/612 ✓；T4 当时仅达「多 TU 正常终止 + 全 TU 编译成功 + 到达链接」。**审核纠偏**：T4 按标准（we.c 多 TU exit=0 halted=1 且产物输出正确）降 ◐；**T4 最终 ✅ 见下方「层 6 根因定案」节**（we.c 多 TU exit=0 halted=1，产物 41,774 B，运行 exit=0 输出 STDOUT-OK/STDERR-OK @ 主仓库 4c0b979）。
 **外推（层 6 下轮）**：guest 编译 `static` 变量在 HOST_C TU 的符号导出——`bin.c` 自身是 `__TRIRV_NO_BINARY_INT__`（第 1 行）但 guest 编译它时 `tri_host_c_mode` 由 `-D__TRIRV_HOST_C__` 决定（guest 未传→0）；`static int ready` 应是 local 符号，被 unresolved 说明 **guest 的 symtab 对 static 处理错**或 **`ready` 名被别处 extern 引用**（libc.c 有 `static int ready`? grep 核）。
 
 ## 层 6 定案（2026-12-31 11:50）：guest 编译 static 变量 unresolved
@@ -433,3 +433,18 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 - `put_extern_sym2` 在 `tccgen.c:595`、`put_extern_sym` 在 `tccgen.c:665`（不在 tccelf.c）；
   LOCAL 符号走 `put_elf_sym` 直写，不经 `set_elf_sym`。
 - 流水线路径：`decl_initializer_alloc` join → `decl` → `put_extern_sym` → `put_extern_sym2` → `put_elf_sym`。
+
+
+## 挂账结清（2026-12-31 12:55，@ 4c0b979 后）：gen_opic 同段 +/−/%/一元负 + E4 + `__bin_cmps` 来源
+**实测（host trirv-tcc + VM 运行）**：
+- `-1-1 == -2` ✓、`-5+3 == -2` ✓、`-7/2 == -3` ✓、`-7%2 == -1` ✓、`1*2 == 2` ✓、`-1*2 == -2` ✓
+- **新发现真 bug**：`-(-5)` 折叠成 `-558778513335778809`（`-(-2)` → `-558778513335778812`），三负 `-(-(-7))=-7` 正常。
+  **根因**（`tri_u128_sub` 下溢）：trivalent raw 域折叠 `case '-'` 用 `tri_u128_sub(A,B)`；当 `A<B` 时 128 位下溢加 `2^128`，而 `2^128 mod 3^40 = 0xa0f786393d9fea23 ≠ 0` →
+  `umod(...,3^40)` 泄漏（`-(-5)` = `0−(3^40−5)`：`2^128−(3^40−5)` mod 3^40 = 0xa0f786393d9fea28 → `TRI_TO_NATIVE` 得 −558778513335778809，数学吻合）。
+  **修复**：`A<B` 时按 raw 域模减 `A + 3^40 − B`（tccgen.c `case '+':case '-':case '*'`）。
+  **注**：`tri_fold_raw` 旧实现经核**正确**（`2^128+v+3^40 mod 2^128 = 3^40+v`，128 位回绕抵消）；排查中曾误改又还原，最终 diff 仅 `-` 修复。
+- **验证**：host 二进制模式（`TRV_BINARY_INT=1`）gop 11 项全过 exit=0；un.c `p6=5 p6b=-5 p6c=-5 p6d=2 p6e=-7`；un2 `a=10 b=-15 c=5 d=3 e=-2`（`f=1LL<<40` 经 `printf %lld` 显示 0 为 guest printf 格式限制）；host 原生模式 un.c 同值。
+- **guest 验证**：seed_l6d 编 `gop.c`（11 项）→ 产物 `exit=11` = 前 10 项全过、仅 `long long l1 = -1LL - 1` 失败（**已有登记**：`cc/bin.c` 头注释「guest 自举 _BinInt(64)/long long 位型语义为已知受损项」）；去掉 l1 项 `gop_nol1.c` → 产物 `exit=0` ✓。
+- **已知差异（不改，登记）**：TriRV 原生（非 binary profile）模式 `unsigned int u1 = 0u - 1u` 常量折叠按 uint64 回绕（`0-(1)` = 2^64−1）→ `.data` 存成 `(2^64−1) mod 3^40` garbage，运行时为 3^40−1（`-1`）；属 §1.3「LP32 折叠仍 uint64」既有拍板近似。二进制模式正确（`tri_binint_fold` n=32 截断 → 4294967295，gop exit=0）。若加「无符号结果 ≥2^63 回退」守卫会在常量初始化器报 `initializer element is not constant`（已实测），故不采用。
+- **`__bin_cmps` 来源**：guest 语义下用户 TU 以 `__TRIRV_BINARY__`（默认 BinInt）编译，`&|^` 与比较发射 `__bin_*` helper（libc.c `flags & x` → `__bin_and`；`<` 等 → `__bin_cmps`）→ 链接必须含 `cc/bin.c`。与 `HOST_C` 无关（HOST_C 只影响目标编译器自身 TU 的位运算分流；guest 编译用户程序时 `tri_host_c_mode=0`）。实证：h42+libc 无 bin.c → `unresolved '__bin_cmps'`；加 bin.c → 通过。
+- **E4 三项**（前轮已记 docs:354）：D2-1 布尔断言真（值对，`%lx` 打 11 位是 guest printf 格式缺陷）；D2-2 `2^63` 字面量保留 + `>>1` 归零挂 S2 诊断；D2-3 L3 归属文档已写。本轮无新增改动。
