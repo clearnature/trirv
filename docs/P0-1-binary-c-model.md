@@ -367,3 +367,20 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 **四层根因链闭合**：①gen_cast 常量折叠泄漏（+3^40）→ ②HOST_C 位运算/移位/~/负数（from_native n=32 按类型）→ ③`__tri_syscall` HOST 存根遮蔽 blob（#ifndef __TRIRV__）→ ④gen_opic 乘法折叠 int64 截断（A×B）。
 **回归八项绿**：tri_tcc_e2e 0 / abi_e2e 0 / binint 31/31 / binary_char 12/12 / B1.0 612/612 / tier0 0 / L1 0 / L2 0。
 **层 5（新，性能非死循环）**：多 TU（we.c+运行库） halted=0——profile 热点 `bin_bitop`（64 次逐位循环，top 簇仅 171 采样=分散），是 HOST_C 海量 `&` 调 `__bin_*` 的性能问题。下轮：`bin_bitop` 32 位路径 word 级化或 HOST_C `&` 常量掩码走 `tri_canon`/除法取模快路径。
+
+## 13 参数排查结清（2026-12-31 11:35，@ 256b242，只读实测）
+**前提纠偏**：上轮报告**未主张** `53.5M steps/s`、nibble LUT、`x|y≤min`、`mul*=16`（审核侧推演，我文档 grep=0）。
+| # | 核实结果 |
+|---|---|
+| 1 | L3 的 1402s 是 **VM banner 纯步进时间**（非套件墙钟），53.46 MIPS 真实；**多 TU h42.c 当前实测 31.12 MIPS**（10M 步 0.3213s）——HOST_C 分流后吞吐降 42% |
+| 2 | **纠正**：`bin_bitop` 是 `for (i = 0; i < n; i++)`（按 n 非 64）——上轮“64 次循环”错，n=32 走 32 次 |
+| 3 | **决定性**：前 20M 步 JAL 总 2,571,884，**`bin_bitop` 1,462,244（56.9%）**、`memset` 19.9%、`bin_mod` 8.7%、`__bin_from_native` 3.4%。`__bin_and/or/xor` 薄包装被内联故 helper 直统计仅 1.7%（误导）；`bin_bitop` **确是主热点** |
+| 4 | **纠正**：PC 直方图 1/4096 采样，50M 步总采样 12,208，`bin_bitop` 簇 1,298 = **10.6%**（显著，非“分散”——上轮判定错） |
+| 5 | 原文 `int w_ = ((vtop->type.t & VT_BTYPE) == VT_LLONG) ? 63 : 32;`（**1706 行**，非 1705） |
+| 6 | `sizeof(long)=8`，`sizeof(sizeof(long))=8`（size_t 8 tryte）|
+| 7 | `__bin_and(0xFFFFFFFF,1,32)=1` ✓ |
+| 8 | nibble 路径不存在（未主张）|
+| 9 | 单 TU we.c 前 200K 步 **brk 165 次：126 次 a0=0（查询）+ 139 次小粒推进**（16783088/16783120/16783152/16783176/16792520…每步 32 tryte）——**`tri_grow_top` 按 `need` 逐块推进，无池化**（libc 设计，非 bug；性能可池化但本轮不改 cc/）|
+| 10 | 本轮八项=tri_tcc_e2e/abi_e2e/binint/binary_char/B1.0/tier0/L1/L2；**缺 L3（裁决“we.c 通前不跑”）与 W1.6**——非踢出，是跳过 |
+| 11-13 | `x\|y≤min`/`2^63−1>bmax40`/nibble 未出现在我文档（grep=0）；`+58KB` 已纠偏为 +5.7KB（docs:355）|
+**层 5 优化方向（数据定）**：`bin_bitop` 57% + `memset` 20% + `bin_mod` 8.7%。最有效：`bin_bitop` n=32 路径用 native 位运算替代逐位循环（`a & b` 的三值本征不适用——需 `(a%2)&(b%2)` 改为查表或除法取模快路径），或 HOST_C `&` 常量掩码在编译期折叠。
