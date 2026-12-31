@@ -354,3 +354,16 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 **A4 E4**：D2-1 `0xFFFFFFFFFFFFUL&~7UL==0xFFFFFFFFFFF8UL` 真（`%lx` 打 11 位是 guest printf 格式缺陷，值正确）；D2-2 `2^63` 字面量保留（9223372036854775808）、`>>1`=0 按 D5(a) mod 2^63 归零（非静默截 0）→ 挂 S2 诊断待办；D2-3 L3 归属 docs/P0-1-binary-c-model.md:114 + support_tiers.md:80。
 **A5 纠偏**：brk 推进 +5.7KB（非 58KB）；`mem[0]=4` 是 argc 启动字；删 "guest_math.o extern 误判定义" 与 "IS_DIRSEP 位运算" 两条证伪推测。
 **编码层澄清**：base-243 内存打包（8 tryte×8b=64b/8B 对齐）是软件/内存侧；2b/t 硬件线宽（10B=80-bit）是硬件侧——分属两层，ADR-01 v2 分栏。
+
+## 层 4 根因修复（2026-12-31 11:10）—— seed 死循环四层全闭合
+**根因精确到行（gen_opic 三值域折叠 `[F3]` 实拍）**：
+```
+[GI] v1 c.i=ffffffffffffffff t=1004(VT_LLONG)  v2 c.i=1   ← -1×sizeof(char) 双常量
+[F3] A=3^40−1  B=1  P=0xa0f786393d9fea22  l1=-558778513335778815   ← P 错
+```
+`*` 折叠旧用 `na×nb`（int64 截断值）：`TRI_NATIVE_FROM(3^40−1)=−1` 是 `2^128−1` 符号扩展，`umod(3^40)` 得 `(2^128−1)%3^40=0xa0f786393d9fea22`（数学验证吻合）→ `p[-1]` 的 `-1×1` 折叠成垃圾 → `p+垃圾` 地址越界 → `p[-1]=0≠'/'` → `--p` 无限。
+**修复**：`*` 用 `A×B`（128 位 raw 域）。**验证**：pi.c 四形态 `a=102 b=102 c=102 d=-1` 全对（`p[-1]`/`*(p-1)`/`*(p+-1)`/ptrdiff）。
+**决定性验收**：seed 编 we.c（单 TU）**`exit=1 halted=1`——死循环根除**，guest 编译器正确报 `implicit declaration of 'write'` + `unresolved reference`（**编译器完整工作，非死循环**）。
+**四层根因链闭合**：①gen_cast 常量折叠泄漏（+3^40）→ ②HOST_C 位运算/移位/~/负数（from_native n=32 按类型）→ ③`__tri_syscall` HOST 存根遮蔽 blob（#ifndef __TRIRV__）→ ④gen_opic 乘法折叠 int64 截断（A×B）。
+**回归八项绿**：tri_tcc_e2e 0 / abi_e2e 0 / binint 31/31 / binary_char 12/12 / B1.0 612/612 / tier0 0 / L1 0 / L2 0。
+**层 5（新，性能非死循环）**：多 TU（we.c+运行库） halted=0——profile 热点 `bin_bitop`（64 次逐位循环，top 簇仅 171 采样=分散），是 HOST_C 海量 `&` 调 `__bin_*` 的性能问题。下轮：`bin_bitop` 32 位路径 word 级化或 HOST_C `&` 常量掩码走 `tri_canon`/除法取模快路径。
