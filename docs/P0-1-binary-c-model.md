@@ -337,3 +337,20 @@ ECALL 日志 0 次（blob 未执行）；`malloc 入口 TRI_FREE_HEAD=0`（E2 �
 **修复**：存根 `#ifndef __TRIRV__`（host 编译保留，guest 自举排除）。
 **验证**：JAL → 20（blob）✓、ECALL pc=48 num=6214 ✓、brk 推进真实堆 16777264→16783120 ✓、153 次 syscall；**原 free 自环死循环根除**（profile 热点不再 tight loop）。回归 6 项绿。
 **新层（下一根因）**：184145 步后进 `tcc_basename` 死循环——`strchr(name,0)` 返回 `3^20=3486784401`（非指针）→ `while(p>name) --p` 无限。疑 HOST_C 下 musl `strchr` 内部位运算错位。
+
+## 层 4 定案 + A2-A5 结清（2026-12-31 11:00，@ 84edc0e）
+**A1 归属预验**：`pc=504636 ∈ tcc_basename [504512,504768)` +124（本体 ✓）；caller ra=504860 ∈ tcc_fileextension；首命中 step=190512。
+**A1 40 步 VM decode 权威 trace（最小复现 tmp/bnm.c 32KB 同样死循环）**：
+```
+strchr 逐字节正确（'t'=116→'m'=109→NUL 返回 p）           ← strchr 无责
+step=233 ADDI x11=1 → SLLI ×3^20 → LUI(73277) → ADDI(-686)+86  ← tri_load_imm_hw 4 段常量装载
+step=243 ADD  x10 = x11 + x5  = -6847857127988401518        ← p + 装载值 = 越界垃圾
+step=244 LBU [x10] = 0                                        ← p[-1] 读到 0 ≠ '/'
+```
+**根因**：`p[-1]` 的 `-1` 在 **HOST_C 下被 `tri_load_imm_hw` 装载为 40-trit 全域补码**（≈1.2e19），`p + (-1)` 走原生 ADD（**HOST_C 分流覆盖了 `&|^~<<>>`，未覆盖 `+`/`-`**）→ 地址越界 → `p[-1]=0` → `IS_DIRSEP` 恒假 → `--p` 无限。**不是 musl strchr，不是 SLLI 本身**（用户预判正确：`3^20` 是 `tri_load_imm_hw` 的 20-trit 分段基数）。
+**同类族**：HOST_C 下所有 `int` 负常量装载（`vpushi(-1)`/`c.i<0`）均为 40-trit 全域补码——需在 `tri_load_imm_hw`/`vpushi` 对 HOST_C `int` 类型按 `mod 2^32` 归一（或 `+/-` 也走 `__bin_*`）。
+**A2 全库清查**：唯一 HOST 存根 = tccelf.c `__tri_syscall`（已 `#ifndef __TRIRV__`）；seed 符号表 `__tri_syscall=ABSENT` ✓（修复生效），`__tri_new/delete`、`brk/malloc/strchr/memset` 均为 cc/ 合法定义——无其他泄漏。
+**A3 保留槽守卫**：`tri_reserved_syms[]` 优先直解 blob + 假定义告警。负向（含假定义）告警触发 ✓；正向零误报 ✓。
+**A4 E4**：D2-1 `0xFFFFFFFFFFFFUL&~7UL==0xFFFFFFFFFFF8UL` 真（`%lx` 打 11 位是 guest printf 格式缺陷，值正确）；D2-2 `2^63` 字面量保留（9223372036854775808）、`>>1`=0 按 D5(a) mod 2^63 归零（非静默截 0）→ 挂 S2 诊断待办；D2-3 L3 归属 docs/P0-1-binary-c-model.md:114 + support_tiers.md:80。
+**A5 纠偏**：brk 推进 +5.7KB（非 58KB）；`mem[0]=4` 是 argc 启动字；删 "guest_math.o extern 误判定义" 与 "IS_DIRSEP 位运算" 两条证伪推测。
+**编码层澄清**：base-243 内存打包（8 tryte×8b=64b/8B 对齐）是软件/内存侧；2b/t 硬件线宽（10B=80-bit）是硬件侧——分属两层，ADR-01 v2 分栏。

@@ -80,3 +80,10 @@ tccgen.c gen_cast 常量路径：有符号 `int` 源 → `unsigned long` 目标�
 
 ### `~0`/`~7` 在 long long 路径（bootstrap 限制，记账不修）
 `__bin_not(0,64)=2^63−1 > bmax40`→在 trit-40 内解释为负 `−2.934e18 ≠ −1`。int（32 位）路径用 `n=32` 可修（`2^32−1`→`−1` ✓）；long long 路径随 (a) bootstrap 限制记账，S2 双字时修。
+
+### 编码层分栏（2026-12-31 补注）
+| 层 | 度量 | 说明 |
+|---|---|---|
+| 软件/内存侧（base-243 打包） | 8 tryte × 8 bit = **64 bit / 8 B 对齐** | guest 字、指针、`sizeof(long)` 口径 |
+| 硬件线宽（2b/t） | 10 B = **80 bit** | ASIC 数据通路；trit-45 的 2b/t 为 90-bit 填充到 12 B=96b |
+两层分属不同抽象层，不得混写。
