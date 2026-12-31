@@ -304,3 +304,10 @@ step=129999 pc=592016 ∈ realloc  [202072]=32
 **链路**：realloc(p=垃圾≈48, n=32) 收缩 → `blk=p−2=32`、`rest=32+need` → `free(rest+2)` → 写 `[32]/[40]` 入链 → `*fh=32`。**libc 无责**（realloc(0,n)/收缩独立复现全对）。**最后一跳 = 某处传给 realloc 非法小指针（≈48）**——下轮从 realloc 入口外层 ra（x1 被内联覆盖，需 `TRV_WATCH` 扩展记录 caller 帧）反查调用者。
 **12 用例全对**：C1-C8 + B1 `0x80000000u>>1=0x40000000`（我上轮探针期望值写错，已核）+ B2 `(u)-1&15=15` + B3 `(long)-8&22=16` + B4 `~7UL` 高位保留。
 **九项回归全绿**：tri_tcc_e2e 0、abi_e2e 0、binint 31/31、binary_char 12/12、B1.0 612/612、tier0 0、L1 0、L2 0、W1.6 221/0。
+
+## 审核补账（2026-12-31 08:30，@ f64ddeb）
+**D3 代码证据**：`~` 按操作数类型分流 `w_ = (VT_LLONG) ? 63 : 32`（tri-gen.c:1705）——非无条件 n=32。实测 `0x100000007UL&~7UL=0x100000000` ✓、`0xFFFFFFFFFFFFUL&~7UL=0xFFFFFFFFFFF8` 高位保留 ✓。
+**D4 代码证据**：移位 `sg_ = !(t1_&VT_UNSIGNED)`，仅 `sg_ && op!=SHL` 时 `__bin_to_native`（tri-gen.c:1569/1582）——unsigned 不符号化。实测 `(u)0x80000000u>>1=0x40000000` ✓、`(unsigned)(-1)&15=15` ✓。
+**补测 long 移位**：`(long)-8>>2=-2` ✓、`(long)-16>>2=-4` ✓。**P8** `0x8000000000000000UL>>1=0`——2^63 字面量在 D5(a) bootstrap 63 位口径下 bit 63 恒 0（ADR-01 v2 显式登记的受限口径，记账不修）。
+**D5 铁证（上轮已交付）**：TRV_WATCH 抓到 realloc(p≈48垃圾,32)收缩→blk=32→写[32]/[40]→`*fh=32`，libc 无责，最后一跳=realloc 调用者传非法小指针。
+**九项回归账单 @ f64ddeb**：tri_tcc_e2e 0 / abi_e2e 0 / binint 31/31 / binary_char 12/12 / B1.0 612/612 / tier0 0 / L1 0 / L2 0 / **L3 rc=1**（master VM 75B 步耗尽 = seed 自编译死循环 = Tier1 已登记 4 FAIL 同一残余，非本轮回归）。
