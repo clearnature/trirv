@@ -448,3 +448,17 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 - **已知差异（不改，登记）**：TriRV 原生（非 binary profile）模式 `unsigned int u1 = 0u - 1u` 常量折叠按 uint64 回绕（`0-(1)` = 2^64−1）→ `.data` 存成 `(2^64−1) mod 3^40` garbage，运行时为 3^40−1（`-1`）；属 §1.3「LP32 折叠仍 uint64」既有拍板近似。二进制模式正确（`tri_binint_fold` n=32 截断 → 4294967295，gop exit=0）。若加「无符号结果 ≥2^63 回退」守卫会在常量初始化器报 `initializer element is not constant`（已实测），故不采用。
 - **`__bin_cmps` 来源**：guest 语义下用户 TU 以 `__TRIRV_BINARY__`（默认 BinInt）编译，`&|^` 与比较发射 `__bin_*` helper（libc.c `flags & x` → `__bin_and`；`<` 等 → `__bin_cmps`）→ 链接必须含 `cc/bin.c`。与 `HOST_C` 无关（HOST_C 只影响目标编译器自身 TU 的位运算分流；guest 编译用户程序时 `tri_host_c_mode=0`）。实证：h42+libc 无 bin.c → `unresolved '__bin_cmps'`；加 bin.c → 通过。
 - **E4 三项**（前轮已记 docs:354）：D2-1 布尔断言真（值对，`%lx` 打 11 位是 guest printf 格式缺陷）；D2-2 `2^63` 字面量保留 + `>>1` 归零挂 S2 诊断；D2-3 L3 归属文档已写。本轮无新增改动。
+
+## 层 6 验收 + L3/Tier1 复测（2026-12-31 13:25）
+**八项回归 @ e685d5f（子模块 c95679aa）**：tri_tcc_e2e rc=0 / abi_e2e rc=0 / binint 31/31（XFAIL 0）/ binary_char 12/12 / B1.0 612/612 / tier0 rc=0 / L1 rc=0 / L2 rc=0。
+**L3 rc=1 = 基线同败（非回归）**：
+- 本次：`步数=75000000000 时间=1485.8546s 吞吐=50.48 MIPS exit=0 halted=0 pc=516776`（FAIL [master] master VM 运行失败 rc=124）。
+- 基线 `tmp/l3.log`（08:34）：`步数=75000000000 时间=1402.8395s 吞吐=53.46 MIPS exit=0 halted=0 pc=516776` —— **同 pc、同 75B 步耗尽、同 halted=0**；docs:313 @f64ddeb 已记 L3 rc=1（master 75B 步耗尽）。吞吐 53.46→50.48（-5.6%）为 HOST_C/BinInt 分流成本。
+**Tier1 首测 @ e685d5f**：303 套 PASS 299 / FAIL 4（W1.6、arena_unit、w53_hir、T6b）。
+- **W1.6 失败根因 = cc/bin.c 层 5 LUT 有意改输入** → golden 输入源 sha 变了（`cdf60df8b8026680` vs `6b51179ea8e88d66`）。按协议 `TRV_GOLDEN_RECORD=1` 重冻 `tests/golden/hir_general_c_sha.json`（108/108 匹配），复验 W1.6 **221 PASS / 0 FAIL**；提交 26016e2。
+- **Tier1 复测 @ 26016e2**：303 套 **PASS 300 / FAIL 3**（arena_unit、w53_hir、T6b）。
+- 余 3 项定性（均非本轮改动面）：
+  * **arena_unit**：列 2 `trirv_cc`（本轮未改）与列 3 tri-tcc 在 t10 poison 同败（exit=14，`PASS t10 poison...` vs `FAIL t10...`），20 PASS / 4 FAIL → 非 tinycc 差异所致；
+  * **w53_hir**：纯 cpp HIR golden 37/348 不一致（本轮未改 cpp/）→ 既有；
+  * **T6b**：手动复现（探针 flags，`TRV_BINARY_INT=1`）guest tcc 编 one.c → `error: bad preprocessor expression: #if 199901 >= 201112`（guest tcc 自身以 BinInt32 编译，预处理器常量比较未支持 BinInt）→ 既有阻塞类（docs:114 已列 T6b）。
+**Z1 收敛**：Tier1 299/4（@f0ce34c）→ **300/3（@26016e2）**；L3 基线同败未变。三线推送见提交记录（tinycc 子模块沿历史做法仅本地提交，不单独推送）。
