@@ -398,3 +398,38 @@ step=244 LBU [x10] = 0                                        ← p[-1] 读到 0
 **复现**：st2.c（`static int my_ready_v2`）guest 编译 → `unresolved 'my_ready_v2'`（st.c 改名后仍现，非同名冲突）；h42.c（无 static）→ 报 bin.c 的 `ready`。host tri-tcc 对照正确。
 **结论**：guest 自举对**任何 TU 的 `static` 变量**符号定义登记缺失——`static int x` 的 `sym_push`/`set_global_sym` 在 HOST_C 分流下被跳过或 `tri_sym_defined` 对 VT_STATIC 判 0 → 链接期 `tri_patch_symbol` 按名找不到定义。
 **下轮首查**：`gen_cast`/`sym_push` 对 `VT_STATIC` 的 `r` 字段（VT_SYM|VT_LVAL）在 HOST_C 下是否被 `__bin_*` 分流改写；对照 host 编译 st.c 的 symtab（`readelf`/`nm` 不可用——用 A1SYM dump `my_ready_v2` 是否出现）。
+
+## 层 6 根因定案（2026-12-31 12:40，@ f0ce34c 之后）：guest 全局变量定义全丢 + `.data` 初值全零
+**两个独立根因（同一现象链）**：
+
+### 根因 6a：`NODATA_WANTED` 依赖 32 位符号位（tccgen.c:77）
+- 原：`#define NODATA_WANTED (nocode_wanted > 0)`，`DATA_ONLY_WANTED = 0x80000000`。
+- host int32：`0x80000000` 为负 → `>0` 假 → 数据模式正常。
+- **guest 原生 int（非 32 位补码）：`0x80000000 = 2147483648` 为正** → `NODATA_WANTED` 真 →
+  `put_extern_sym` 早退 → `put_extern_sym2` 从未调用 → **所有全局变量定义被丢弃**
+  （`[PEF] s_bss nocode=2147483648 NODATA=1` 探针实锤；host 同字段 `NODATA=0` 正常进 `[PEX] bind=0 info=1 sh_num=4`）。
+- 修复：`#define NODATA_WANTED (nocode_wanted != 0 && !(nocode_wanted & DATA_ONLY_WANTED))`
+  （与 int32 下 `> 0` 真值等价：仅当存在 DATA_ONLY 以外的位才算 NODATA）。
+- 附：`IS_BSS`（tccelf.c:704）对 `ndx==SHN_UNDEF(0)` 解引用 `sections[0]==NULL` 是真 UB，
+  已加 `ndx > 0` 守卫（独立防御修复；实测非本层根因）。
+
+### 根因 6b：`tri_u128_udivmod` 快速路径 `tri_u128_make(hi,lo)` 参数写反（tri-wide.h:184）
+- `*rem = tri_u128_make(a.lo % b.lo, 0)`：余数放进 `hi`、`lo=0` → `tri_u128_to_u64` 恒得 0
+  → `tri_write_word45` 写 `.data` 全零 → `int g_init = 1` 初值丢（产物 exit=6 而非 7）。
+- 修复：`*rem = tri_u128_make(0, a.lo % b.lo)`。仅 guest struct 分支（`__TRIRV__`）命中；
+  host `__int128` 分支不受影响（`.data` 对照 01 vs 00 实锤）。
+
+### 验收（seed = `tmp/seed_l6c.trv`，host trirv-tcc 重编后）
+| 项 | 结果 |
+|---|---|
+| a–e 五项矩阵（多 TU + 运行库 `cc/bin.c cc/mem_bytes.c cpp/c/port/port_rt.c cc/libc.c cc/musl.c cpp/c/port_tcc/syscall_shim.c`） | 全部编译 `exit=0 halted=1`（989–991M 步，23.1–23.4s）；产物全部 `exit=7`（修前 b/d=6） |
+| guest `.o` 符号表（m_c2.c） | `OBJECT LOCAL DEFAULT 5 s_bss`（与 host 一致；修前 `OBJECT GLOBAL UND`） |
+| h42.c 多 TU | `exit=0 halted=1`，989,414,919 步 / 23.6s，产物 41,712 B，运行 `exit=42` |
+| **we.c 多 TU（T4 真验收）** | `exit=0 halted=1`，991,115,045 步 / 23.6s，产物 41,774 B，运行 `exit=0`，输出 `STDOUT-OK`/`STDERR-OK` |
+
+### 本轮探针发现（工具事实）
+- guest 内 `getenv` 不工作（envp 未接线）→ 探针必须无条件（按符号名前缀过滤）。
+- guest `fprintf` 不支持 `%p`（打印字面 `%p` 并致后续参数错位）→ 一律 `%lld/%d/%s`。
+- `put_extern_sym2` 在 `tccgen.c:595`、`put_extern_sym` 在 `tccgen.c:665`（不在 tccelf.c）；
+  LOCAL 符号走 `put_elf_sym` 直写，不经 `set_elf_sym`。
+- 流水线路径：`decl_initializer_alloc` join → `decl` → `put_extern_sym` → `put_extern_sym2` → `put_elf_sym`。
