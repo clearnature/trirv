@@ -311,3 +311,15 @@ step=129999 pc=592016 ∈ realloc  [202072]=32
 **补测 long 移位**：`(long)-8>>2=-2` ✓、`(long)-16>>2=-4` ✓。**P8** `0x8000000000000000UL>>1=0`——2^63 字面量在 D5(a) bootstrap 63 位口径下 bit 63 恒 0（ADR-01 v2 显式登记的受限口径，记账不修）。
 **D5 铁证（上轮已交付）**：TRV_WATCH 抓到 realloc(p≈48垃圾,32)收缩→blk=32→写[32]/[40]→`*fh=32`，libc 无责，最后一跳=realloc 调用者传非法小指针。
 **九项回归账单 @ f64ddeb**：tri_tcc_e2e 0 / abi_e2e 0 / binint 31/31 / binary_char 12/12 / B1.0 612/612 / tier0 0 / L1 0 / L2 0 / **L3 rc=1**（master VM 75B 步耗尽 = seed 自编译死循环 = Tier1 已登记 4 FAIL 同一残余，非本轮回归）。
+
+## D3 realloc 调用者铁证 + malloc(32)=16 根因链（2026-12-31 09:30）
+**VM 侧拦截（TRV_REALLOC_CATCH=entry_pc，x10<0x1000 停机 dump 栈）**：
+```
+[RCATCH] step=2196 pc=tcc_free  p=16 size=0  ra=502260 → tri_link_driver+644
+[RCATCH] step=169  pc=malloc    n=32         ra=591496 → tcc_mallocz+92 (← tcc_mallocz(32) ← tri_link_driver)
+[RCATCH] step=81   pc=tcc_malloc n=32        ra=505288 → tcc_mallocz
+```
+**链路（源码级）**：`tri_link_driver`（tri-link.c:1805）→ `files = tcc_mallocz(32)` → `tcc_malloc(32)` → `default_reallocator(0,32)` → `realloc(NULL,32)` → `malloc(32)` → **返回 16**（非堆地址 16777216+）→ `tcc_free(files=16)` → `free(16)` → `blk=0` → 写 `[0]/[8]` 入链 → `TRI_FREE_HEAD` 污染 → 后续 realloc(202072,32) 收缩踩自环。
+**决定性旁证**：VM `TRV_BRK_LOG` 日志 **brk syscall 0 次调用**——`malloc(32)` 未经 brk 直接返回 16；BSS `[16..48]` 启动时全零（非残留）。**根因在 libc.c malloc 内部**（`cur = (int*)brk(0)` 路径或 free list 读取——brk 未被调即返回，疑 `brk()` 包装 `TRI_SYS_RET((int)(e))` 在 HOST_C/符号链接下内联错位）。
+**分 TU 验证**：tcc HOST_C + libc/musl/bin/port 纯原生（seed_split 630324B）**仍死**——排除 HOST_C 污染 libc 假设。
+**停手（硬边界 6：不改 cc/）**。下轮：libc.c `malloc` 入口 `brk(0)` 调用点——为何 `brk` 未被调（内联/符号绑定/TRI_SYS_RET cast）。

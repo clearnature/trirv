@@ -588,9 +588,27 @@ static void dbg_init(void)
     if (cmds && *cmds) { g_dbg.script = strdup(cmds); g_dbg.on = 1; }
 }
 
+static inline __uint128_t load_word(VM *v, __int128_t addr);
+static long trv_rcatch_pc = -1;   /* TRV_REALLOC_CATCH：拦截入口 pc，x10<0x1000 时停机 dump 栈 */
+static void trv_rcatch_init(void){ const char *e = getenv("TRV_REALLOC_CATCH"); trv_rcatch_pc = e ? atol(e) : -1; }
+static void trv_rcatch_dump(VM *v, int pc){
+    long p = (long)v->reg[10], n = (long)v->reg[11];
+    if (p != 0 && p < 0x1000) {
+        long fp = (long)v->reg[8];
+        fprintf(stderr, "[RCATCH] step=%ld pc=%d p=%ld size=%ld ra=%lld sp=%lld fp=%ld\n",
+                v->steps, pc, p, n, (long long)v->reg[1], (long long)v->reg[2], fp);
+        for (int k = 0; k < 8 && fp > 0 && fp < (1<<24); k++) {
+            __uint128_t sra = load_word(v, fp - 8), sfp = load_word(v, fp - 16);
+            fprintf(stderr, "[RCATCH]   frame%d: saved_ra=%lld saved_fp=%lld\n", k, (long long)sra, (long long)sfp);
+            long nf = (long)sfp; if (nf <= fp) break; fp = nf;
+        }
+        v->halted = 1; v->exit_code = 99;
+    }
+}
 static void dbg_tick(VM *v, Inst *in, int oldpc)
 {
     int i;
+    if (trv_rcatch_pc >= 0 && oldpc == trv_rcatch_pc) { trv_rcatch_dump(v, oldpc); return; }
     if (!g_dbg.on || g_dbg.halt) return;
     g_dbg_vm = v;
     if (g_dbg.stop_at >= 0 && v->steps == g_dbg.stop_at) {
@@ -2389,7 +2407,7 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
        生成约 2.1 KB/层，AST_DEPTH_MAX=4096 峰值 ≈8.6 MiB，16 MiB 留
        约 2× 余量；堆仍有 ~48 MiB（stage2 编译自身需 >32 MiB，实测）。 */
     v->heap_base=1<<24;v->brk_ptr=v->heap_base;v->mmap_ptr=MEMSZ-(1<<16);
-    trv_watch_init();
+    trv_watch_init(); trv_rcatch_init();
     v->stack_limit=v->heap_base-(1<<16);   /* 栈耗尽安全带：留 64K 不碰堆 */
     /* 未初始化读取探针：默认关闭；TRV_STACK_POISON / TRV_HEAP_POISON
        用指定字节预填 guest 栈/堆，比较不同填充下的产物 SHA。 */
