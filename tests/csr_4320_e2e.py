@@ -16,6 +16,7 @@ ISA 口径（与 isa/isa.py 的 csr_topology / csr_topology_ok 同源）：
   每轴 720..728 = 9 个、共 6×9=54 个 ECC 拓扑冗余（非法地址）；
   轴 0..2 在低区 0..2186，轴 3..5 在高区 2187..4373；有效地址共 4320。
 """
+import csv
 import itertools
 import math
 import os
@@ -119,6 +120,47 @@ def test_cc_object_csr():
                 check("C 编译器 .trvo ECC 冗余 CSR 地址硬失败（rc=3）",
                       r.returncode == 3 and "ECC 拓扑冗余" in r.stderr,
                       "rc=%d %s" % (r.returncode, (r.stderr or "")[-200:]))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_fpga_tool():
+    """FPGA 验证工具不能是空壳：selftest、smoke 检查通过、变异 DUT 必红。"""
+    tool = os.path.join(ROOT, "tools", "fpga_4320_verify.py")
+    r = subprocess.run([sys.executable, tool, "selftest"],
+                       capture_output=True, text=True, timeout=120)
+    check("FPGA 验证工具 selftest", r.returncode == 0 and
+          "FPGA_4320_SELFTEST OK" in r.stdout, (r.stderr or r.stdout)[-200:])
+    d = tempfile.mkdtemp(prefix="fpga4320_")
+    try:
+        vec = os.path.join(d, "smoke15.csv")
+        bad = os.path.join(d, "bad15.csv")
+        g = subprocess.run([sys.executable, tool, "gen", "--mode", "15b",
+                            "--smoke", "--out", vec],
+                           capture_output=True, text=True, timeout=120)
+        chk = subprocess.run([sys.executable, tool, "check", "--mode", "15b",
+                              "--expected", vec, "--dut", vec],
+                             capture_output=True, text=True, timeout=120)
+        check("FPGA 验证工具 smoke 生成/检查通过",
+              g.returncode == 0 and chk.returncode == 0 and
+              "FPGA_4320_CHECK OK" in chk.stdout,
+              (chk.stderr or chk.stdout)[-200:])
+        with open(vec, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        for row in rows:
+            if row["valid"] == "1":
+                row["row"] = "99"
+                break
+        with open(bad, "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()), lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows)
+        neg = subprocess.run([sys.executable, tool, "check", "--mode", "15b",
+                              "--expected", vec, "--dut", bad],
+                             capture_output=True, text=True, timeout=120)
+        check("FPGA 验证工具负面控制能红",
+              neg.returncode != 0 and "FPGA_4320_CHECK FAIL" in neg.stdout,
+              (neg.stderr or neg.stdout)[-200:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -284,6 +326,9 @@ def main():
 
     # ---- B2. C 编译器 .trvo 对象输入（文本 CSR 行） ----
     test_cc_object_csr()
+
+    # ---- B3. FPGA 验证工具/黄金向量工具自检 ----
+    test_fpga_tool()
 
     # ---- C. 双 VM：有效地址不误陷；ECC 冗余地址触发 CAUSE_ILLEGAL ----
     if not os.path.isfile(CVM):

@@ -111,7 +111,7 @@ ISA 侧：`isa/isa.py:4`（非平衡 0/1/2）、`vm/c/vm.c:558-572`
   `0..719`，每轴余下 9 个、共 `6×9 = 54` 个为 ECC 拓扑冗余；主循环 `720×6 = 4320`。
   库中没有单独形式化“6 轴×720 主循环”的 Agda 定理；该句按用户解释落入 ISA 编码。
 - **落点**：`isa/isa.py` 的 `csr_topology_ok()`；汇编器、双 VM 与 C 编译器对象输入拒绝 54 个
-  空洞；`tests/csr_4320_e2e.py`（45 PASS / 0 FAIL）。详见 [ADR-64](../ADR-64-csr-4320-topology.md)。
+  空洞；`tests/csr_4320_e2e.py`（48 PASS / 0 FAIL）。详见 [ADR-64](../ADR-64-csr-4320-topology.md)。
 - **层级边界（D3=A，2027-01-02 确认）**：语义地址域是 **7 trit × 2 bank = 4374**
   （4320 有效 + 54 ECC 冗余），**不是 8-trit/6561**。2b/t 物理层（每 trit 2 bit；
   8 trit=16 bit 容器，65536 位串中合法三进制 6561、含 `11` 58975；或 15b 直驱
@@ -119,7 +119,7 @@ ISA 侧：`isa/isa.py:4`（非平衡 0/1/2）、`vm/c/vm.c:558-572`
   是硬核/RTL 规划契约，当前未实现；当前 VM 软核走 base-243，不建模 2b/t、
   不实现 `11` 陷阱。效率口径：10.01% 是 16b 位串合法率，非效率；4320 状态在
   16b/15b/13b 中信息效率分别约 75.48%/80.51%/92.90%。详见
-  [ADR-64](../ADR-64-csr-4320-topology.md) 与 [FPGA-4320-CSR.md](FPGA-4320-CSR.md)。
+  [ADR-64](../ADR-64-csr-4320-topology.md) 与 [4320-CSR-REFERENCE.md](../fpga/4320-CSR-REFERENCE.md)。
 
 ## 6. 八要素展示群：ISA 只覆盖加法生成元层
 

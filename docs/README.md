@@ -10,6 +10,7 @@
 | 位置 | 职责 | 入口/规则 |
 |---|---|---|
 | [`docs/isa/`](isa/README.md) | ISA 规范、编码/字段、ABI、浮点/压缩等扩展设计、算术/数学对齐、硬件边界、RISC-V 对标 | [isa/README.md](isa/README.md) |
+| [`docs/fpga/`](fpga/README.md) | FPGA/RTL 真实验证入口：4320 CSR 硬件布局参考、验证契约、黄金向量、验证报告（硬核实现前置） | [fpga/README.md](fpga/README.md) |
 | [`docs/arch/`](arch/README.md) | 架构图、流水线/数据结构生命周期、HIR/类型/内存安全/门禁设计图（已有目录） | [arch/README.md](arch/README.md) |
 | [`docs/rfc/`](rfc/README.md) | 跨里程碑契约变更 RFC（M3/M4 线、ABI 变更） | [rfc/README.md](rfc/README.md) |
 | [`docs/reports/`](reports/README.md) | 外部/阶段评审报告（HTML 等） | [reports/README.md](reports/README.md) |
@@ -43,6 +44,7 @@
 4. **外部/阶段评审报告（HTML 等）** → `docs/reports/`；**技术债/放宽台账** → `docs/tech-debt/`。
 5. **已完成、被取代或一次性证据** → `docs/archive/<类型>/`（判据见 §3.3）。归档后不再修改结论；如需更正，新建说明并在索引标注。
 6. **只有以下活跃内容留在 `docs/` 根**：治理/入口（TASKS/DECISIONS/INVARIANTS/hard-gates/support_tiers/OWNERSHIP/CODING-STYLE）、宪章与总契约（TRIRV-PLATFORM-AND-BOOTSTRAP/TRIRV-COMPLETE-FUNCTIONALITY）、ADR 决策记录、里程碑/计划/线程/pending、跨领域设计/审计/预研。**新增这类之外的内容应优先放对应专题目录。**
+7. **FPGA/RTL 真实验证、硬件布局参考与验证报告** → `docs/fpga/`（入口 [fpga/README.md](fpga/README.md)）；它是硬核实现的前置，不得只以软件计算充当验证。
 
 ### 3.2 命名与状态
 

@@ -14,7 +14,7 @@
 | [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md) | RISC-V 官方 v20260120 外部规范参考、TriRV 对标分类与现状注记 | 外部参考（不修改 TriRV 契约） |
 | [ternary-isa-design.md](ternary-isa-design.md) | 早期 ISA 设计记录（含历史 45-trit 叙述；文首有现行规范指针） | **设计/历史记录**；现行以 `trirv-isa-spec-v1.0.md` 为准 |
 | [trirv-isa-math-alignment.md](trirv-isa-math-alignment.md) | ISA 与离散数学库（Base/Trit + 八要素展示群）对齐审计（含 ADR-64 的 4320D CSR 语义层对齐） | 审计记录 |
-| [FPGA-4320-CSR.md](FPGA-4320-CSR.md) | 4320 CSR 地址域 FPGA/RTL 硬件参考规范（54×80 矩阵、2b/t 译码、分层契约） | **参考规范（规划，未实现）** |
+| [../fpga/4320-CSR-REFERENCE.md](../fpga/4320-CSR-REFERENCE.md) | 4320 CSR 地址域 FPGA/RTL 硬件参考规范（54×80 矩阵、2b/t 译码、分层契约；已迁入 `docs/fpga/`） | **参考规范（规划，未实现）** |
 | [TC_COMPRESSION_DESIGN.md](TC_COMPRESSION_DESIGN.md) | TC 压缩指令扩展设计（v2，6 子格式） | 设计记录 |
 | [TERNARY_FLOAT_PROPOSAL.md](TERNARY_FLOAT_PROPOSAL.md) | TF20/TF40 浮点扩展立项与设计 | 设计/提案记录（现行格式见规范） |
 | [TF45-EXACT-ARITH.md](TF45-EXACT-ARITH.md) | TF40 尾数精确算术修复记录 | 技术修复记录 |
@@ -34,7 +34,7 @@
 - **纯 trit CSR 待议 ADR**：[`../ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（D-02；原判决称 ADR-26，编号冲突说明见文内）。
 - **多硬件家族/Profile 架构**：[`../ADR-61-multitarget-family-architecture.md`](../ADR-61-multitarget-family-architecture.md)（提案/待批准；ADR-61 §12 配套）。
 - **CSR 4320D 拓扑域**：[`../ADR-64-csr-4320-topology.md`](../ADR-64-csr-4320-topology.md)（2027-01-02 已执行；原生三进制 ISA 语义层 4320 = 6 轴×720；2b/t 硬核/软核另层另契约）。
-- **4320 CSR FPGA/RTL 参考**：[`FPGA-4320-CSR.md`](FPGA-4320-CSR.md)（54×80 矩阵、15b/16b 2b/t 与 13b 二进制路线；规划，未实现）。
+- **4320 CSR FPGA/RTL 参考**：[`../fpga/README.md`](../fpga/README.md)（验证入口）与 [`../fpga/4320-CSR-REFERENCE.md`](../fpga/4320-CSR-REFERENCE.md)（54×80 矩阵、15b/16b 2b/t 与 13b 二进制路线；规划，未实现）。
 - **决策索引**：[`../DECISIONS.md`](../DECISIONS.md)（ADR-01..59 的登记与状态；ADR-60 为独立待议文件，见上）。
 - **架构/流水线/ABI 边界图**：[`../arch/README.md`](../arch/README.md)。
 - **契约变更 RFC**：[`../rfc/README.md`](../rfc/README.md)。
