@@ -446,7 +446,7 @@ L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 形参成员访问/指针成员接收者/catch 内再抛；语料 86（58+28），双列
 58/28/0，可比正例与 clang++ oracle 一致。
 0.1.36：guest 二进制读——read8 fd≥3 文件通道（双 VM）、fgetc 解码
-0..255、fread8 2-tryte/octet 扩展；ABI 见 `docs/trirv-octet-read-abi.md`。
+0..255、fread8 2-tryte/octet 扩展；ABI 见 `docs/isa/trirv-octet-read-abi.md`。
 0.1.37：四类过收转负（const 方法 K2、先用后声明 E0、不完整类型 E0、
 无关 static_cast E0）；语料 90（57+33），oracle 修正后 0 REAL_DIFF。
 0.1.38：trirv_cc switch/case 常量通道根修——N_CASE 增存 45-trit

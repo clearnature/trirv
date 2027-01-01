@@ -67,7 +67,7 @@ EXEMPT += [(17, 0, 0, "P-1"), (17, 1, 0, "P-1")]
 
 # ---- 反向缺口（ITAB 有、VM 无）的处置档案：先判断，再处置 ----
 # 规则（2026-12-11 定）：任何「ITAB 有、VM 无」的条目，一律先做四层对照，不许直接删。
-#   ① ISA 设计文档 `docs/ternary-isa-design.md`（规范上该不该有）
+#   ① ISA 设计文档 `docs/isa/ternary-isa-design.md`（规范上该不该有）
 #   ② Python 汇编器 `isa/isa.py` INST 表（参考实现的规范清单）
 #   ③ tri-tcc 后端 `tinycc/tri-isa.h`（另一条前端认不认）
 #   ④ VM 解码表 `vm/vm.c` IDEFS（能不能执行）
@@ -181,7 +181,7 @@ def main():
           "SEQ" not in names and "SNE" not in names)
 
     # ---------- F. 反向缺口四层对照：删之前必须先判断「规范上该不该有」----------
-    isa_doc = open(os.path.join(ROOT, "docs", "ternary-isa-design.md")).read()
+    isa_doc = open(os.path.join(ROOT, "docs", "isa", "ternary-isa-design.md")).read()
     py_src = open(os.path.join(ROOT, "isa", "isa.py")).read()
     tcc_src = open(os.path.join(ROOT, "tinycc", "tri-isa.h")).read()
 

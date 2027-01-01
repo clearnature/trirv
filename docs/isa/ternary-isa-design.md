@@ -802,7 +802,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
   == != 位型全等、真值判断 nonzero、`^`/序比较/算术/混 int 门控拒绝；
   与 __tint 混算合法（combine 归一 VT_INT 词级 Kleene）。is_tint_op 扩展
   接受 VT_BYTE（__tbool 二元门进 gen_opit）。契约：tri_tcc_e2e
-  TBOOL 组 12 正例 + 3 NEG。C2 全部余项见 docs/TERNARY_COMPAT_PLAN.md。
+  TBOOL 组 12 正例 + 3 NEG。C2 全部余项见 docs/isa/TERNARY_COMPAT_PLAN.md。
 - **MUL**：乘积在 `__int128` 上直接相乘会溢出（45-trit × 45-trit → 90 trit ≫ 128 bit）。
   两版都改走 `mul90()` 取低半 `lo = (a·b) mod 3^45`（与 MULH 共用 90-trit schoolbook 乘
   法，零硬件除法、零溢出）。Python 侧大整数 `u(a*b)` 本就精确，作为参考实现。

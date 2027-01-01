@@ -195,7 +195,7 @@ TriRV C 工具链与 guest 运行时。
   `.rela.text/.rela.rodata/.rela.data`）与本链接器 reader/linker 闭环，
   `tests/tcc_elfobj.py` 通过。e_machine=243 占位、custom reloc 在
   外部 GNU 工具显示 Unknown；外部 ELF loader/GNU ld 互操作仍是非阻塞
-  外围项（`docs/TRIRV-ELF-ABI.md`）。
+  外围项（`docs/isa/TRIRV-ELF-ABI.md`）。
 - 域 5：`TRV_AUDIT_CANONICAL` 已实现；`trirv_native` 函数体/原型/
   函数指针 4 项已实现（`tests/tcc_native.py`）；跨 TU native 符号
   矩阵与完整 >8 浮点参数矩阵仍待补。

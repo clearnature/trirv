@@ -277,7 +277,7 @@
       1.13–1.14 文档同步 + 密度重测（TC 率 28.0%→**35.2%**、节省
       6.7%→**8.5%**，564 sf5 槽）
 
-- [x] 1.11 覆盖矩阵：tools/cov_matrix.py（可重跑）+ docs/COVERAGE_MATRIX.md
+- [x] 1.11 覆盖矩阵：tools/cov_matrix.py（可重跑）+ docs/archive/snapshots/COVERAGE_MATRIX.md
       快照（补缺前静态零覆盖 18/109：AUIPC/BGE/BGEU/BLTU/CSR.H×6/EBREAK/
       FCVT.F/FENCE/FENCE.I/FEQ.S/FLE.S/FLT.S/WFI；口径注明编译器发射型
       指令由 C e2e/musl/wasm/fuzz 大面积覆盖，静态扫描仅测手写助记符）
@@ -778,7 +778,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
 
 `x & 255` 类二进制掩码惯用法在三值容器下 TAND 逐 trit min 塌 0
 （57340224 实测→0；232<256 亦偏 12≠232——「小值无损」不成立）。
-警示录 = docs/C-TERNARY-PITFALLS.md（坑目录+正确替代+3 的幂旗标
+警示录 = docs/isa/C-TERNARY-PITFALLS.md（坑目录+正确替代+3 的幂旗标
 范式）。**附注**：trirv_cc 诊断挂账——`x & <非 3^k 字面常量>` 发
 警告（归解析器健壮性批）。**方向拍板（用户）**：LLVM 不推进（太
 复杂）；下一批 = C5 → ADR-38 **M3 ctype 查表化**（`|32` 坑同源），

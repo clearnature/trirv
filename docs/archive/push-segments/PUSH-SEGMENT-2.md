@@ -46,4 +46,4 @@
   census 659（字段直取 51 全在 `cpp_types.c` 内）、diffid 48/48 + 4/4、堆 46.7%（账本 126 条）。
 - 下一段（Wave 4）从 `0ef4985` 起：S2 构建窗口 + M4-04（W1b 换底）∥ M3-06（F2-a 表达式 IR）。
   Wave 4 的额外硬约束（堆 50% 红线、S3 前 48.5% 暂停带、ABI 表冻结、严格 c23 编译）见
-  [`INVARIANTS.md`](INVARIANTS.md) I-39 与 [`hard-gates.md`](hard-gates.md) G-HEAP-BUDGET。
+  [`INVARIANTS.md`](../../INVARIANTS.md) I-39 与 [`hard-gates.md`](../../hard-gates.md) G-HEAP-BUDGET。

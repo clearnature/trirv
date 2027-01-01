@@ -38,7 +38,7 @@ G-ALLOC-CLIFF 一次推出。**推送后只修不回滚。**
   基线 23,454,855 累计 **+728,127**；49% 暂停带余量约 446k，50% 红线余量约 950k。
 - **49.9% 台阶修复**：`write_trv2` 整条流缓冲请求 917,048 跨过 `off[]` 之后约 913k 的空闲块 →
   brk +917,073；改 64KB 分块写（输出字节不变）后 49.93% → 48.11%。报告
-  [`arch/f3a-heap-account.md`](arch/f3a-heap-account.md)。
+  [`arch/f3a-heap-account.md`](../../arch/f3a-heap-account.md)。
 - **回归**：diffid 48/0 + 4/4，ASan/UBSan 0；Golden 20/0；L3 固定点 PASS；std_lock 213/0；
   主树六类快车道 358 秒全绿（`fc1cfb3`）。
 - **X1 预检**：54 / 513 = 10.5%（switch/for 只多 1 个函数）。

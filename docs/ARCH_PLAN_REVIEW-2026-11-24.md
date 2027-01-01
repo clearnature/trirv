@@ -238,7 +238,7 @@
 
 现有测试没有一处触达这些角落：随机生成器只用 `isa.encode` 产生的合法编码，TC 寄存器号只取
 0–7。`tests/csr_diff.py` 的非法指令用例两 VM 退出码相同，因为只比退出码【取证】。
-`docs/TC_COMPRESSION_DESIGN.md` §3–§4 只有字段映射表，没有「合法/非法编码」一节。
+`docs/isa/TC_COMPRESSION_DESIGN.md` §3–§4 只有字段映射表，没有「合法/非法编码」一节。
 ADR-01 要求扩展落地四件套里有「规范条目」，TC 的这一条不完整。
 
 这也是 B1 的直接证据：两个实现同源于一份理解时，一致只说明它们碰巧都没碰到的角落多。
@@ -252,15 +252,15 @@ ADR-01 要求扩展落地四件套里有「规范条目」，TC 的这一条不�
 | 位置 | 一边 | 另一边 |
 |---|---|---|
 | `docs/TASKS.md:13` 对 `:20`（同一份基线快照） | ISA 109 条 | ISA 总量 102 条 |
-| `docs/ternary-abi-minimal.md`（状态「✅ 已收官（校准）」）`:47` 对 `:129` | `int` 4 tryte / 20 trit | `int / long / pointer` 9 tryte |
+| `docs/archive/abi/ternary-abi-minimal.md`（状态「✅ 已收官（校准）」）`:47` 对 `:129` | `int` 4 tryte / 20 trit | `int / long / pointer` 9 tryte |
 | 同上 `:134-141` 对 `:129` | §7「内存对齐」按 byte：char 1、int 4、long 9 byte | §6.1 按 tryte |
 | 同上 `:72-74, 83-87` 对 `:112-118` | §3–§5：16 个寄存器、r3–r7 传参、栈向下增长 | §6：a7 调用号、a0–a5 参数 |
 | 同上 `:121` 对 `vm/vm.c:690-694` | 「现状 29 个 Linux 号」 | 枚举 27 个 |
-| `docs/ternary-isa-design.md:667` 对 `:659` | TC「16-trit 短格式」 | TC「15-trit/3-tryte」 |
+| `docs/isa/ternary-isa-design.md:667` 对 `:659` | TC「16-trit 短格式」 | TC「15-trit/3-tryte」 |
 | 同上 `:596, 701, 870-872` | 「T-LIT…未实现」「74 条指令」「方案 A：精确 72 位视图…`<< >>` 仍硬报错」 | 均为 11-22、11-23 之前的状态 |
-| 同上 `:912-913` 对 `docs/TC_COMPRESSION_DESIGN.md:20` | 「立即数单位保持『槽』而非改为『tryte』」 | TRV2 流制：跳转目标是 tryte 偏移 |
-| `docs/TC_COMPRESSION_DESIGN.md:68-70` 对 ADR-03/04 | 「opcode 24 = TC 组 2（预留：C-JAL…留待 B1 拍板）」 | 已定：走 sf5、不开 opcode 24 |
-| `docs/COVERAGE_MATRIX.md:2` 对 `:10-12, 29` | 「快照（批次 1.11 补缺前）」 | 表里已有 `golden_e2e.py` 的命中；「→ 1.12 手算补缺」一节是空的 |
+| 同上 `:912-913` 对 `docs/isa/TC_COMPRESSION_DESIGN.md:20` | 「立即数单位保持『槽』而非改为『tryte』」 | TRV2 流制：跳转目标是 tryte 偏移 |
+| `docs/isa/TC_COMPRESSION_DESIGN.md:68-70` 对 ADR-03/04 | 「opcode 24 = TC 组 2（预留：C-JAL…留待 B1 拍板）」 | 已定：走 sf5、不开 opcode 24 |
+| `docs/archive/snapshots/COVERAGE_MATRIX.md:2` 对 `:10-12, 29` | 「快照（批次 1.11 补缺前）」 | 表里已有 `golden_e2e.py` 的命中；「→ 1.12 手算补缺」一节是空的 |
 | `docs/TASKS.md` 批次 1 的原始清单、B4a–d、C1–C5 | 全是 `[ ]` | 对应事项均已决定或完成 |
 | `docs/TASKS.md` 归档表 | 两行都叫「trirv_cc 内建」，提交号不同（`0ed086e` / `0fa2417`） | — |
 | `README.md` | `:4` 最后核对 11-19；`:111-112`「C 的 `& \| ^`…编译器现在明确报错」；`:121-122`「无 FENCE.I、TC 压缩未实现、无 F/D/V」；`:137`「LLVM…已搁置」；`:163`、`:177`、`:181` 三个套数 | `:267-272`（位运算直发）；FENCE.I/TC/F 均已落地；ADR-18 批次 10；实际 62 套 |
@@ -323,8 +323,8 @@ C 方言限制的诚实清单。
   `cc/cc.c` 另有手维护的 `ITAB[]`（77 项，含 2 个非 ISA 占位），没有任何测试或生成器
   引用它【取证】。
 - 项目自己记录过的同类盲区：CVM 解码器字段宽度停在 3 trit，「只有 x27..x31 才会解错」
-  （`docs/ternary-isa-design.md:873-879`）；`u()` 负数语义在 11 项差分全用正数时未暴露
-  （`docs/trirv-unified-memory-abi.md:231`）；「此前 OpenMP 多实例各有私有 `v->mem`，原子操作
+  （`docs/isa/ternary-isa-design.md:873-879`）；`u()` 负数语义在 11 项差分全用正数时未暴露
+  （`docs/isa/trirv-unified-memory-abi.md:231`）；「此前 OpenMP 多实例各有私有 `v->mem`，原子操作
   无从验证」（`docs/trirv-firmware-architecture.md:372`）。
 - A5 的四个角落是新增的四例。
 - `tools/tritref.py`（tryte 数组参考实现）结构上独立于两个 VM，只被它自己的测试引用
@@ -375,7 +375,7 @@ C 方言限制的诚实清单。
 **事实**
 - `float/float.h:2`：「与 float.py 逐位对齐；Python 版作差分 oracle」——F 的参照是
   另一份实现。
-- `docs/TERNARY_FLOAT_PROPOSAL.md:184-187`：TF40 尾数 34 trit ≈ 53.9 bit，宿主 `double` 只有
+- `docs/isa/TERNARY_FLOAT_PROPOSAL.md:184-187`：TF40 尾数 34 trit ≈ 53.9 bit，宿主 `double` 只有
   53 bit，「属实现层账……不改 ISA 语义」；`:498-502`：TF40 往返 60.97% 精确、最大漂移 2.0 个
   尾数量子，「两套 VM 同源承载 mant → 结果逐位一致」；`:510`：double-double「暂不引入」；
   `:691`：「舍入的双语义……tie 点可能不同」。
@@ -398,7 +398,7 @@ oracle 给 F 指令补独立参照（TF20 的尾数域只有 242 个值，可以
 - `README.md:64`：语义层「必须一致，靠差分测试判」。现有差分轴是 PyVM↔CVM、
   tri-tcc↔trirv_cc、wasm 参考解释器↔双 VM（`docs/PROJECT_AUDIT_BRIEF.md:151-153`），
   没有一条以 RISC-V 实现为参照。`README.md:115-119` 的「四个层面全部对齐」与
-  `docs/ternary-isa-design.md:648-659` 的八项实质差异并存。
+  `docs/isa/ternary-isa-design.md:648-659` 的八项实质差异并存。
 - §7.1 差异表之外，至少还有四项实质差异未登记【亲核】：
   - 除零：商与余数均返回 0（`vm/vm.c:110`）；RISC-V 的 DIV 除零返回 −1、REM 返回被除数。
   - 访存越界静默：越界读返回 0、写被丢弃（`vm/vm.c:451, 495-497`）。
@@ -419,7 +419,7 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
 - CVM：代码在预译码数组 `Inst *prog`，数据在 `uint8_t mem[1<<20]`；取指读 `v->prog[si]`，
   访存走 `mem_ref`（`vm/vm.c:28, 333-334, 837`；加载时译码 `:1277`）。PyVM 同构：
   `VM(program, mem_init=…)`，`self.mem = bytearray(1 << 20)`（`vm/trirv_vm.py:79, 94`）【亲核】。
-- 文档标题是「统一内存」，正文列的都是数据：`docs/trirv-unified-memory-abi.md:4, :41`；
+- 文档标题是「统一内存」，正文列的都是数据：`docs/isa/trirv-unified-memory-abi.md:4, :41`；
   `:7` 称「语义等价于真实硬件」。检索 docs 与 README，没有一处说明代码空间与数据空间的关系【亲核】。
 - 链接布局：代码从 0 起，全局从 200 起（`cc/cc.c:1037`），栈基址 4096（`:1419`）；
   链接期检查只管数据（`:4059`）。它能工作的前提就是两个空间分离——代码超过 50 条指令后，
@@ -451,7 +451,7 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
   guest 查不到 VM 支持哪些扩展、有几个核。CVM 的 CSR 数组只到 900，高区一律读 0【取证】。
 - 内存布局只存在于链接器常量和文档散表里：数据 ≤ 4095、栈 4096、堆 1<<19、mmap 自顶向下、
   AMP 窗口在顶部 64 tryte。
-- 与 UBIOS 的关系只在两行背景里出现（`docs/trirv-unified-memory-abi.md:6`、
+- 与 UBIOS 的关系只在两行背景里出现（`docs/isa/trirv-unified-memory-abi.md:6`、
   `docs/trirv-firmware-architecture.md:44`），没有对应的 ADR 或任务。udk 显示 UBIOS 的接口是
   按 module_id / function_id / information_id / notify_id 组织的消息模型，加上 §11.3 的系统信息表
   （`udk/ubios/src/lib.rs:10-204`、`tables.rs:1-394`【取证】）。TriRV 的 syscall 表与它是什么
@@ -475,7 +475,7 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
 `vm/vm.c:816-821`：MUNMAP、MPROTECT、FUTEX、YIELD、FSTAT、FSTATAT、LSEEK、SIGACTION、
 SIGPROCMASK、SIGRETURN、GETCWD、READV、WRITEV 一律 `ret=0`；OPENAT 返回一个自增的假 fd，
 不打开任何文件；CLOSE 返回 0【亲核】。文档只标了「文件（stub）」
-（`docs/trirv-unified-memory-abi.md:100`）。ADR-09 对未知号规定 −ENOSYS（`docs/DECISIONS.md:90`）。
+（`docs/isa/trirv-unified-memory-abi.md:100`）。ADR-09 对未知号规定 −ENOSYS（`docs/DECISIONS.md:90`）。
 
 **后果** fstat、lseek、readv、writev 是 stdio 批次 6.3–6.7 的核心路径。桩返回成功而不填
 结构体、不移动文件位置，libc 层得到的是「成功」的假象。6.2 的验收只覆盖 pthread 桩清单。
@@ -490,7 +490,7 @@ musl 对这些号的 ENOSYS 降级路径需要逐个核对【未验证】。PyVM
 ### C4 [P2] 静态数据窗与对齐规则
 
 数据区上限 4095 tryte（`cc/cc.c:1415-1419, 4059-4063`），可用约 3.9K；struct 成员起始
-一律 9-tryte 对齐（`docs/ternary-abi-minimal.md:130`）。musl 的 stdout 自带 `BUFSIZ+UNGET`
+一律 9-tryte 对齐（`docs/archive/abi/ternary-abi-minimal.md:130`）。musl 的 stdout 自带 `BUFSIZ+UNGET`
 的静态缓冲，`BUFSIZ` 为 1024（`third_party/musl/src/stdio/stdout.c:5`、`include/stdio.h:50`）
 【亲核】。两个标准流的缓冲加 FILE 本身会占去窗口相当一部分【推断，未量】。
 
@@ -509,7 +509,7 @@ musl 对这些号的 ENOSYS 降级路径需要逐个核对【未验证】。PyVM
   对递归回跳二分回退」，并注明「ADR-17 准入为行为一致」。
 - ADR-17 的四条准入都是功能与等价项（`docs/DECISIONS.md:162-165`）。
 - 采集时进度游标到 3.5，3.10 是切默认。
-- 8.5% 的节省是弛豫落地之前对 28 个文件测的（`docs/TC_COMPRESSION_DESIGN.md:114-121`）；
+- 8.5% 的节省是弛豫落地之前对 28 个文件测的（`docs/isa/TC_COMPRESSION_DESIGN.md:114-121`）；
   TRV2 的分支窗是 ±273 槽，弛豫的触发面更广，对码长与步数的影响还没有在全集上重测。
 
 **含义** 默认路径将在递归与分支密集的代码上付出 2.3× 的解释开销，换来 6–8.5% 的码长。
@@ -595,7 +595,7 @@ sov-math 的等价性分级；ADR-21 给 wasm 换了与实现无关的刻度，l
 ### D4 [P2] 批次 9 的 f32 档位与官方测试集冲突
 
 ADR-21 把验收改为「官方 spec testsuite 的通过数」（`docs/DECISIONS.md:206-208`）；D-F3 把
-wasm f32 对应 TF20、f64 对应 TF40（`docs/TERNARY_FLOAT_PROPOSAL.md:113, 659`；实现
+wasm f32 对应 TF20、f64 对应 TF40（`docs/isa/TERNARY_FLOAT_PROPOSAL.md:113, 659`；实现
 `wasm/wasm.py:549, 567`）。TF20 的尾数是 5 trit，约 7.9 bit；官方测试集的 f32 用例断言
 IEEE 位精确结果（24 bit 尾数）。f64 值在 TF40 里可精确承载【推断，未实测】；f32 不可能位精确。
 ADR-21 没有说明通过数如何分口径汇报。
@@ -606,7 +606,7 @@ ADR-21 没有说明通过数如何分口径汇报。
 ### D5 [P2] ADR 里的「当前值」与缺失的复核触发
 
 ADR-14 冻结 TC 寄存器窗口，依据是单一代码生成器在 28 个文件上的寄存器分布
-（`docs/TC_COMPRESSION_DESIGN.md:31-35`）；维护者自己把「窗口被单一实现绑架」列为待拷问的
+（`docs/isa/TC_COMPRESSION_DESIGN.md:31-35`）；维护者自己把「窗口被单一实现绑架」列为待拷问的
 第一条（`docs/PROJECT_AUDIT_BRIEF.md` §9.1）。ADR-15 文内有「当前 28.0% / 6.7%」。
 ADR-01..33 同日提出、同日整批确认（`docs/DECISIONS.md:10`）。
 

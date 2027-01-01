@@ -153,7 +153,7 @@ C 源码 ──> trirv_cc_backend.compile_c()
 
 全量 strict 门禁 152/152 PASS；`TRV_CC_LOG` 记录 1025 次后端编译：
 **1011 次 C**、14 次 Python（全部为显式负例/注入失败，不是静默回退）。
-完整清单与复现命令见 `docs/P2-STRICT-COVERAGE.md`。
+完整清单与复现命令见 `docs/archive/snapshots/P2-STRICT-COVERAGE.md`。
 
 ## 正确性验证
 

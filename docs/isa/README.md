@@ -1,0 +1,49 @@
+# ISA 规范与技术文档（`docs/isa/`）
+
+状态：现行整理入口（2027-01-01 建立）
+职责：放置 **ISA 规范、编码/字段、ABI、浮点/压缩等 ISA 扩展设计、算术/数学对齐、硬件边界、对外 RISC-V 对标参考**。
+
+实现真相源仍是 [`isa/isa.py`](../../isa/isa.py)、[`vm/vm.c`](../../vm/vm.c)、[`vm/vm.py`](../../vm/vm.py)、[`float/float.h`](../../float/float.h)；参数裁决仍以 [`../ADR-01-v2-trit40.md`](../ADR-01-v2-trit40.md) 与 [`../DECISIONS.md`](../DECISIONS.md) 为准。本目录的文档不得覆盖实现或已批准裁决；冲突按 `docs/README.md` 的更新规则处理。
+
+## 当前权威与入口
+
+| 文档 | 定位 | 状态 |
+|---|---|---|
+| [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md) | TriRV 三进制 ISA 规范 v1.0（核对修订版：opcode、字段、语义、浮点、CSR、ABI） | **现行草案**；与 `isa.py`（109 条编码 + TC 6 子格式）核对 |
+| [trirv-isa-contract-review.md](trirv-isa-contract-review.md) | ISA 草案/特权规范审核的契约审查、源码偏差、D-01..D-12 待决表 | **现行审查记录**；D 项未拍板前不得当作已实现契约 |
+| [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md) | RISC-V 官方 v20260120 外部规范参考、TriRV 对标分类与现状注记 | 外部参考（不修改 TriRV 契约） |
+| [ternary-isa-design.md](ternary-isa-design.md) | 早期 ISA 设计记录（含历史 45-trit 叙述；文首有现行规范指针） | **设计/历史记录**；现行以 `trirv-isa-spec-v1.0.md` 为准 |
+| [trirv-isa-math-alignment.md](trirv-isa-math-alignment.md) | ISA 与离散数学库（Base/Trit + 八要素展示群）对齐审计 | 审计记录 |
+| [TC_COMPRESSION_DESIGN.md](TC_COMPRESSION_DESIGN.md) | TC 压缩指令扩展设计（v2，6 子格式） | 设计记录 |
+| [TERNARY_FLOAT_PROPOSAL.md](TERNARY_FLOAT_PROPOSAL.md) | TF20/TF40 浮点扩展立项与设计 | 设计/提案记录（现行格式见规范） |
+| [TF45-EXACT-ARITH.md](TF45-EXACT-ARITH.md) | TF40 尾数精确算术修复记录 | 技术修复记录 |
+| [trirv-unified-memory-abi.md](trirv-unified-memory-abi.md) | 统一内存/栈帧/编译器 C 子集 ABI | **现行 ABI 入口**（注意仍含历史 45-trit 段落，文首有 ADR-01 v2 注记） |
+| [trirv-octet-read-abi.md](trirv-octet-read-abi.md) | 二进制读 ABI（octet ↔ 2 tryte，read8/write8） | 现行 ABI |
+| [TRIRV-ELF-ABI.md](TRIRV-ELF-ABI.md) | TriRV ELF64 ET_REL 对象 ABI | 现行对象格式 ABI |
+| [TRI-FIELD-ABI.md](TRI-FIELD-ABI.md) | TriRV 字段/布局 ABI 表（三进制字段，位域拒绝） | 现行设计定稿（部分待 P5） |
+| [TERNARY_COMPAT_PLAN.md](TERNARY_COMPAT_PLAN.md) | 多进制兼容设计与 TDD 计划 | 历史/设计计划 |
+| [C-TERNARY-PITFALLS.md](C-TERNARY-PITFALLS.md) | 三值 C 方言位运算警示录 | 技术警示录 |
+| [HW-TERNARY-NOTES.md](HW-TERNARY-NOTES.md) | 三值硬件底层边界研究备忘（含 2b/trit 物理层） | 研究备忘（不约束当前批次） |
+
+## 关联但不在此目录的权威文件
+
+- **冻结参数**：[`../ADR-01-v2-trit40.md`](../ADR-01-v2-trit40.md)（ADR 仍保留在 `docs/` 根；本目录文档中的相对链接指向它）。
+- **决策索引**：[`../DECISIONS.md`](../DECISIONS.md)（ADR-01..59 的登记与状态）。
+- **架构/流水线/ABI 边界图**：[`../arch/README.md`](../arch/README.md)。
+- **契约变更 RFC**：[`../rfc/README.md`](../rfc/README.md)。
+- **已完成/被取代的历史 ISA ABI**：[`../archive/abi/ternary-abi-minimal.md`](../archive/abi/ternary-abi-minimal.md)、[`../archive/abi/GUEST-ABI-PHASE-S-V.md`](../archive/abi/GUEST-ABI-PHASE-S-V.md)（只作历史查阅；不作现行契约）。
+
+## 维护规则
+
+1. **规范/实现一致性**：改 ISA 编码或语义时，先改 `isa/isa.py`（单一真源）并跑 ISA 守卫，再同步本目录的规范文档与 `tinycc/tri-isa.h`（由生成器导出）；文档不得单方面创造新指令或新语义。
+2. **状态标签**：每条实现结论用「已实现（附源码位置）/未实现/待拍板/默认开关/明确出界」标注（见根 `AGENTS.md` §2）；未实跑的不要写终验 ✓。
+3. **参数口径**：XLEN=40、MOD=3^40、TF40=1+10+29 等以 `ADR-01-v2-trit40.md` 与 `isa/isa.py` 为准；发现旧文残留 45-trit/9-tryte 时先在该文加指针或修订，不要新建平行规范。
+4. **新增文档**：放进本目录后必须在上表登记；跨目录引用用 Markdown 相对链接（不要写失效的旧路径）；若文档被取代或任务结束，移到 [`../archive/`](../archive/README.md) 并在总索引记录。
+5. **契约审查**：涉及 ISA/特权范围的提案（如纯 trit CSR、TC+JALR IALIGN、空洞字节 trap）必须先有 ADR/用户裁决；审查记录进 `trirv-isa-contract-review.md` 的 D 表，不得直接改 `vm.c` 或把提案写成现行规范。
+
+## 当前已知待决（摘要）
+
+- D-01 特权范围（M/U-only 的 ADR-24 vs 审核意见的 M/S/U/H/PMP 多扩展）；
+- D-02 纯 trit CSR 切换 vs 现行二进制位布局；
+- D-03 TC+JALR IALIGN 方案 A/B；D-04 空洞字节 trap vs ADR-40 归一化；D-05 `mtime/mtimecmp` 与 `minstret` 冲突迁移；D-06 `misa` 缺失。
+完整列表见 [trirv-isa-contract-review.md](trirv-isa-contract-review.md) §4。

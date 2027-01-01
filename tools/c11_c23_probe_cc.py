@@ -13,7 +13,7 @@
 
 2026-12-05 之前的口径缺口：tools/c11_c23_probe.py 的被测对象写死为 tri-tcc，
 门禁标签只写「C11/C23 目标集」，导致「tri-tcc 18/18」被读成「编译器支持 C23」，
-而 trirv_cc 主线实测 1/15（docs/P8-AUDIT.md §3.2 早有记录，但不在门禁输出里可见）。
+而 trirv_cc 主线实测 1/15（docs/archive/audits/P8-AUDIT.md §3.2 早有记录，但不在门禁输出里可见）。
 本 runner 把主线的真实覆盖面做成门禁。
 
 用法：

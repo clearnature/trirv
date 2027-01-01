@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""指令覆盖矩阵（批次 1.11）：助记符 × 测试/库源 静态扫描。快照见 docs/COVERAGE_MATRIX.md。"""
+"""指令覆盖矩阵（批次 1.11）：助记符 × 测试/库源 静态扫描。快照见 docs/archive/snapshots/COVERAGE_MATRIX.md。"""
 import os, re, sys, glob
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "isa"))
 import isa as isa

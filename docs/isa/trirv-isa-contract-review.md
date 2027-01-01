@@ -89,7 +89,7 @@
 - **2 处建议纳入 v1.0**：(1) `menvcfg/henvcfg.ADUE`（Svadu）；(2) `stimecmp=0x14D` / `vstimecmp=0x24D`（标准 CSR 号已核对；当前无 S/H 实现）。
 - **审核意见的成文顺序**：补 7 钉 → 拍板纯 trit CSR 切换 → 补 3 联动 → 补 2 建议 → 落 `docs/trirv-privileged-spec-v1.0.md` → 同步 `isa.py`/`csr_defs.py`/`priv_defs.py` → 更新 ADR-01 v2 的 CSR 纯 trit 迁移清单。**本版只核对了可核实项并登记；前四步需正文/用户裁决，未擅自执行。**
 
-**范围冲突（最需要拍板）**：审核意见把特权规范描述为“M/HS/U/VS/VU + H + AIA + Smepmp + Sstc + Svnapot + Svpbmt + Smstateen + Sscofpmf + Smrnmi + Sdext + Sdtrig + SBI”，而现行 [ADR-24](DECISIONS.md) 明确“特权态止于 M 态与 U 态，不做 S 态与 PMP；RVV 向量不立项”，当前代码也只实现 M/U + 8 个 CSR + mtime/mtimecmp/mhartid。**在没有用户新裁决前，不能把审核意见里的 S/H/PMP/多扩展规范写成现行 TriRV 承诺**。
+**范围冲突（最需要拍板）**：审核意见把特权规范描述为“M/HS/U/VS/VU + H + AIA + Smepmp + Sstc + Svnapot + Svpbmt + Smstateen + Sscofpmf + Smrnmi + Sdext + Sdtrig + SBI”，而现行 [ADR-24](../DECISIONS.md) 明确“特权态止于 M 态与 U 态，不做 S 态与 PMP；RVV 向量不立项”，当前代码也只实现 M/U + 8 个 CSR + mtime/mtimecmp/mhartid。**在没有用户新裁决前，不能把审核意见里的 S/H/PMP/多扩展规范写成现行 TriRV 承诺**。
 
 ---
 
@@ -141,12 +141,12 @@
 - 新增 [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md)（§1–§13 + 附录 A/B；每条实现结论有源码位置或命令口径）。
 - 新增本文件 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。
 - 更新 [ternary-isa-design.md](ternary-isa-design.md)：加现行规范指针；修正 §6 分配现状（23=TC、24–26 预留、109 条指令）与 §11 的 99→109 计数（其余 45-trit 历史段落由文首 ADR-01 v2 注记覆盖，逐段清理留待后续文档批次）。
-- 更新 [ADR-01-v2-trit40.md](ADR-01-v2-trit40.md)：在硬边界“102 条 opcode”处加勘误指向 109 条编码/24 个主 opcode（不改裁决内容）。
+- 更新 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md)：在硬边界“102 条 opcode”处加勘误指向 109 条编码/24 个主 opcode（不改裁决内容）。
 - 纳入并更新 [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md)：把主仓库未跟踪的外规参考文档复制到本 worktree，修正“102 opcode”为 109 条编码/24 个主 opcode，并在末尾补“§6 TriRV 现状对拍（2027-01-01 注记）”指向现行规范与待决项（主仓库的原未跟踪文件在同步/提交阶段另行对齐，不在本 worktree 直接改写）。
 
 **本轮实际运行/核对的命令口径（文档证据）**
 - `python3 - <<'PY'` 导入 `isa` 统计：`len(INST)=109`、`C_SUBFORMATS=6`、各 opcode 计数（0:10, 1:9, 2:6, 3:4, 4:6, 5/6/7/8:1, 9:8, 10:2, 11:7, 12:2, 13:4, 14:2, 15:2, 16:6, 17:2, 18:9, 19:10, 20:7, 21:6, 22:3）。
-- `grep`/`sed` 核对 `vm/vm.c`、`vm/vm.py`、`float/float.h`、`cc/cg/be_cg_hir.c`、`cc/cg/be_cg_eval.c`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`、`docs/ternary-abi-minimal.md`、`docs/P0-1-binary-c-model.md` 的相关行（见 §1、§2 表内行号）。
+- `grep`/`sed` 核对 `vm/vm.c`、`vm/vm.py`、`float/float.h`、`cc/cg/be_cg_hir.c`、`cc/cg/be_cg_eval.c`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`、`docs/archive/abi/ternary-abi-minimal.md`、`docs/P0-1-binary-c-model.md` 的相关行（见 §1、§2 表内行号）。
 - 用 `isa.py` 的 TPACK/TUNPACK 公式复算：TPACK 像集 243 个字节（13 个 ≥243），补集空洞 `[1,20,40,60,79,99,119,138,158,178,197,217,237]`；TUNPACK 对 0..255 均有定义、无 trap。
 - `CAUSE_INT_FLAG` 算术核对：`2×3^39=8105110306037952534` > `HALF=6078832729528464400`。
 - **未运行**完整测试套件/VM 编译；未改代码，`git diff` 仅文档（见提交/差异统计）。

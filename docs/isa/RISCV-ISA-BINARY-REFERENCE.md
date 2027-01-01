@@ -9,7 +9,7 @@
 - **RVA23 Profile v1.0（2024-10-17 Ratified）**：<https://docs.riscv.org/reference/rva23/v1.0/index.html> ｜ Profiles 正文：<https://docs.riscv.org/reference/rva23/v1.0/rva23-profiles.html>
 - **Server Platform Specification v1.0（硬件/固件规则）**：<https://docs.riscv.org/reference/server-platform/v1.0/server_platform_requirements.html>
 
-> TriRV 自身权威口径仍以 `docs/ADR-01-v2-trit40.md`、`docs/ternary-isa-design.md`、`isa/isa.py` 为准。
+> TriRV 自身权威口径仍以 `docs/ADR-01-v2-trit40.md`、`docs/isa/ternary-isa-design.md`、`isa/isa.py` 为准。
 > 本文只记录对标的 RISC-V 官方规范，供云端智能体/工具链对照，**凡涉及 TriRV 参数一律以 ADR-01 v2 为准；禁止 40/45 跨口径联调**（`docs/support_tiers.md` R3）。
 
 ---

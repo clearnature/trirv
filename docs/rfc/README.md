@@ -1,5 +1,7 @@
 # RFC：M3 线与 M4 线之间的契约变更
 
+> 文档总索引与管理规范见 [docs/README.md](../README.md)；ISA 规范与技术文档在 [docs/isa/](../isa/README.md)。
+
 并行纪律见 [`M3-M4-PARALLEL.md`](../M3-M4-PARALLEL.md) §四、§五。RFC 是两条线之间**唯一**的
 契约变更通道：M4 线不直接改 `cc/`，M3 线改共享契约前先通知。
 

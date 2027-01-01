@@ -145,7 +145,7 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   `TRV_CC_STRICT=0` 才允许回退 Python（stderr 一次 + `TRV_CC_LOG`）；
   `TRV_CC=py` 仍是显式参考实现。`run_all_tests --no-strict` 显式写 0；
   TDD §5.2 锁定“未设置→抛错 / =0→回退 / =1→抛错”三态。
-- P2.2 已归档：`docs/P2-STRICT-COVERAGE.md`；全量 strict 152/152
+- P2.2 已归档：`docs/archive/snapshots/P2-STRICT-COVERAGE.md`；全量 strict 152/152
   PASS（80.1s），后端日志 1025 次编译 = 1011 C + 14 显式负例/注入
   失败，strict 正例零回退。
 - P2.3 已切换：`trirv_cc` C 后端=主路线；tri-tcc=第二列/ABI 与
@@ -206,7 +206,7 @@ tri-tcc VMT 形参根修（2026-12-04）：`int (*p)[m]` 的 VT_VLA 在声明符
 - P8.2 libc/ABI 缺口。
 - P8.3 自有 ELF ET_EXEC/loader；外部 GNU 互操作单列依赖。
 
-P8 执行记录（2026-12-04，`docs/P8-AUDIT.md`）：
+P8 执行记录（2026-12-04，`docs/archive/audits/P8-AUDIT.md`）：
 - 自有 ELF：`tests/tcc_elfobj.py` PASS（ET_REL 对象 + reader/
   linker，两对象链接 exit 49）；`tcc_writer.py` PASS；`llvm-readelf`
   识别 ELF64 ET_REL、e_machine=243、完整节/symtab/rela；`.text` 与 TRV

@@ -269,7 +269,7 @@ XOR/TNOT/SLL；需要掩码、×2^k 移位、二进制 NOT 的软件模拟层。
 int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
 `(容器 tryte 偏移, trit/bit 偏移, 宽度)`，或用 octet 视图
 （8-bit byte = 2 tryte，`[lo=o%243, hi=o/243]`，见
-`docs/trirv-octet-read-abi.md`）。C 禁止 `&bitfield` 与
+`docs/isa/trirv-octet-read-abi.md`）。C 禁止 `&bitfield` 与
 `offsetof(bitfield)`，无需字段指针；load/store 是容器读改写。
 **所以地址映射是可行的，也不是 blocker**；blocker 是宽度/值域/运算符/
 提升规则与 ABI 布局的二进制语义。
@@ -383,7 +383,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   字节），并给 `t1` 空指针守卫。
 - **B3 剩余**：binary-char 版 stdio/FILE、malloc/errno、math/time/fcntl；
   ELF 字节视图。setjmp/longjmp 已于 2026-12-03 以调用点宏 + VM
-  5100/5101 落地（见 `docs/GUEST-ABI-PHASE-S-V.md`）；malloc 32×2000
+  5100/5101 落地（见 `docs/archive/abi/GUEST-ABI-PHASE-S-V.md`）；malloc 32×2000
   压力已入 `guest_abi_subset`。
 - 验收：H1 字节确定 + 无 trirv_cc 产物 + 自检/样例；H2 仅探针定性。
 
@@ -912,7 +912,7 @@ TriRV 1.x 原生可重定位格式定为 **TRVOBJ（`.trvo`）**：
 - `.o` 的 ELF64 ET_REL writer 已实现（完整 symtab/strtab +
   `.rela.text/.rela.rodata/.rela.data`），本链接器可直接读 `.o`；
   外部 GNU 工具互操作仍是外围项（e_machine/reloc 未注册，
-  `docs/TRIRV-ELF-ABI.md`），不作为自举/七域验收阻塞项；
+  `docs/isa/TRIRV-ELF-ABI.md`），不作为自举/七域验收阻塞项；
 - 外部 c-testsuite 证据：220 例 PASS 195（12 compile / 6 run /
-  7 stdout 归因，见 `docs/C99-CORPUS-REPORT.md`）。
+  7 stdout 归因，见 `docs/archive/audits/C99-CORPUS-REPORT.md`）。
 

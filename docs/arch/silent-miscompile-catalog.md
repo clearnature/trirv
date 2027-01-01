@@ -57,8 +57,8 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
 | TRVO 局部标签（本轮 G-M3-1 暴露） | 转发闭包 `_X<seq>_<n>` 再导入撞名；用户 `goto` 标签（musl `tail:`）跨单元重名 | 修 `162477f`；`tvo_relabel`/`tvo_ulabel_rename` + `trvo_e2e` 36/0、`cc_trvo_link` 57/0、`cc_fn_addr_static` 56/0 |
 
 补充：上述 C 前端/源码缺陷的当前总验收由 **281/281 隔离全量门禁**（`push_w51b @363556e`，933.9s；含 W5.1 lazy lex、
-W4.1 探针适配与 W2.4-①c/BASE-A2 锁）与 `diffid` 52/52 + 4/4（ASan/UBSan 0，`fd9325a`）、L3 stage2 固定点覆盖；详见 `docs/PUSH-SEGMENT-51.md` 与账本 260。
-（前一段 W2.4 尾账基线 277/277 见 `docs/PUSH-SEGMENT-48.md` 与账本 256。）
+W4.1 探针适配与 W2.4-①c/BASE-A2 锁）与 `diffid` 52/52 + 4/4（ASan/UBSan 0，`fd9325a`）、L3 stage2 固定点覆盖；详见 `docs/archive/push-segments/PUSH-SEGMENT-51.md` 与账本 260。
+（前一段 W2.4 尾账基线 277/277 见 `docs/archive/push-segments/PUSH-SEGMENT-48.md` 与账本 256。）
 
 ## 4. 仍在册的降级 / 未清项（不误报为「已解决」）
 

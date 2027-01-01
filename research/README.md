@@ -1,6 +1,6 @@
 # research —— 三值计算研究实验场
 
-定位：p-bit / 热力学计算 / 振子 Ising 机谱系（docs/HW-TERNARY-NOTES.md §三）
+定位：p-bit / 热力学计算 / 振子 Ising 机谱系（docs/isa/HW-TERNARY-NOTES.md §三）
 的**三值化尝试**。用户命题：「如果我们能直接利用底层微观的量子资源，
 我们就多了个量子计算机」。
 

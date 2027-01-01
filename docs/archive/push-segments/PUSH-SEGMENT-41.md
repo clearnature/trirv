@@ -46,7 +46,7 @@
 
 ## 四、六波次计划里的位置
 
-W0.1–W0.3、W1.1–W1.5 完成（8 / 27），逐项见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §十一。
+W0.1–W0.3、W1.1–W1.5 完成（8 / 27），逐项见 [`arch/m3-m4-completion-audit.md`](../../arch/m3-m4-completion-audit.md) §十一。
 下一项是 **W1.6 常态化「一般 C」双轨门禁**（门禁脚本接入 `cc/*.c` 与 `cpp/c/*.c` 的 `TRV_HIR_EXPR=1` 扫掠：0 错编、
 0 崩、覆盖率棘轮 ≥ 30.2%）；T2-b-3 布局提案（W3.1）与 EH 小批（W3.5）按裁决挂起。
 

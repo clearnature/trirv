@@ -7,7 +7,7 @@
 
 | 层次 | 是什么 | 在哪 |
 | --- | --- | --- |
-| 规范 | TriRV ISA：45-trit 字、32 寄存器（x0–x31，与 RV32I 同名同号）、20-trit 定长指令、六种格式、27 syscall | `ternary-isa-design.md`、`ternary-abi-minimal.md` |
+| 规范 | TriRV ISA：45-trit 字、32 寄存器（x0–x31，与 RV32I 同名同号）、20-trit 定长指令、六种格式、27 syscall | `docs/isa/ternary-isa-design.md`、`docs/archive/abi/ternary-abi-minimal.md` |
 | 实现 | 虚拟机（"硅片"就是解释器）：取指/译码/执行 | `trirv_vm.py`、`vm.c`、`isa.py` |
 | 工具链 | C 编译器、汇编器、编码器、libc | `cc.c`、`asm.py`、`encoder.py`、`libc.c` |
 
@@ -110,7 +110,7 @@ RISC-V 的 `AND/OR/XOR` 是**二进制**按位；三进制寄存器里没有二�
 这不是偷懒——二进制按位在三进制硬件上要么拆位（wasm 端实测 372–436 条指令/次），
 要么根本不存在。连带后果：**C 的 `& | ^` 需要二进制语义，编译器现在明确报错**
 （`UNSUPPORTED: 二进制位运算 &`），而不是静默算成三值 min。详见
-`ternary-isa-design.md` §5.1。
+`docs/isa/ternary-isa-design.md` §5.1。
 
 **至此，TriRV 与 RV32I 在编码格式、寄存器命名、ABI、指令语义四个层面全部对齐，
 剩下的差异只有三进制物理决定的位宽与进制换算，以及上面这一条位运算语义——
@@ -125,14 +125,15 @@ RISC-V 的 `AND/OR/XOR` 是**二进制**按位；三进制寄存器里没有二�
 
 | 文档 | 内容 |
 | --- | --- |
-| `ternary-isa-design.md` | ISA 规范：格式、opcode、编码、§9 五项设计决策 D1–D5 |
-| `ternary-abi-minimal.md` | ABI：类型宽度、寄存器别名、调用约定 |
-| `trirv-unified-memory-abi.md` | 统一内存模型、栈帧、编译器 C 子集能力矩阵 |
+| `docs/isa/trirv-isa-spec-v1.0.md` | 当前 ISA 规范核对版（与 `isa/isa.py` 对齐；`trirv-isa-contract-review.md` 为契约审查） |
+| `docs/isa/ternary-isa-design.md` | ISA 设计记录：格式、opcode、编码、§9 五项设计决策 D1–D5 |
+| `docs/archive/abi/ternary-abi-minimal.md` | 早期 ABI 设计（已归档；现行采用 `docs/isa/trirv-unified-memory-abi.md`） |
+| `docs/isa/trirv-unified-memory-abi.md` | 统一内存模型、栈帧、编译器 C 子集能力矩阵 |
 | `trirv-firmware-architecture.md` | 跑在 TriRV 上的实时固件（RMS 调度、零运行期分配） |
 | `PERF_REPORT.md` | 性能：编译期 Python→C 后端、运行期按 VM 代价定向 |
 | `CC_寄存器式编译器说明.md` | 编译器内部：可写性约定、目标驱动赋值、寄存器池 |
 | `WASM_ROUTE_A.md` | Wasm 栈式字节码 → TriRV 翻译器：内存模型取舍、指令映射、实测与限制 |
-| `TERNARY_FLOAT_PROPOSAL.md` | 浮点扩展 TF 立项：格式、穿透 FPU 模型、F 指令草案、分阶段计划、待拍板 D-F1..D-F4 |
+| `docs/isa/TERNARY_FLOAT_PROPOSAL.md` | 浮点扩展 TF 立项：格式、穿透 FPU 模型、F 指令草案、分阶段计划、待拍板 D-F1..D-F4 |
 | `TINYCC_PORT_PLAN.md` | 工具链正式路线：TinyCC 移植（fork riscv64 后端→tri-gen），D-T1..D-T5 决策、T-0..T-3 原子分解、完成定义 |
 | `LLVM_BACKEND_PLAN.md` | （已搁置）LLVM 后端计划——保留作决策历史，LLVM 降级为未来可选 |
 
@@ -265,7 +266,7 @@ $ ./trirv_vm /tmp/t.trv
    6 字走位 + 精确终除、Fraction oracle 契约（`float_libc_e2e.py`）、批量管线
    65/66 编译。关键更正（2026-11-20）：binary64 的"64 位"是 IEEE 软件规范而非物理事实，
    不拿 double 值域当格式天花板——全阶码可表示，无"穿透缺口"。立项书见
-   `TERNARY_FLOAT_PROPOSAL.md`（D-F1..D-F4 已拍板，P1 编解码已落地 144 项契约）。
+   `docs/isa/TERNARY_FLOAT_PROPOSAL.md`（D-F1..D-F4 已拍板，P1 编解码已落地 144 项契约）。
 1. ~~**C 后端覆盖 130/148 = 88%**：struct 按值传参 / sret 返回未实现~~ ——
    **2026-11-19 已补齐**，C 后端 148/148。约定与 Python 后端一致：调用方传结构体
    源地址、被调方入口逐字拷进本地副本（修改完全隔离）；sret 由调用方在帧内预留缓冲、
@@ -274,7 +275,7 @@ $ ./trirv_vm /tmp/t.trv
    `TRV_CC_STRICT=1` 下通过**（此前是 9/11 与整套失败）。
    > **2026-12-04 起默认 strict**：`trirv_cc_backend` 未设置 `TRV_CC_STRICT`
    > 时 C 后端失败直接报错；只有 `TRV_CC_STRICT=0`（或 `TRV_CC=py`）才走
-   > Python 参考实现。strict 覆盖率快照见 `docs/P2-STRICT-COVERAGE.md`。
+   > Python 参考实现。strict 覆盖率快照见 `docs/archive/snapshots/P2-STRICT-COVERAGE.md`。
 2. ~~**二进制位运算 / 移位只在 C 后端**~~ —— **2026-11-22 本征化**：C 方言拍板
    三值本征（不模拟 ISO C 二进制语义，方案 A 适配层退役）——`& | ^ ~ << >>` 在
    **C 后端（`cc.c`）与 Python 参考后端（`cc.py`）都直发**本征指令
@@ -310,11 +311,11 @@ $ ./trirv_vm /tmp/t.trv
 - **浮点已支持（P3，2026-11-20）**：f32/f64 常量在**编译期穿透** IEEE 位模式 → TF raw，
   运行时只跑三进制 F 指令；四则/sqrt/比较/load/store/浮点局部变量/双档共存全通，
   19 个浮点用例三路字节一致。档位自主定义（TF20=1+5+14、TF45=1+10+34 trit），
-  不照搬 IEEE 语义；详见 `TERNARY_FLOAT_PROPOSAL.md` §5.2/§5.3
+  不照搬 IEEE 语义；详见 `docs/isa/TERNARY_FLOAT_PROPOSAL.md` §5.2/§5.3
 - **穿透成本已实测（P5，2026-11-20）**：FADD 105ns（9.1×ADD），其中 ~88% 是 base-3
   编解码、FPU 本体 ~1ns——税在进制转换不在浮点运算；FLW/FSW≈LW/SW（边界零税）；
   方案 B/硬件直通/double-double 均裁决不需要，分离表示改造列为 VM 优化项；
-  详见 `TERNARY_FLOAT_PROPOSAL.md` §5.5 与 `bench_float.py`
+  详见 `docs/isa/TERNARY_FLOAT_PROPOSAL.md` §5.5 与 `bench_float.py`
 - 关键选择：**1 wasm byte = 1 tryte，地址零偏移**（寻址零换算指令）；
   值域差（243 vs 256）属定义层，不计成本，**成本只算"模拟 mod 2^32 / mod 2^8 的规整指令"**
 - 实测（求和 1..100000）：动态步数 4,700,071 → **2,245,770（−52.2%）**

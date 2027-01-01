@@ -8,7 +8,7 @@
 
 | 角色 | 文件 | 规模 |
 |---|---|---|
-| ISA 规范（语义与编码） | [`../ternary-isa-design.md`](../ternary-isa-design.md) | opcode 分配表 + TT 扩展 + F 扩展 |
+| ISA 规范（语义与编码） | [`../ternary-isa-design.md`](../isa/ternary-isa-design.md) | opcode 分配表 + TT 扩展 + F 扩展 |
 | **目标机解码表（权威）** | `vm/vm.c:225` `IDEFS[]` | **109 个 `(op,funct,funct2,fmt)` 三元组** |
 | Python 汇编器 | `isa/isa.py:146` | 109 条名 |
 | tri-tcc 后端 | `tinycc/tri-isa.h` | 111 条 `TRI_*_OP` |
@@ -137,7 +137,7 @@ libc 侧的 `double` 在本 ABI 是 **TF40 raw 载体**（9 tryte 整数字，`l
 
 | 层 | 位置 | 回答什么 |
 |---|---|---|
-| ① ISA 设计文档 | `docs/ternary-isa-design.md` | 规范上该不该有 |
+| ① ISA 设计文档 | `docs/isa/ternary-isa-design.md` | 规范上该不该有 |
 | ② Python 汇编器 | `isa/isa.py` `INST` 表 | 参考实现认不认 |
 | ③ tri-tcc 后端 | `tinycc/tri-isa.h`（`TRI_<NAME>_OP`） | 另一条前端认不认 |
 | ④ VM 解码表 | `vm/vm.c` `IDEFS[]` | 能不能执行 |

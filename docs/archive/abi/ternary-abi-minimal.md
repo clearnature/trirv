@@ -44,7 +44,7 @@ TriRV 是三进制 ISA，硬件位宽本就不是 2 的幂，宿主 LP64 惯例�
 
 > **0.1.31 校准（2026-11-30）**：本表早期按“最小 ABI”写 int=4/short=2，
 > 与实际实现不符（ADR-34/ARCH_PLAN_REVIEW A6 已指出）。已实现方言以
-> `docs/trirv-unified-memory-abi.md` 为准：**char=1，short≡int=long=
+> `docs/isa/trirv-unified-memory-abi.md` 为准：**char=1，short≡int=long=
 > pointer=9 tryte（45 trit）**；tri-tcc 0.1.31 已同步（源码级 short→int）。
 
 | C 类型 | tryte | trit | 无符号值域 | 近似 |

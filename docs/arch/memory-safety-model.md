@@ -204,7 +204,7 @@ B3-a 之前部分账本里的「ASan 0」没实传第 3 参数，计数器恒为
 
 **DEF-SEG-01 的教训**：`1<<12` 在宿主 selftest 里是 4096 全绿，在 guest 里是 `3^12 = 531,441`——
 宿主 sanitizer 抓不到三进制语义陷阱。这就是「host selftest 通过 ≠ guest 语义正确」的来源，
-也是「必须跑 guest 自编译验证」的硬理由（[`C-TERNARY-PITFALLS.md`](../C-TERNARY-PITFALLS.md)）。
+也是「必须跑 guest 自编译验证」的硬理由（[`C-TERNARY-PITFALLS.md`](../isa/C-TERNARY-PITFALLS.md)）。
 
 ## 七、若要把线 B 内化：不是加开关，是独立子系统
 

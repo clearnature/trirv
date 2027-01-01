@@ -17,7 +17,7 @@ tools（探针 + 锁 + 运行器行）与文档分笔；`cc/cc.c` 未动，自�
 | 笔 | 主题 | 快车道 | 改前红 |
 |---|---|---|---|
 | `7dd7bfc` | **tools: 探针模型修正**——不挡路的拒绝点改成登记表 `NONBLOCKING{hir_self_update_ok#5, #10}`、由自检 ④⑤ 对数据核两个方向（每个回退函数都还有真实卡点 / 登记的必须在走 IR 路径的函数里出现过）；`--relax` 按类软放行（准入层上限，不是目标值）；`stage()` 认变体源码根、包含目录改成 `cpp/c/port_host`（原先写成不存在的 `cpp/port_host`，宿主 SDK 自带的 `<stdckdint.h>` 被静默用上）、缓存键覆盖 unity 依赖。锁 `tests/hir_survey_tool.py` 加判据 E / F / G 与 `--red` 九注入；`tests/run_all_tests.py` 行改写 | 237 / 402.8s | 修前的工具上锁 8 PASS / 6 FAIL（小扫掠面 BITOP 107） |
-| `059e7e2` | **docs**：[盘点 §十三](arch/m3-hir-fallback-survey.md)（定长表读数、S1–S4 复核、`--relax` 四轮、另外三处修复、读法）+ 页眉 + 架构 README 行 | 纯文档，钩子跳过 | — |
+| `059e7e2` | **docs**：[盘点 §十三](../../arch/m3-hir-fallback-survey.md)（定长表读数、S1–S4 复核、`--relax` 四轮、另外三处修复、读法）+ 页眉 + 架构 README 行 | 纯文档，钩子跳过 | — |
 
 ## 三、关键数字
 

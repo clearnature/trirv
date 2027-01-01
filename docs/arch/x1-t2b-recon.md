@@ -204,7 +204,7 @@ C 前端的 HIR 判据只认每一跳一个 `->`。裁决器实测的形态表�
   24 个既有虚函数 SYNTH 例节点数 +1～+16（同一原因）。**逐字节**：语料 130 文件降级 C 对 HEAD 逐字节相同。
 - **门禁负例**：`cpp_ir_gate_negative` 114/0 XFAIL 1（`--red` 145/0、`--holes-red` 116/0；各比此前少 4 = 三条已销理由的 4 个源例）。
 - **手搓点审计**：`prod_handwritten_scan` 28 处全部有审核记录（新增 `ir_member_base` / `ir_root_base` 两处 CONV）。
-- 其余套件见 `docs/PUSH-SEGMENT-37.md`。
+- 其余套件见 `docs/archive/push-segments/PUSH-SEGMENT-37.md`。
 
 ### 5. 边界与另案（如实记）
 
@@ -342,7 +342,7 @@ MEMBER 基址上仍是 C 前端的形态（风险 3 不成立，字节恒等）�
   （黄金原拒的虚多基 13 例 + 位置矩阵补充 9 例，带裁决器全走 HIR 钉）；既有模块节点钉不变（`measure_modules` 复核）。
 - `cpp_mode0_golden` 64 → **77 例 311/0**（X1 去向钉：64 放行 / 13 拒收；REJECTS 2 = 类值切片 + 交叉 dynamic_cast）。
 - 门禁负例 114/0 XFAIL 1（本批门禁文件无条款增删；`--red` 145/0、`--holes-red` 116/0）；`prod_handwritten_scan` 28 → 32/32。
-- 回归与推送：见 `docs/PUSH-SEGMENT-38.md`。
+- 回归与推送：见 `docs/archive/push-segments/PUSH-SEGMENT-38.md`。
 
 ### 4. 边界（如实记）
 

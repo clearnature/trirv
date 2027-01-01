@@ -30,7 +30,7 @@ Ref: TRIRV-PLATFORM-AND-BOOTSTRAP.md §4.2（工具链独立性验证）
 
 一个 tryte 有 `3^5 = 243` 个值，一个 45-trit 字由 9 个 tryte 组成。用一个宿主八位存储单元承载一个 tryte 时，`0..242` 是规范编码，`243..255` 不是额外的目标值。区分目标内存、外部 octet 流和容器元数据，分别定义读写、拒绝或转换规则。打包效率不等于执行效率，更不是访问控制。BitNet 的三值权重可作负载参考，不能代替通用平台规范。RISC-V 是 ISA 组织与工程参考，不要求复用它的机器编码。
 
-参见 [硬件路线](HW-TERNARY-NOTES.md)、[统一内存 ABI](trirv-unified-memory-abi.md)、[固件架构](trirv-firmware-architecture.md)。
+参见 [硬件路线](isa/HW-TERNARY-NOTES.md)、[统一内存 ABI](isa/trirv-unified-memory-abi.md)、[固件架构](trirv-firmware-architecture.md)。
 
 ### 1.1 宿主实现许可与禁止项
 

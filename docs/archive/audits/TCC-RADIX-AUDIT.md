@@ -100,7 +100,7 @@ struct TargetInfo {
 | P0 | 补上游不变量：nocode 下不登记重定位 | deadcode 5/5；ABI/L2_tcc/H1 全绿 | ✅ 0.1.41 |
 | P1 | 抽 `TargetInfo`：字宽/地址单位/对齐/字符位宽 | 无行为变化，差分恒等 | ✅ 2026-12-01（见 §9） |
 | P2 | 常量模型：目标字宽/任意精度，替换 `CValue` 64-bit 假设 | 45-trit case/enum/数组常量统一 | ✅ 2026-12-01（case/enum 45-trit 两列统一；见 §10。CValue 内部的 64-bit 槽仍由 BIGLIT 侧表承载） |
-| P3 | 布局/位域策略：binary bitfield 与 ternary field 分域 | T4 设计评审 + ABI 表 | ✅ 2026-12-01（`docs/TRI-FIELD-ABI.md`；二进制位域仍按 T4 拒绝，三进制字段待 P5） |
+| P3 | 布局/位域策略：binary bitfield 与 ternary field 分域 | T4 设计评审 + ABI 表 | ✅ 2026-12-01（`docs/isa/TRI-FIELD-ABI.md`；二进制位域仍按 T4 拒绝，三进制字段待 P5） |
 | P4 | 对象/链接 writer 接口 | ELF/TRV 双实现 | ✅ 2026-12-01（`TriObjImage` + writer 接口；TRV1 逐字节不变，ELF64 ET_REL 产物；见 §11。ELF 非 VM 直载格式） |
 | P5 | 方言类型：`_TritInt(N)`/binary view 显式化 | 新语法/ABI/TDD | ✅ 2026-12-01 v2：`_TritInt(N)` N∈[1,45]，mod 3^N + 符号，赋值/cast 窄化，指针/字段/数组/全局初值；binary view 由 octet API 显式承担（见 §12） |
 

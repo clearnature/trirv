@@ -61,7 +61,7 @@
 | stdio | `fgetc` 二进制解 0..255；`fread8` 2-tryte/octet 扩展 |
 | 第二列 | tri-tcc syscall shim 补 `read8`，同套件通过 |
 | 套件 | `tests/cc_binread.py` 全过 |
-| ABI 文档 | `docs/trirv-octet-read-abi.md` |
+| ABI 文档 | `docs/isa/trirv-octet-read-abi.md` |
 
 ## 0.1.37 增量：四类过收转负 + oracle 校正
 
@@ -203,7 +203,7 @@ L7 顺带根修（生成 C 合法性/语义）：
 已知 tri-tcc 后端 bug：`int f(){ return 5; side(); }` 曾 exit 2（应 5）——
 0.1.41 已根修：`tri_add_patch*` 缺上游 `greloca` 的 nocode 守卫，
 死代码补丁落到 return 跳转槽。见 §0.1.41 与
-`docs/TCC-RADIX-AUDIT.md`。
+`docs/archive/audits/TCC-RADIX-AUDIT.md`。
 
 验收：全量门禁 **117/117（1105.3s）**；strict oracle 0 未分类差异；
 L6 64 例 0 REAL_DIFF；L7 57/57 一致。
@@ -217,7 +217,7 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 | 修复 | `tri_add_patch()` / `tri_add_patch_idx()` 增加 `if (nocode_wanted) return;`（4 行，对齐上游不变量） |
 | TDD | `tests/tcc_deadcode.py` **5/5**：死调用/死全局写/死取址/goto 跨死代码/活调用 |
 | 回归 | ABI 28/28；ABI fuzz 64 例 0；第二列 57/33；H1 242,694 B 双构建一致；C++ fuzz 40 例 0 |
-| 架构 | 新增 `docs/TCC-RADIX-AUDIT.md`：分类=适配层不变量丢失，非 TCC 原始架构/非三进制本身；给出 `TargetInfo` 中立化路线 |
+| 架构 | 新增 `docs/archive/audits/TCC-RADIX-AUDIT.md`：分类=适配层不变量丢失，非 TCC 原始架构/非三进制本身；给出 `TargetInfo` 中立化路线 |
 | 验收 | 全量门禁 **118/118（1072.6s）** |
 
 ## 0.1.42 增量：类值形参语义守卫（拒绝静默 C 复制）
@@ -241,7 +241,7 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 | 全局数据 | link 层数据顶 ≤262144（栈基址），300K 全局明确拒绝，不再与 main 帧保存槽静默重叠 |
 | TDD | `tcc_array_size.py` **12/12**：1024/1M/3^14 运行；超界/2^31/2^63/2^64/3^45−1/负值/多维乘积/全局 300k 拒绝 |
 | 回归 | ABI 28/28；ABI fuzz 64/0；第二列 57/33；H1 243,561 B 双构建一致；L7 57/57；deadcode 5/5 |
-| 架构 | `docs/TCC-RADIX-AUDIT.md` §6：栈方向是兼容/适配问题；`stack_grows_up`/`stack_base` 应入 TargetInfo |
+| 架构 | `docs/archive/audits/TCC-RADIX-AUDIT.md` §6：栈方向是兼容/适配问题；`stack_grows_up`/`stack_base` 应入 TargetInfo |
 | 门禁 | `--jobs 4` fast **406s**（原 ~1038s）；full **120/120（874.7s）**（原 ~1266s）；超时套件串行重试；见 `docs/GATE-PERF-AUDIT.md` |
 
 ## 0.1.45 增量：门禁构建缓存 + strict 分片（性能）

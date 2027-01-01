@@ -437,7 +437,7 @@ p1 `a33b5093…`（首代桥接，与 p2 仅差 3 字节 error-path 行号常量
   非 allocator 缺陷。
 - 套件：`tests/guest_abi_subset.py`（11 项：setjmp 3、varargs 4、
   qsort、malloc 2、24 层 include；每项双编译 SHA 一致 + 双执行），已入全量门禁。
-- 详见 `docs/GUEST-ABI-PHASE-S-V.md`。
+- 详见 `docs/archive/abi/GUEST-ABI-PHASE-S-V.md`。
 
 ### 7.11 C11/C23 目标集探针（A3）
 

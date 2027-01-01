@@ -329,7 +329,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   fread8）。tri-tcc shim 补 `read8` 包装。
 - **验收**：`tests/cc_binread.py` 宿主 0..255 文件 →
   fgetc 逐值 + fread8 回解 + EOF；C VM/PyVM + trirv_cc + tri-tcc 第二列
-  全过。详见 `docs/trirv-octet-read-abi.md`。
+  全过。详见 `docs/isa/trirv-octet-read-abi.md`。
 
 ### 0.1.37 四类过收转负 + oracle 口径校正（✅ 2026-11-30）
 - **负向 TDD**（Python/C sema 同步）：
@@ -392,7 +392,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   （最小复现 exit 2 应 5）——**0.1.41 已根修**：`tri_add_patch*`
   补上游 `greloca` 的 `nocode_wanted` 守卫；TDD
   `tcc_deadcode.py` 5/5。架构审计见
-  `docs/TCC-RADIX-AUDIT.md`。
+  `docs/archive/audits/TCC-RADIX-AUDIT.md`。
 - 按值语义边界：带用户拷贝构造/析构的类按值传参 0.1.42 起显式
   E0 拒绝（不再静默 C 结构复制）；普通类按值/普通拷贝初始化仍支持。
   exact support 需 callee pointer-arg + 局部 copy ctor + 参数 dtor。

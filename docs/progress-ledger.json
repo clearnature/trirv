@@ -3015,7 +3015,7 @@
     "OBS-TCC-STRTOD-PROTO-01：tri-tcc 列 strtod 原型与定义不一致；冻结列只记不修。"
    ],
    "evidence": "tmp/routeb/b4e/（contract.log/red_mutants3.log、float_guard_after.log、cagg_after_complex.log、clval_after.log、trvo_e2e.log、matrix.log、gate_fast_final.log、sweep.log、l3.log、probe.py、xpass_sweep.py）；冷全量日志 tmp/routeb/b4e/wt_cold3/…（本笔后执行）。 冷全量：tmp/routeb/b4e/wt_cold3/tmp/routeb/b4e/cold.log（239/239，742.8s）。",
-   "next": "B4-e 已按执行表 ⑤ 收官：E1 对账清零（契约锁 43/0、--red 6/6）、E2 扫掠/变异/冷全量（239/239）、E3 第一段推送清单冻结见 docs/PUSH-SEGMENT-1.md。不推送。下一步按 M3.5-EXECUTION ⑥ 降级方言设计（仅文档）→ ⑦ HIR L2 越界检查 → ⑧ U4-a′ 窄化与终验；推送需用户授权后按冻结清单整段执行。",
+   "next": "B4-e 已按执行表 ⑤ 收官：E1 对账清零（契约锁 43/0、--red 6/6）、E2 扫掠/变异/冷全量（239/239）、E3 第一段推送清单冻结见 docs/archive/push-segments/PUSH-SEGMENT-1.md。不推送。下一步按 M3.5-EXECUTION ⑥ 降级方言设计（仅文档）→ ⑦ HIR L2 越界检查 → ⑧ U4-a′ 窄化与终验；推送需用户授权后按冻结清单整段执行。",
    "cold_full": "detached worktree tmp/routeb/b4e/wt_cold3 @04b2313，TRV_CC_STRICT=1 --jobs 4：合计 239 套，PASS 239 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0，742.8s，全部通过。运行前按既有冷跑纪律补齐 worktree 缺失的 gitignore 产物：vm/bin 与根符号链接、tinycc 整树（tcc.c/tri-isa.h/trirv-tcc/include）、third_party/musl 与 wasm-testsuite、c-testsuite 子模块；此前五次尝试分别因这些产物缺失在对应套件上失败（VM 重建 FATAL、adiff/guest ABI/C11-C23 tri-tcc/真 musl/musl 位图/ISA 锁/tri-tcc T6b），补齐后一次全绿；环境缺口不计为代码失败。"
   },
   {

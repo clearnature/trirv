@@ -293,8 +293,8 @@ B7（带作用域符号表）、B8（`DataLayout`）因堆线顺延进 M2-3b（B
     `trirv_cc` 主线在共享语料 `tests/corpus/c11_c23/` 上 **31 PASS / 0 FAIL /
     1 XFAIL**（浮点后端）；门禁 `tests/c11_c23_cc.py`，标签带编译器名。
     同时补齐 C89/C99 基本面（前向声明、单一标签命名空间、块作用域 typedef、
-    `restrict`）与 pp 诚实化（`#error`、未知指令）。明细见 `docs/P8-AUDIT.md` §3.2。
-  * **旧口径（2026-12-04，见 §九-4）**：`trirv_cc` 实测 **0/10**（`docs/P8-AUDIT.md` §3.2）；
+    `restrict`）与 pp 诚实化（`#error`、未知指令）。明细见 `docs/archive/audits/P8-AUDIT.md` §3.2。
+  * **旧口径（2026-12-04，见 §九-4）**：`trirv_cc` 实测 **0/10**（`docs/archive/audits/P8-AUDIT.md` §3.2）；
     现有契约 `TRIRV-COMPLETE-FUNCTIONALITY.md` 把「完整 POSIX/线程/`_Atomic` 全语义」
     列为非目标，VLA/`_Complex` 为已支持的 C99 子集特性（非排除项）。原文「排除 VLA、
     `_Complex`」与现状相反，已按现状改写；`_Atomic` 归属待决策。

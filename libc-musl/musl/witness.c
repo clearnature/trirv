@@ -11,7 +11,7 @@
  *   4 = W_REJECT_HASH（数据完整性见证不符）
  *
  * 纪律：纯函数（无 I/O）、确定性、双 VM 同构（py VM + CVM 必须一致）。
- * 全库不使用二进制位惯用法（见 docs/C-TERNARY-PITFALLS.md）。 */
+ * 全库不使用二进制位惯用法（见 docs/isa/C-TERNARY-PITFALLS.md）。 */
 
 /* W1 图 3-着色见证：O(m) 边扫描——所有边两端异色则见证成立。
    edges = 2m 个 tryte（u,v 交替），colors = n 个 tryte，顶点号 < 128。 */

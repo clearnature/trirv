@@ -2,7 +2,7 @@
 
 状态：草案 v1.0（2027-01-01 对照 `isa/isa.py` / `vm/vm.c` / `vm/vm.py` / `float/float.h` 核对后的修订版）
 定位：自定义三进制 ISA，**非 RISC-V 二进制兼容实现**；基础整数语义参考 RV32I v2.1.0，扩展语义按三进制重定义。
-单一真源：实现以 [isa.py](../isa/isa.py) 为准（`W=20`、`XLEN=40`、`NREG=32`、`INST` 109 条编码、TC 6 子格式）；参数以 [ADR-01-v2-trit40.md](ADR-01-v2-trit40.md) 为准。
+单一真源：实现以 [isa.py](../../isa/isa.py) 为准（`W=20`、`XLEN=40`、`NREG=32`、`INST` 109 条编码、TC 6 子格式）；参数以 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md) 为准。
 核对方式与偏差证据见 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。本次只改文档，不改 `vm/`、`isa/`、`cc/` 源码。
 
 > 本版相对粘贴草稿的主要修订（均为源码实证）：
@@ -324,7 +324,7 @@
 
 ### 6.6 T-PACK（2 条，opcode 12）与 T-LIT（3 条，opcode 22）
 
-- `TPACK, TUNPACK`：方案 C 的 5-trit ↔ 1-byte 编码。精确语义（`vm/vm.c:1988-1989`，与 [ternary-abi-minimal.md](ternary-abi-minimal.md) §2 一致）：
+- `TPACK, TUNPACK`：方案 C 的 5-trit ↔ 1-byte 编码。精确语义（`vm/vm.c:1988-1989`，与 [ternary-abi-minimal.md](../archive/abi/ternary-abi-minimal.md) §2 一致）：
   - `TPACK`：取 `rs1` 的低 5 trit 组成 `bn ∈ [0,242]`，输出 `byte = ((bn*256 + 242) / 243) mod 256`（整数除法）。
   - `TUNPACK`：取 `rs1` 的低 8 bit，循环 `b*=3; t_i = b>>8; b&=0xFF` 得 5 个三进制数字并合成 5-trit 值。
   - **值与空洞**：TPACK 的像集有 243 个字节，其中包含 13 个 **≥243** 的字节；补集 13 个空洞字节为 `[1,20,40,60,79,99,119,138,158,178,197,217,237]`（与文档 D1 记录一致）。TUNPACK 对 0..255 全部有定义（256 输入压到 243 值，空洞字节产生重复值），**当前不 trap**。
@@ -428,8 +428,8 @@
 - **寄存器/调用约定**：见 §3.1；参数 `a0–a7`（栈传参规则见 [trirv-unified-memory-abi.md](trirv-unified-memory-abi.md) / `cc/cg` 帧布局）；返回值 `a0`（两返回值 `a0/a1`）。
 - **栈方向**：当前编译器**栈向高地址生长**：prologue 先保存 `s0/ra`，`s0 = 旧 sp + 16`，然后 `sp += framesize`（`cc/cg/be_cg_hir.c:4109-4142`）；`framesize = 16 + ns*8 + spill + fspill + call_bytes`。草稿 §10 的“栈帧向下生长”与实现相反。
 - **对齐**：草稿“`sp` 必须 8 tryte 对齐”**当前实现并不保证**。`framesize = 16 + ns*8 + spill + fspill + call_bytes`（`cc/cg/be_cg_hir.c:4130`）；其中 `spill` 是各 spilled 局部的 `type_size` 之和（`be_cg_hir.c:4074-4081`，可为 1 等非 8 倍数），因此帧大小可能不是 8 的倍数（实测 ASM 中可见 `ADDI sp, sp, 258`）。只有 VLA 运行时分配显式按 8 tryte 对齐（`cc/cg/be_cg_eval.c:2693`）。若 ABI 要强制 8 对齐，需要编译器帧对齐补齐（待拍板/待实现）；见契约审查 D-10。
-- **系统调用**：`ECALL`；M 态直连 `syscall_vm`；编号 `a7`、参数 `a0–a5`、返回 `a0`（Linux 号 + TriRV 5000/5010 扩展族，见 `docs/ternary-abi-minimal.md` §6）。
-- **二进制互操作 ABI**（当前/既有记录）：`_BinChar` 2 tryte；`_BinInt(32)` 8 tryte；bootstrap 期 `_BinInt(63/64)` 按 `mod 2^63` 受限（ADR-01 v2 补充裁决）；完整 64 位走 TriRV80 是**规划**（未实现）；详见 [P0-1-binary-c-model.md](P0-1-binary-c-model.md) 与 [trirv-octet-read-abi.md](trirv-octet-read-abi.md)。
+- **系统调用**：`ECALL`；M 态直连 `syscall_vm`；编号 `a7`、参数 `a0–a5`、返回 `a0`（Linux 号 + TriRV 5000/5010 扩展族，见 `docs/archive/abi/ternary-abi-minimal.md` §6）。
+- **二进制互操作 ABI**（当前/既有记录）：`_BinChar` 2 tryte；`_BinInt(32)` 8 tryte；bootstrap 期 `_BinInt(63/64)` 按 `mod 2^63` 受限（ADR-01 v2 补充裁决）；完整 64 位走 TriRV80 是**规划**（未实现）；详见 [P0-1-binary-c-model.md](../P0-1-binary-c-model.md) 与 [trirv-octet-read-abi.md](trirv-octet-read-abi.md)。
 - 草稿 §10 的“`_BinChar`/`_BinInt`”记录本身可保留，但“TriRV40 单字覆盖 uint64 的 65.91%”须按 §1.1 精确理解（值域容量比，不是精度/位覆盖）；“完整 64 位走 TriRV80”非现行实现。
 
 ---
@@ -537,6 +537,6 @@
 - 参考 VM：`vm/vm.py`（Python）与 `vm/vm.c`（C；槽制/流制、CSR、trap、浮点）。
 - 浮点格式：`float/float.h`（TF40/TF20 常量；`tf_dec`/`tf_compose`）。
 - 参数/裁决：`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`、`docs/ADR-06`（`docs/DECISIONS.md` 内）。
-- ABI：`docs/ternary-abi-minimal.md`、`docs/trirv-unified-memory-abi.md`、`docs/trirv-octet-read-abi.md`、`docs/P0-1-binary-c-model.md`。
-- 契约审查与待决项：`docs/trirv-isa-contract-review.md`。
+- ABI：`docs/archive/abi/ternary-abi-minimal.md`、`docs/isa/trirv-unified-memory-abi.md`、`docs/isa/trirv-octet-read-abi.md`、`docs/P0-1-binary-c-model.md`。
+- 契约审查与待决项：`docs/isa/trirv-isa-contract-review.md`。
 - RISC-V 外部基准：[RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md)（本 worktree 已纳入；官方 v20260120 快照；§6 为 2027-01-01 TriRV 现状对拍注记）。

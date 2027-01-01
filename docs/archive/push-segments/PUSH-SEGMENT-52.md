@@ -21,10 +21,10 @@
 - **W4.1 eager 红自证**：`tests/w41_streaming_memory.py` 强制 eager 的注释明确「保持 W4.1 判据 E 原锚定口径，
   不是 lazy lex 没生效」；新增 `--red`（5/0：锚点缺失/注入被删/注入移位/理由注释缺失/正样本零误报）与常态
   eager 锚定 check（`W4.1` 单跑 **17/0**；full gate 363556e 时为 16/0，新增测试自检未重跑全量，已在文档注明）。
-- **W2.4-1a 确认**：新增 [`docs/arch/w24-removal-inventory.md`](arch/w24-removal-inventory.md)（用户点名的确认版；
+- **W2.4-1a 确认**：新增 [`docs/arch/w24-removal-inventory.md`](../../arch/w24-removal-inventory.md)（用户点名的确认版；
   以 `w24-tail-audit.md` 为源），列明 1b/1c/3a/3b/3c/⑤/⑥ 均已在 `3b3d0c1`/`a943feb`/`7748a06`/`4c7e45b` 等完成并终验，
   W2.4 无未开工子项；`docs/arch/w24-tail-audit.md` 与 `m3-m4-completion-audit.md` 加指针。
-- **G2 tokenizer 许可**：新增 [`docs/arch/g2-tokenizer-license.md`](arch/g2-tokenizer-license.md)——`deepseek_v4_tokenizer.zip`
+- **G2 tokenizer 许可**：新增 [`docs/arch/g2-tokenizer-license.md`](../../arch/g2-tokenizer-license.md)——`deepseek_v4_tokenizer.zip`
   内仅 3 个上游文件、无 LICENSE/COPYING/NOTICE，README 无许可声明；3–5 天内无法确认则保持
   `tools/deepseek_v4_tokenizer/` 未跟踪，`deepseek_v4_tokenizer.zip` 已 gitignore；不阻塞主线。
 - **工具**：`tools/heap_phase_probe.py` phase 行扩为 postasm 分解计数（`seg`/`recf`/`pg`/`lab`/`lh`/`atom`/`raw`/

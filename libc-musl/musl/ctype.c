@@ -1,7 +1,7 @@
 /* ctype_tri —— musl src/ctype 窄字符 15 文件的三值重写（ADR-38 M3）。
  *
  * 查表：ct_tab[c] 一字装每类 3^k 旗标（单 trit 掩码，& 测试语义成立——
- * 见 docs/C-TERNARY-PITFALLS.md）。上游实现是二进制惯用法，在三值方言
+ * 见 docs/isa/C-TERNARY-PITFALLS.md）。上游实现是二进制惯用法，在三值方言
  * 静默算错（编译过、运行不崩、数值错——比崩溃危险）：
  *   isalpha: ((unsigned)c|32)-'a' < 26   —— 无符号视图已删 + TOR≠置位
  *   tolower: c | 32                       —— TOR 逐 trit max ≠ 置 bit5

@@ -82,7 +82,7 @@ D1-D5 拍板（isa/isa.py ISA_DECISIONS，有完整 rejected/reason）：
 TAND/TOR/TNOT/TMIN/TMAX/TSEXT/TPACK）+ T-LIT（Post 文字运算 x^a）+
 LW4/SW4（4-tryte 数据档）。
 
-**TC 压缩 ISA v2**（2026-11-23 数据拍板，docs/TC_COMPRESSION_DESIGN.md）：
+**TC 压缩 ISA v2**（2026-11-23 数据拍板，docs/isa/TC_COMPRESSION_DESIGN.md）：
 15-trit / 3-tryte 短格式，首 tryte %27≥23 判宽（全宽 opcode 仅 0-22，
 判别无歧义）。五类子格式：C-ADDI（窗内双寄存器 ±40）/ C-LWs/C-SWs
 （基址隐含 s0 帧指针）/ C-BEQ/C-BNE（vs zero）。寄存器窗口

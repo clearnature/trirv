@@ -4,7 +4,7 @@
 
 上游是二进制惯用法（isalpha 的 (unsigned)c|32、tolower 的 c|32、isascii
 的 !(c&~0x7f)），三值方言下编译过但静默算错（ADR-38 障碍分类 C 类首案；
-见 docs/C-TERNARY-PITFALLS.md）。本契约：ctype.c（3^k 旗标查表）
+见 docs/isa/C-TERNARY-PITFALLS.md）。本契约：ctype.c（3^k 旗标查表）
 经 trirv_cc 编译链接，guest 写 15 函数 × c=0..127 全值 + 越界探针
 （-5/200 → isX 全 0）入 char 矩阵，host 逐格对 Python oracle（musl
 ASCII 语义）。"""

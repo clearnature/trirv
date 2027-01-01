@@ -159,7 +159,7 @@ guest 内存两种路径下均为 tryte（规范 0..242；读路径另有 `%243`
 3. **`c-testsuite` 外部语料不入库**（同 §七-7）。
 4. **C23 覆盖现状**：`trirv_cc` 实测 0/10（`_Static_assert`/`_Generic`/`_Alignas`/
    `nullptr`/`typeof`/`constexpr`/数字分隔符/`0b`/属性/`_Atomic`），tri-tcc 18/18
-   （`docs/P8-AUDIT.md` §3.2）。C23 的「完整」口径与现有
+   （`docs/archive/audits/P8-AUDIT.md` §3.2）。C23 的「完整」口径与现有
    `docs/TRIRV-COMPLETE-FUNCTIONALITY.md`（「完整 = 声明目标集全覆盖，非所有 ISO C」）
    存在口径差，待决策。
 

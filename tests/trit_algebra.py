@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """TriRV ISA ↔ 离散数学库 Trit.agda 代数对齐契约。
 
-对照 docs/trirv-isa-math-alignment.md。锁定：
+对照 docs/isa/trirv-isa-math-alignment.md。锁定：
   1) Trit 编码 0/1/2（非平衡，tritToℤ T₂=+2）
   2) XOR == Trit.agda `_⊕_`（逐 trit 模 3 加）
   3) LIT1 == c3-cw，LIT2 == c3-ccw（逐 trit；**不是** negate）
