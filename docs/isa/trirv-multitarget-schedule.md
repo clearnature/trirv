@@ -42,7 +42,7 @@ P0 目标冻结/盘点 (W1-2)
 
 **门 G0（W2 末）**：目标描述字段、7 Profile 定义、首目标、RTL/板卡资源路径全部有明确结论；否则不进入 P1/P2 实现。
 
-### Phase 1：TargetSpec/ProfileSpec 单一真源与 ISA/VM 等价重构（W2–W5）
+### Phase 1：TargetSpec/ProfileSpec 单一真源、VM 命名/目录隔离与 ISA/VM 等价重构（W2–W5）
 
 | ID | 任务 | 产出/验收 | 估算 |
 |---|---|---|---|
@@ -51,8 +51,9 @@ P0 目标冻结/盘点 (W1-2)
 | **P1-3** | PyVM + CVM 参数化（XLEN/word trytes/NREG/MOD/POW3/访存/异常），默认 TriRV40 行为不变 | 双 VM 对 TriRV40 差分全过；目标参数测试；无 family-specific 分叉 | 5–7 d |
 | **P1-4** | 目标矩阵测试骨架：按 WidthFamily×Profile 组织 ISA/VM/ABI/编译器测试；40 golden 基线固定 | 可一键运行目标矩阵；40 回归不变；20/80 等测试槽位可挂接（暂未实现则 SKIP/FAIL clearly） | 2–3 d |
 | **P1-5** | （并行）TriRV40 v1.0 基线闭项：D-05/D-06/D-07/G-06、L3/Tier1；按 P0-3 逐项落 | 对应测试/回归通过；L3/Tier1 残余清单收敛到记录 | 5–8 d |
+| **P1-6** | **VM 命名与目录隔离**（ADR-61 D-61-F）：建立 `vm/core/` 共享引擎 + `vm/targets/<id>/` 七 Profile 命名空间；`isa/targets/<id>` 单一真源；`vm/vm.py`/`vm/vm.c` 作 TriRV40 兼容入口；`tests/targets/<id>/` | 7 个 Profile 目录/ID 与规范名映射齐全；`core` 无 profile 分支/硬编码；兼容入口既有测试通过；空目录可挂接且不伪报实现 | 4–6 d |
 
-**门 G1（W5 末）**：单一真源可生成 TriRV40 等价配置；40 golden/双 VM 回归零漂移；目标矩阵骨架可运行。
+**门 G1（W5 末）**：单一真源可生成 TriRV40 等价配置；40 golden/双 VM 回归零漂移；目标矩阵骨架可运行；7 个 Profile 的 VM 目录/ID 隔离落地（未实现的 Profile 目录只挂配置/测试槽，不伪报已实现）。
 
 ### Phase 2：编译器后端 target 抽象（W5–W9）
 

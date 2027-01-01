@@ -505,7 +505,7 @@
 
 ### 12.1 编译器/VM 后端对 7 家族的支持现状（源码核对）
 
-**结论：不支持 7 家族；只支持 TriRV40（部分指令/扩展）的一个固定目标。**
+**结论：不支持 7 家族；只支持 TriRV40（部分指令/扩展）的一个固定目标。** VM 代码组织必须按 [ADR-61](../ADR-61-multitarget-family-architecture.md) D-61-F 做 Profile 命名/目录隔离（共享 core + `vm/targets/<id>/`）；当前扁平 `vm/` 只是 TriRV40 单实现，不是 7 家族混放，也尚未完成命名/目录隔离。
 
 - `isa/isa.py:8-10`：`NREG=32`、`XLEN=40`、`MOD_X=3**40`；无 family/profile 参数。
 - `vm/vm.c:40`：`#define XLEN 40`；`vm/vm.c:89-94` `POW3[46]`、`MOD_X=POW3[40]`；`vm/vm.py:23,101` `XLEN=isa.XLEN`、`WORD_TRYTES=8`。

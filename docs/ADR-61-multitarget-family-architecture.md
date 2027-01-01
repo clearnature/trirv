@@ -30,6 +30,36 @@
 
 **硬约束**：共享代码不得再新增 `40`/`8 tryte`/`32 GPR` 的硬编码常量；所有目标相关值从单一真源解析/生成；TriRV40 作为其中一个 target 保持现有 golden 不漂移。
 
+### D-61-F VM/后端命名与目录隔离（2027-01-01 用户质询后补；必须）
+
+**结论**：多硬件家族/Profile 的 VM、后端、测试与入口必须按 7 个 Profile 的**规范名称建立命名空间和目录隔离**，不得把不同 Profile 的实现/配置隐式塞进同一个目录。但“隔离”指的是 **Profile 专属的适配、配置、入口、测试**分别归属 `vm/targets/<id>/`；**通用执行引擎共享一份**（`vm/core/`），禁止复制 7 套 VM 引擎导致语义漂移。
+
+规范 ID / 目录映射（文档/对话用规范名，目录/CLI 用稳定 ID；首批物理目录名按此表，若另定命名只改映射不改隔离原则）：
+
+| Profile（规范名） | WidthFamily | VM target ID / 目录 |
+|---|---|---|
+| TriRV20E | 20 | `tri_rv20e` / `vm/targets/tri_rv20e/` |
+| TriRV20-MCU | 20 | `tri_rv20_mcu` / `vm/targets/tri_rv20_mcu/` |
+| TriRV40G | 40 | `tri_rv40g` / `vm/targets/tri_rv40g/` |
+| TriRV40A | 40 | `tri_rv40a` / `vm/targets/tri_rv40a/` |
+| TriRV80 | 80 | `tri_rv80` / `vm/targets/tri_rv80/` |
+| TriRV320V | 320 | `tri_rv320v` / `vm/targets/tri_rv320v/` |
+| TriRV640V | 640 | `tri_rv640v` / `vm/targets/tri_rv640v/` |
+
+`vm/` 的目标布局（P1 实施，不要求本轮改代码）：
+
+```text
+isa/targets/<id>/...          # 目标事实单一真源（字段/Profile/ABI，由 isa 生成/校验）
+vm/core/...                   # 共享执行引擎（XLEN/NREG/扩展等全部来自 target；无 profile 分支）
+vm/targets/<id>/...           # 仅该 Profile 的适配/CSR/trap/扩展 glue/入口/配置
+tests/targets/<id>/...        # 仅该 Profile 的软件矩阵/负例/ABI 测试
+```
+
+- 共享 `vm/core` 不得出现 `if profile == TriRV40...` 或硬编码的 40-trit/8-tryte/32-GPR；Profile 差异只能通过 TargetSpec/ProfileSpec 与 `vm/targets/<id>` 的适配层注入。
+- 现有 `vm/vm.py`、`vm/vm.c`（及 `import vm`）在 P1 作为 **TriRV40 兼容入口**保留（wrapper/alias 或迁移后的默认 target 入口），不另立第二份目标事实；迁移期间既有测试路径不得静默改变。
+- TRV1 槽制 / TRV2 流制是**封装格式**，归 `vm/core`；不能把“格式模式”当成“家族目录”。7 个 Profile 才是一级命名/隔离边界。
+- **当前状态（2027-01-01）**：`/data/trit/trirv/vm` 只有 `vm.c`/`vm.py` 这一套 **TriRV40 实现**（同时支持 TRV1/TRV2）；其余 6 个 Profile 未实现，因此当前不是“7 家族混在一起”，但也**没有**按 Profile 命名/目录隔离；本 ADR 将其列为 P1 必须补的架构项。
+
 ### D-61-B 软件仿真矩阵先行（低成本、可先拿数据）
 
 - 每个 **WidthFamily × Profile** 都必须有 PyVM + CVM 的差分与编译器端到端目标矩阵（至少：ISA 指令/语义、异常/CSR、ABI/帧布局、编译 e2e、golden/回归）。
@@ -74,7 +104,7 @@
 
 1. 7 Profile 的**首批实施顺序**：先 20E/20-MCU 还是先 40G/40A？建议先以 **TriRV40G** 作为软件基线目标（当前代码可复用最多），同时把 20E 作为小面积 FPGA 候选评估，320V/640V/TB/TV 单独立项。
 2. **指令编码是否跨家族固定 20 trit**、16 GPR 的寄存器字段/编码、TriRV80+ 的 `satp/PTE` 扩宽规则、320V/640V 的 TV 向量寄存器/指令格式——需子 ADR 确认后再写实现。
-3. **Compiler/VM 的参数化命名/CLI**（如 `--target`/`--profile`）与是否保留 TriRV40 作为默认 target（建议默认 40，保持既有命令兼容）。
+3. **Compiler/VM 的参数化命名/CLI**（如 `--target`/`--profile`）与是否保留 TriRV40 作为默认 target（建议默认 40，保持既有命令兼容）；**D-61-F 的 7 Profile 目录 ID 命名与 `vm/core`+`vm/targets/<id>` 布局按本 ADR 基线执行，如要调整请明确指定**。
 4. **FPGA 目标板/工具链与 RTL 来源**（自研 RTL vs 先复用/移植参考实现）；按 P5/P6 需要单独立项和预算。
 5. 是否允许先做 P1（40 等价重构、无行为变化）作为**下一步代码批次**；在此之前不继续堆叠新的 40-only ISA/ABI 假设。
 
@@ -87,4 +117,5 @@
 ## 6. 与现有状态的关系
 
 - 当前 TriRV40 已实现子集是唯一可运行目标，但**不是 7 家族支持**；`isa/trirv-isa-spec-v1.0.md` §12 已逐条标注规划/部分实现。
+- 当前 `/data/trit/trirv/vm` 只有一套 TriRV40 VM（`vm.c`/`vm.py`，TRV1/TRV2 两种封装），**没有 7 家族混放**，但也**尚未**实现 D-61-F 的 Profile 命名/目录隔离；这是 P1 必须项。
 - 本 ADR 是**全局原则与分阶段计划**；不改动当前源码/测试；P1 若获批准，才进入目标描述与 40-等价重构代码批次。
