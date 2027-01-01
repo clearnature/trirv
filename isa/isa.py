@@ -96,6 +96,7 @@ CSR = {
     # D-05：mtime/mtimecmp 迁出标准冲突地址，暂放私有过渡区 0x1000/0x1001
     # （ACLINT MMIO 待平台实现）；0xB00=mcycle、0xB02=minstret、0xC01=time 归位/补齐。
     "mcycle":0xB00, "minstret":0xB02, "time":0xC01,
+    "cycle":0xC00, "instret":0xC02,
     "mtime":0x1000, "mtimecmp":0x1001,
     "mepc":0x341, "mcause":0x342, "mtval":0x343, "mip":0x344,
 }

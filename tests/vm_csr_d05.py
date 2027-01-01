@@ -74,6 +74,8 @@ def main():
     read_case("mcycle=0xB00 步进钟", C["mcycle"], 2)
     read_case("minstret=0xB02 步进钟", C["minstret"], 2)
     read_case("time=0xC01 步进钟", C["time"], 2)
+    read_case("cycle=0xC00 步进钟影子", C["cycle"], 2)
+    read_case("instret=0xC02 步进钟影子", C["instret"], 2)
     read_case("mtime=0x1000 私有步进钟", C["mtime"], 2)
     read_case("旧 mtime=0xB01 已移除", 0xB01, 0)
 

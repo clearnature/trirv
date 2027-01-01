@@ -79,6 +79,8 @@ typedef struct {
 #define CSR_MCYCLE   2816  /* 0xB00 标准 cycle counter（D-05 归位） */
 #define CSR_MINSTRET 2818  /* 0xB02 标准 instret counter（D-05 归位） */
 #define CSR_TIME     3073  /* 0xC01 标准只读时间（D-05） */
+#define CSR_CYCLE    3072  /* 0xC00 用户只读 cycle 影子 */
+#define CSR_INSTRET  3074  /* 0xC02 用户只读 instret 影子 */
 #define CSR_MTIME    4096  /* 0x1000 D-05 私有过渡区：指令步进钟，只读 */
 #define CSR_MTIMECMP 4097  /* 0x1001 D-05 私有过渡区：deadline，触发后解除武装 */
 #define CSR_MISA     769   /* 0x301 扩展发现，只读（D-06） */
@@ -1179,6 +1181,12 @@ static inline void csr_op(VM *v,Op op,int rd,int rs1,__uint128_t csr_addr){
     }
     if(csr_addr==CSR_TIME){
         v->reg[rd]=umod_M((__uint128_t)v->steps); return;
+    }
+    if(csr_addr==CSR_CYCLE){
+        v->reg[rd]=umod_M(v->mcycle_off+umod_M((__uint128_t)v->steps)); return;
+    }
+    if(csr_addr==CSR_INSTRET){
+        v->reg[rd]=umod_M(v->minstret_off+umod_M((__uint128_t)v->steps)); return;
     }
     /* mtime（D-05 私有过渡区 0x1000）：指令步进钟，只读（steps 在指令提交后自增） */
     if(csr_addr==CSR_MTIME){ v->reg[rd]=umod_M((__uint128_t)v->steps); return; }

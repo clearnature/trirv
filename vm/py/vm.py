@@ -250,6 +250,10 @@ class VM:
             return (self.steps + self.minstret_off) % MOD
         if addr == isa.CSR["time"]:
             return self.steps % MOD            # time 只读
+        if addr == isa.CSR["cycle"]:
+            return (self.steps + self.mcycle_off) % MOD
+        if addr == isa.CSR["instret"]:
+            return (self.steps + self.minstret_off) % MOD
         if addr == isa.CSR["mtime"]:          # ADR-24：指令步进钟，只读（触发前=steps）
             return self.steps % MOD
         return self.csr.get(addr, 0)
@@ -266,7 +270,7 @@ class VM:
         if addr == isa.CSR["minstret"]:
             self.minstret_off = (u(val) - self.steps) % MOD
             return
-        if addr in (isa.CSR["mtime"], isa.CSR["time"]):
+        if addr in (isa.CSR["mtime"], isa.CSR["time"], isa.CSR["cycle"], isa.CSR["instret"]):
             return                              # 步进钟只读（ADR-24）
         if addr == isa.CSR["mtvec"] or addr == isa.CSR["mepc"]:
             val = s(u(val))                     # 规整到有符号字

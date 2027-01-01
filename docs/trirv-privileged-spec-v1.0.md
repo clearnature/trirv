@@ -8,7 +8,7 @@
 >
 > - **规范一次写全、实现分批**（D-01）：本文件列出完整特权架构范围（M/U/S/H 模式、H 扩展、PMP、AIA、Smepmp、Sstc、Svnapot、Svpbmt、Smstateen、Sscofpmf、Smrnmi、Sdext、Sdtrig、SBI），但 **v1.0 实现范围 = M/U-only**（ADR-24 维持）。S/H/PMP/AIA 等一律标注为**规划中（v2.0 目标）**，不得当作已实现。
 > - **CSR 表示沿用现行二进制位布局**（D-02）：`mstatus.MIE=1<<3`、`mstatus.MPIE=1<<4`、`mstatus.MPP=bits[12:11]`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`。**纯 trit CSR 不在 v1.0**，作为 ADR-60 待议（见附录 A）。
-> - **实现状态更新（2027-01-01）**：本文件最初为纯文档轮；后续实现批次已修复 **D-07**（CVM/PyVM 保留寄存器码与 TC sf6..8 非法指令陷阱，`tests/vm_illegal_d07.py` 27 PASS）、实现 **D-06 `misa`**（0x301 只读扩展发现，`tests/vm_misa.py` 21 PASS），并完成 **D-05 迁移的私有过渡阶段**：`mtime/mtimecmp` 迁到 `0x1000/0x1001`，`mcycle=0xB00`/`minstret=0xB02` 可写归位、`time=0xC01` 只读（`tests/vm_csr_d05.py` 21 PASS）；ACLINT MTIMER MMIO 仍待平台实现。D-03 TC 打包仍待代码批次。
+> - **实现状态更新（2027-01-01）**：本文件最初为纯文档轮；后续实现批次已修复 **D-07**（CVM/PyVM 保留寄存器码与 TC sf6..8 非法指令陷阱，`tests/vm_illegal_d07.py` 27 PASS）、实现 **D-06 `misa`**（0x301 只读扩展发现，`tests/vm_misa.py` 21 PASS），并完成 **D-05 迁移的私有过渡阶段**：`mtime/mtimecmp` 迁到 `0x1000/0x1001`，`mcycle=0xB00`/`minstret=0xB02` 可写归位、`time=0xC01` 只读（`tests/vm_csr_d05.py` 27 PASS）；ACLINT MTIMER MMIO 仍待平台实现。D-03 TC 打包仍待代码批次。
 > - **ADR 编号说明**：用户判决中把“纯 trit CSR 待议”称为 ADR-26；但仓库既有 ADR-26 已是「TF40 libm」，本文件统一记作 **ADR-60**（见 [ADR-60](ADR-60-pure-trit-csr.md) 开头编号冲突说明），不改既有 ADR-26。
 > - **上一轮对话草案的纯 trit 细节**（`mstatus` trit 字段、`satp/hgatp` 28T+10T+2T、`pmpaddr NAPO3`、`CAUSE_INT_FLAG=2×3^39`、字符 2-trit priv 等）按 D-02 整体降级为 **ADR-60 的候选设计**；它们不是 v1.0 的强制规范。原草案的 7 处补钉也随 ADR-60 复核（附录 A 列出，不阻塞 v1.0）。
 
@@ -175,7 +175,7 @@
 | `mtimecmp` | `0x1001`（私有过渡） | **D-05 已迁出 0xB02**：deadline；触发后解除武装；ACLINT MMIO 待平台实现 |
 | `mhartid` | `0xF14` | **已实现**：只读核号（高区访问，`csr_op` 特判） |
 | `misa` | `0x301` | **已实现（D-06，2027-01-01）**：只读扩展发现，`isa/misa.py` 计算；写忽略 |
-| `mcycle` / `minstret` / `time` | `0xB00` / `0xB02` / `0xC01` | **已实现（D-05）**：mcycle/minstret 可写、time 只读 |
+| `mcycle` / `minstret` / `time` | `0xB00` / `0xB02` / `0xC01` | **已实现（D-05）**：mcycle/minstret 可写、time 只读；用户 `cycle`/`instret` 影子只读 |
 | `mvendorid/marchid/mimpid` | `0xF11/0xF12/0xF13` | 缺失（身份 CSR 仍为 v2.0/后续批次） |
 
 - CSR 地址空间：低区 `0..2186`（opcode 16 + imm7）；高区 `2187..4373`（opcode 9 funct 2..7，imm=addr−2187）；当前实现用 `csr_op` 归一化高区并特判 `mhartid`/`mtime`/`mtimecmp`。标准 RISC-V 12-bit CSR 号（0..4095）落在可编码范围内。
@@ -288,7 +288,7 @@
 | S 态陷阱/状态 | `sstatus(0x100)`, `sie(0x104)`, `stvec(0x105)`, `scounteren(0x106)`, `senvcfg(0x10A)`, `sstateen0..3(0x10C..0x10F)`, `scountinhibit(0x120)`, `sscratch(0x140)`, `sepc(0x141)`, `scause(0x142)`, `stval(0x143)`, `sip(0x144)`, `stimecmp(0x14D)`, `stimecmph(0x15D)`, `satp(0x180)`, `scontext(0x5A8)` | 规划 |
 | H 扩展 | `hstatus(0x600)`, `hedeleg(0x602)`, `hideleg(0x603)`, `hie(0x604)`, `htimedelta(0x605)`, `hcounteren(0x606)`, `hgeie(0x607)`, `henvcfg(0x60A)`, `hstateen0..3(0x60C..0x60F)`, `htval(0x643)`, `hip(0x644)`, `hvip(0x645)`, `htinst(0x64A)`, `hgatp(0x680)`, `hcontext(0x6A8)`, `hgeip(0xE12)`；VS `vsstatus(0x200)`, `vsie(0x204)`, `vstvec(0x205)`, `vsscratch(0x240)`, `vsepc(0x241)`, `vscause(0x242)`, `vstval(0x243)`, `vsip(0x244)`, `vstimecmp(0x24D)`, `vsatp(0x280)` | 规划 |
 | M 态扩展 | `misa(0x301)`（**v1.0 必须**）、`medeleg(0x302)`、`mideleg(0x303)`、`mcounteren(0x306)`、`menvcfg(0x30A)`、`mstateen0..3(0x30C..0x30F)`、`mcountinhibit(0x320)`、`mhpmevent3..(0x323..)`、`mcycle(0xB00)`、`minstret(0xB02)`、`mhpmevent*`/`mhpmcounter*`、`mseccfg(0x747)`、`pmpcfg0..(0x3A0..)`、`pmpaddr0..(0x3B0..)`、`mnscratch(0x740)`/`mnepc(0x741)`/`mncause(0x742)`/`mnstatus(0x744)`、`mvendorid(0xF11)`/`marchid(0xF12)`/`mimpid(0xF13)`/`mconfigptr(0xF15)` | 规划（`misa` 除外：v1.0 必须项） |
-| 非特权计数器/浮点 | `fflags(0x001)`, `frm(0x002)`, `fcsr(0x003)`, `cycle(0xC00)`, `time(0xC01)`, `instret(0xC02)`, `hpmcounter*` | `time` v1.0 要求（D-05）；其余规划/后续 |
+| 非特权计数器/浮点 | `fflags(0x001)`, `frm(0x002)`, `fcsr(0x003)`, `cycle(0xC00)`, `time(0xC01)`, `instret(0xC02)`, `hpmcounter*` | `time` v1.0 要求；`cycle`/`instret` 已实现只读影子（D-05）；浮点 CSR/其余规划 |
 | 调试 | `tselect/tdata1..3/mcontext(0x7A0..)`、`dcsr/dpc/dscratch0..1(0x7B0..)` | 规划（Sdtrig/Sdext） |
 
 > 地址来源：RISC-V Privileged Architecture Control and Status Registers v20260120（S/M/H/VS 表）；TriRV 现有 CSR 寻址（低/高区）可覆盖 0..4373；0x1000..0x1115 为 D-05 允许的私有过渡区（不列入标准 CSR 表）。
@@ -352,7 +352,7 @@
 |---|---|---|---|
 | **G-01** | `misa` | **已修复（2027-01-01）**：`0x301` 只读扩展发现，双 VM 一致 | D-06 已关闭；`tests/vm_misa.py` 21 PASS |
 | **G-02** | `mtime/mtimecmp` 迁移 | **私有过渡已实现（2027-01-01）**：0x1000/0x1001；ACLINT MMIO 未实现 | D-05：`0xB01/0xB02` 已释放；MMIO 待平台 |
-| **G-03** | 标准计数器/时间 | **已实现（2027-01-01）**：mcycle/minstret 可写计数器、time 只读；ACLINT MMIO 未实现 | D-05：MMIO 平台化后续 |
+| **G-03** | 标准计数器/时间 | **已实现（2027-01-01）**：mcycle/minstret 可写、time/cycle/instret 只读；ACLINT MMIO 未实现 | D-05：MMIO 平台化后续 |
 | **G-04** | 保留寄存器码 | **已修复（2027-01-01）**：CVM/PyVM 按格式检查合法寄存器字段，`rs1/rs2/rd` 越界触发非法指令；立即数片段不误判 | D-07：已关闭；`tests/vm_illegal_d07.py` 27 PASS |
 | **G-05** | TC 子格式 6..8 | **已修复（2027-01-01）**：C/Py VM 对 sf6..8 触发非法指令陷阱 | D-07：已关闭；`tests/vm_illegal_d07.py` 27 PASS |
 | **G-06** | TC 12-tryte 包（TRV2 可选契约） | **部分实现（2027-01-01）**：Python `isa.pack_stream(..., require_12tryte=True)` 校验可选包（3 TI/4 TC，混合/残余拒绝；`tests/tc_pack12.py` 8 PASS）；C `write_trv2` 尚未启用 opt-in；槽制 TC 占 4-tryte 槽 | D-03：TRV2 可选取指/译码包契约；槽制不适用；**D-13=A 已拍板**；剩余 C 编译器集成+包边界 ADR/测试 |
