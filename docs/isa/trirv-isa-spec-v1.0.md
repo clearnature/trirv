@@ -87,7 +87,7 @@
 
 - 草稿中的“TC 步长 3 tryte”**只适用于 TRV2 流制**；TRV1 槽制下 TC 仍是一槽 4 tryte。`isa.encode_c_word()` 明确把 TC 放入 20-trit 槽并高 5 trit 零填充。
 - 草稿的本版曾写“PC 步长 4 tryte（恒定）/ TC 3 tryte”，现按上表分开表述。
-- **IALIGN 与 JALR（F6，D-03 已决）**：v1.0 冻结现行——TRV1 槽制 JALR 向下取整到 4 tryte；TRV2 流制要求精确命中指令起点，否则停机。**12-tryte 取指/译码包是 TRV2 的可选契约（opt-in；启用时 4 TC 或 3 TI，不混合），不是 4/3 混合指令的数学必然；槽制不适用**（槽制所有指令统一 4-tryte 槽，TC 同样占 4-tryte 槽，无对齐问题）。方案 A（`IALIGN=1 tryte`、不取整）作为 v2.0 讨论；Python `isa.pack_stream(..., require_12tryte=True)` 已实现可选包校验（`tests/tc_pack12.py` 8 PASS），C 编译器 `write_trv2` 尚未启用该 opt-in 模式（实现缺口 G-06）。
+- **IALIGN 与 JALR（F6，D-03 已决）**：v1.0 冻结现行——TRV1 槽制 JALR 向下取整到 4 tryte；TRV2 流制要求精确命中指令起点，否则停机。**12-tryte 取指/译码包是 TRV2 的可选契约（opt-in；启用时 4 TC 或 3 TI，不混合），不是 4/3 混合指令的数学必然；槽制不适用**（槽制所有指令统一 4-tryte 槽，TC 同样占 4-tryte 槽，无对齐问题）。方案 A（`IALIGN=1 tryte`、不取整）作为 v2.0 讨论；Python `isa.pack_stream(..., require_12tryte=True)` 已实现可选包校验，C 编译器 `TRV_PACK12=1` 已实现纯 TI 12-tryte 包输出（关闭 TC、尾部 NOP 补齐、纯 TI/12-tryte 整包校验，`tests/tc_pack12.py` 12 PASS）；纯 TC 包生成/混合流仍不支持（G-06 部分实现）。
 
 ### 2.2 字段布局（t19 最高位 … t0 最低位，共 20 trit）
 
@@ -352,7 +352,7 @@
   - `C-BEQ`/`C-BNE`：窗口寄存器与零比较，imm7 分支。
   - `C-J`：sf5，`t5=link`（0=J 不写回，1=JAL 写 x1）；imm9 为 9-trit 3 补码（±9841）；槽制单位槽距，流制单位 tryte delta；链接地址为下一条指令起点（流制 3、槽制 4 tryte）。
 - **无效子格式 6/7/8**：D-07 已于 2027-01-01 修复；CVM/PyVM 对 sf 6..8 触发 `CAUSE_ILLEGAL_INSTRUCTION`（`tests/vm_illegal_d07.py` 33 PASS），sf 0..5 行为不变。
-- **JALR 与 IALIGN**：TC 与全宽混排时流制步长 3/4 tryte；当前流制 JALR 要求精确命中指令起点（未命中停机），槽制向下取整到 4。D-03 裁定 v1.0 冻结现行；**12-tryte 取指/译码包是 TRV2 的可选契约（opt-in；4 TC 或 3 TI，不混用），不是 4/3 混合指令的数学必然；槽制不适用**；方案 A（IALIGN=1 tryte、不取整）作为 v2.0 讨论（Python `isa.pack_stream(require_12tryte=True)` 已实现可选包校验，C `write_trv2` 尚未启用；实现缺口 G-06）。
+- **JALR 与 IALIGN**：TC 与全宽混排时流制步长 3/4 tryte；当前流制 JALR 要求精确命中指令起点（未命中停机），槽制向下取整到 4。D-03 裁定 v1.0 冻结现行；**12-tryte 取指/译码包是 TRV2 的可选契约（opt-in；4 TC 或 3 TI，不混用），不是 4/3 混合指令的数学必然；槽制不适用**；方案 A（IALIGN=1 tryte、不取整）作为 v2.0 讨论（Python `isa.pack_stream(require_12tryte=True)` 与 C `TRV_PACK12=1`（纯 TI 包）已实现；纯 TC 包/混合限制待 G-06 后续）。
 
 ### 7.1 TC 12-tryte 对齐包的算术与实现边界（D-03 核对注记）
 
@@ -363,7 +363,7 @@
 - **槽制实际形态（重要）**：TRV1 槽制里 TC 存为 20-trit 槽（高 5 trit 零填充，`isa.encode_c_word`），**占 4 tryte 槽**。因此 `4×15-trit=3×20-trit` 与“4 条 TC=12 tryte”只适用于**逻辑/TRV2 流制**。**12-tryte 对齐包 = 流制专属**：槽制所有指令统一 4-tryte 槽，不存在 3/4 混合对齐问题，**不需要** 12-tryte 包（“槽制 12-tryte 包”不是规范要求）。跨口径换算仍由 TRV1→TRV2 迁移器负责。
 - **槽制 TC 的压缩收益与 D-13（已拍板 A，2027-01-01）**：槽制下 TC 与 TI 同样占 4 tryte（TC 为 15 trit 内容 + 5 trit 零填充），**无压缩收益**。**D-13 选 A**：槽制下 TC 保留（语法兼容，不破坏 `isa.encode_c_word`），规范明确“槽制无压缩，仅语法兼容”；**编译器推荐槽制输出 TI、流制输出 TC**（这是推荐策略，不是 v1.0 强制禁止/改用）。B（禁用 TC）/C（保留但编译器避免）不采用。当前编译器行为未改（本轮纯 docs）。
 - **JALR/PC 对齐**：当前槽制 JALR 取整到 4 tryte；流制要求精确命中指令起点（未命中停机）；D-03 最终判决为“冻结现行”。原讨论稿 §四表格“槽制 JALR 取整到 12-tryte 包边界（不是 4 tryte）”与同文 §五/D-03 最终句冲突；**本规范不采用该句**，若要把槽制 JALR/PC 改为 12-tryte 包边界，须另立 ADR/改判并改 VM/编译器/测试。
-- **实现状态**：默认 `isa.pack_stream`/`write_trv2` 仍按每条 3/4 tryte 顺序打包（支持混合流）；Python `isa.pack_stream(..., require_12tryte=True)` 已实现可选 12-tryte 包校验（每包必须 3 TI 或 4 TC、混合/残余拒绝，`tests/tc_pack12.py` 8 PASS）；C 编译器 `write_trv2` 尚未启用 opt-in 模式（G-06 仍部分开放）。算术本身不改变现有 VM 的 PC 语义（槽制 JALR 仍取整 4、流制精确命中）。
+- **实现状态**：默认 `isa.pack_stream`/`write_trv2` 仍按每条 3/4 tryte 顺序打包（支持混合流）；Python `isa.pack_stream(..., require_12tryte=True)` 已实现可选 12-tryte 包校验（每包必须 3 TI 或 4 TC、混合/残余拒绝）；C 编译器 `TRV_PACK12=1` 已实现 opt-in 纯 TI 模式（关闭 TC、尾部 NOP 补齐到 3 槽/12-tryte 包，`tests/tc_pack12.py` 12 PASS）。纯 TC 包生成/混合包规则仍未实现（G-06 部分实现）；包边界不改变分支目标语义（目标仍须指令起点；无额外包边界限制，后续 ADR 可扩展）。
 
 ---
 
@@ -543,7 +543,7 @@
 | **F3** | 符号判定 | 从 MSB 找第一个 ≠1 trit。已实现 |
 | **F4** | 访存宽度 | `LB/LH/LW4/LW = 5/10/20/40 trit`；**无 `LWU`**；`LW` 为全字无扩展；stores `SB/SH/SW4/SW`。已实现；D-08 保持无对齐异常 |
 | **F5** | 移位 | `×3^k` / `÷3^k`；移位量 `mod 2187`；**SRA 向零截断，sh≥XLEN 返回 0**（修正草稿 floor/符号填充）。已实现 |
-| **F6** | TC + JALR | D-03：v1.0 冻结现行（槽制取整到 4、流制精确命中）；**12-tryte 包为 TRV2 可选（opt-in）取指/译码包契约（启用时 4 TC 或 3 TI，不混合），非 4/3 数学必然；槽制不适用**；方案 A 为 v2.0；Python pack_stream 可选校验已实现（`tests/tc_pack12.py` 8 PASS），C write_trv2 未启用（G-06 部分开放）；**D-13 已拍板 A**：槽制 TC 保留、无压缩、编译器推荐槽制 TI/流制 TC |
+| **F6** | TC + JALR | D-03：v1.0 冻结现行（槽制取整到 4、流制精确命中）；**12-tryte 包为 TRV2 可选（opt-in）取指/译码包契约（启用时 4 TC 或 3 TI，不混合），非 4/3 数学必然；槽制不适用**；方案 A 为 v2.0；Python pack_stream 可选校验与 C `TRV_PACK12=1` 纯 TI 包输出已实现（`tests/tc_pack12.py` 12 PASS）；纯 TC 包生成/混合包规则仍待（G-06 部分实现）；**D-13 已拍板 A**：槽制 TC 保留、无压缩、编译器推荐槽制 TI/流制 TC |
 | **F7** | Zicsr 操作数序 | 当前/冻结为 `CSRRW rd, rs1, csr`（与 RISC-V 相反）；已实现（`isa/asm.py`） |
 | **F8** | 除零语义 | 现行/冻结：停机 exit=136（两 VM），非草稿的 RISC-V 结果值；如需改 RISC-V 语义须另立 ADR |
 | **F9** | 非法编码处理 | D-04：v1.0 冻结 ADR-40（容器层读逐 tryte `%243` 归一化，不 trap；审计构建 exit125）；`2b/trit=11` 物理层未建模，trap 要求移 v2.0 |

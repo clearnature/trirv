@@ -194,6 +194,9 @@ static uint32_t encS(int op,int imm7,int rs2,int rs1,int funct){
  * 必须复刻整套计数逻辑——重复实现即双份 bug 温床。 */
 #define TC_FP 8                  /* 帧指针 s0 的物理寄存器号 */
 static int tc_compact(void){
+    /* D-03/G-06 opt-in：TRV_PACK12 要求流由 12-tryte 包组成；本实现先保证
+     * 纯 TI 包（关闭 TC），并由 write_trv2 在尾部补 NOP 到 3 条 TI/包。 */
+    if(getenv("TRV_PACK12")) return 0;
     if(ASM.COMPACT_MODE<0) ASM.COMPACT_MODE=getenv("TRV_COMPACT")?1:0;
     return ASM.COMPACT_MODE;
 }

@@ -124,7 +124,7 @@
 |---|---|
 | D-01 | v1.0 规范**完整列出**特权架构（M/U/S/H + H + PMP + AIA + Smepmp + Sstc + Svnapot + Svpbmt + Smstateen + Sscofpmf + Smrnmi + Sdext + Sdtrig + SBI），逐条标注实现状态：M/U + Zicsr + PRIV + 基础异常 = 已实现；S/H/PMP/AIA 等 = **规划中（v2.0 目标）**。ADR-24 是实现范围决策，维持 M/U-only；S/H/PMP/AIA 不阻塞 v1.0。|
 | D-02 | v1.0 **维持现行二进制位布局**（`mstatus.MIE=1<<3`、`MPIE=1<<4`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`）；**纯 trit CSR 移 ADR-60**（原拟 ADR-26（因既有 ADR-26 为 TF40 libm，用户接受 ADR-60 编号））待议（v2.0 或后续）。|
-| D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**12-tryte 包 = TRV2 可选（opt-in）取指/译码包契约**（启用时 4 TC 或 3 TI，不混合；不是 4/3 数学必然）；槽制不适用（TC 占 4-tryte 槽，无对齐问题）；方案 A 作为 v2.0 讨论。Python `isa.pack_stream(..., require_12tryte=True)` 已实现可选包校验（`tests/tc_pack12.py` 8 PASS）；C `write_trv2` 尚未启用 opt-in（G-06 部分开放）。算术/槽制 TC caveat 见 ISA 规范 §7.1；原讨论稿“槽制 JALR 取整到 12-tryte 包边界”是口误，D-03 最终句为准。|
+| D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**12-tryte 包 = TRV2 可选（opt-in）取指/译码包契约**（启用时 4 TC 或 3 TI，不混合；不是 4/3 数学必然）；槽制不适用（TC 占 4-tryte 槽，无对齐问题）；方案 A 作为 v2.0 讨论。Python `isa.pack_stream(..., require_12tryte=True)` 与 C `TRV_PACK12=1` 纯 TI 包输出已实现（`tests/tc_pack12.py` 12 PASS）；纯 TC 包/混合规则待后续（G-06 部分实现）。算术/槽制 TC caveat 见 ISA 规范 §7.1；原讨论稿“槽制 JALR 取整到 12-tryte 包边界”是口误，D-03 最终句为准。|
 | D-04 | v1.0 冻结 ADR-40：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0。|
 | D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；**2027-01-01 私有过渡已实现**（0x1000/0x1001），`0xB00=mcycle`、`0xB02=minstret` 可写归位、`time=0xC01` 只读；ACLINT MTIMER MMIO 仍待平台实现。`tests/vm_csr_d05.py` 27 PASS。|
 | D-06 | v1.0 **至少补 `misa=0x301`**（扩展发现唯一入口；按 §11 二进制位图）；**2027-01-01 已实现**（`tests/vm_misa.py` 21 PASS）；`mcycle/minstret/vendor id` 等后续批次。|
@@ -150,7 +150,7 @@
 ## 5. 下一步
 
 - **D-13 已拍板 A**：槽制下 TC 保留（语法兼容），规范明确无压缩收益；编译器推荐槽制 TI/流制 TC；B/C 不采用。后续实现批次按 A 落 `isa.py`/生成器/测试（本轮纯 docs）。
-- **代码实现批次**：D-07 Bug、D-06 `misa` 与 D-05 私有过渡迁移已于 2027-01-01 修复/实现；余下 D-05 的 ACLINT MMIO 平台化 → D-03 C 编译器 write_trv2 接入可选 12-tryte 包（Python 校验已落）→ 生成器/文档同步；S/H/PMP/AIA 等留 v2.0。
+- **代码实现批次**：D-07 Bug、D-06 `misa` 与 D-05 私有过渡迁移已于 2027-01-01 修复/实现；余下 D-05 的 ACLINT MMIO 平台化 → D-03 纯 TC/混合 12-tryte 包规则（Python 校验 + C 纯 TI opt-in 已落）→ 生成器/文档同步；S/H/PMP/AIA 等留 v2.0。
 - **规范同步**：实现前先更新 `isa/isa.py` 真源与测试，再同步 `isa/gen_isa_h.py` 与 `tri-isa.h`；`csr_defs.py`/`priv_defs.py` 当前不存在，若建立则同批登记。
 - **非阻塞记录**：文档漂移清理（`ternary-isa-design.md` 旧 45-trit 残留、`ADR-01-v2` 计数）已在 2027-01-01 做过关键修正，余下为历史叙述清理，不阻塞 D-13/代码批次。
 

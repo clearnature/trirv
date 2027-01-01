@@ -319,6 +319,17 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         }
         off_total0=acc;
     }
+    /* D-03/G-06：TRV_PACK12=1 时只接受纯 TI 流，并在流尾部补 NOP 到 3 槽/包
+     * （12 tryte）；包边界仅约束打包/取指对齐，不改变分支目标语义。 */
+    int pack12=getenv("TRV_PACK12")!=NULL;
+    if(pack12){
+        for(int i=0;i<n;i++)
+            if((PGW(i)%243)%27>=23){
+                fprintf(stderr,"TRV2: TRV_PACK12 要求纯 TI 流（发现 TC slot%d）\n",i);
+                return 1;
+            }
+    }
+    int pad_slots=pack12?((3-(n%3))%3):0;
     const uint32_t P8=6561u,P17=129140163u,P7=2187u,P3=27u;   /* 3^8 3^17 3^7 3^3 */
     long long offi=0, offprev=0;     /* 槽 i 的累计偏移（宽度重写前后稳定，按槽累加） */
     for(int i=0;i<n;i++){
@@ -402,6 +413,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     FILE*f=fopen(path,"wb"); if(!f){perror("trv2");return 1;}
     fwrite("TRV2",1,4,f);
     { long long offtot; OFF_SCAN(chk,prog,n,offtot);
+      offtot += (long long)pad_slots*4;
       put_u32(f,1); put_u32(f,(uint32_t)offtot); }
     {   /* 段数 = 字符串段 + 非零初始化全局段（与 TRV1 同构） */
         int nseg=CG.NSTR;
@@ -427,6 +439,10 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 stream[sp++]=(unsigned char)t;
                 p*=243u;
             }
+            if(sp>32768-4){ fwrite(stream,1,(size_t)sp,f); sp=0; }
+        }
+        for(int i=0;i<pad_slots;i++){
+            stream[sp++]=1; stream[sp++]=0; stream[sp++]=0; stream[sp++]=0; /* ADDI x0,x0,0 */
             if(sp>32768-4){ fwrite(stream,1,(size_t)sp,f); sp=0; }
         }
         if(sp) fwrite(stream,1,(size_t)sp,f);
