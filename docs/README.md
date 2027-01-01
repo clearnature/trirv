@@ -10,7 +10,7 @@
 | 位置 | 职责 | 入口/规则 |
 |---|---|---|
 | [`docs/isa/`](isa/README.md) | ISA 规范、编码/字段、ABI、浮点/压缩等扩展设计、算术/数学对齐、硬件边界、RISC-V 对标 | [isa/README.md](isa/README.md) |
-| [`docs/fpga/`](fpga/README.md) | FPGA/RTL 真实验证入口：4320 CSR 硬件布局参考、验证契约、黄金向量、验证报告（硬核实现前置） | [fpga/README.md](fpga/README.md) |
+| [`docs/fpga/`](fpga/README.md) | FPGA 原型验证与 ASIC/MPW 硬核参考：4320 CSR 路线 A/B、54×80 仅 ASIC 目标、验证契约、黄金向量、报告（硬核实现前置） | [fpga/README.md](fpga/README.md) |
 | [`docs/arch/`](arch/README.md) | 架构图、流水线/数据结构生命周期、HIR/类型/内存安全/门禁设计图（已有目录） | [arch/README.md](arch/README.md) |
 | [`docs/rfc/`](rfc/README.md) | 跨里程碑契约变更 RFC（M3/M4 线、ABI 变更） | [rfc/README.md](rfc/README.md) |
 | [`docs/reports/`](reports/README.md) | 外部/阶段评审报告（HTML 等） | [reports/README.md](reports/README.md) |
