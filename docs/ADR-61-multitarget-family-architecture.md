@@ -1,0 +1,88 @@
+# ADR-61：多硬件家族/Profile 的统一目标架构（全局规划）
+
+状态：**提案（待用户批准实施顺序）**；2027-01-01 用户明确原则：**编译器后端必须从架构上支持多硬件家族/Profile，不能先做 40-only 实现再返工**。
+日期：2027-01-01
+关联：[ISA 规范 v1.0](isa/trirv-isa-spec-v1.0.md) §12、[特权架构规范 v1.0](trirv-privileged-spec-v1.0.md)、[DECISIONS.md](DECISIONS.md)、[ADR-01 v2](ADR-01-v2-trit40.md)、[ADR-24](DECISIONS.md)（实现范围）。
+
+> 教训（本 ADR 的直接原因）：当前实现把 **TriRV40** 硬编码在 `isa/isa.py`、`vm/vm.c`、`vm/vm.py`、`cc/cg/*` 与 ABI/帧布局中；7 个 Profile 只有 TriRV40 的部分子集，其他家族没有参数化通道。若继续按“先做 40、以后再说”推进，编译器/VM/ABI/RTL 会在多硬件阶段返工。软件模拟便宜（可先完成全家族/Profile 的目标矩阵验证），但**软件便宜不是架构延迟的理由**；相反，先在软件里把多目标语义与编译器后端矩阵打通，才能避免硬件阶段返工。
+
+## 1. 背景：7 个 Profile 与当前硬编码事实
+
+用户 2027-01-01 给出的目标 Profile 表（详见 ISA 规范 §12）：TriRV20E、TriRV20-MCU、TriRV40G、TriRV40A、TriRV80、TriRV320V、TriRV640V。它们跨 **XLEN（20/40/80/320/640 trit）、寄存器数（16/32）、指令/访存宽度、特权级、扩展集合（TI/TM/TA/TF/TT/T-PACK/T-LIT/TC/Zicsr/Zifencei/PMP/Smepmp/AIA/Sstc/Sv*/TB/TV/TF80 等）**。
+
+当前源码事实（2027-01-01 核对）：
+
+- `isa/isa.py`：`NREG=32`、`XLEN=40`、`MOD_X=3**40`；无 family/profile 参数。
+- `vm/vm.c`：`#define XLEN 40`、`POW3[46]`、`MOD_X=POW3[40]`；`vm/vm.py`：`XLEN=isa.XLEN`、`WORD_TRYTES=8`。
+- `cc` 后端按 TriRV40/8-tryte 字布局（如 `cc/cg/be_shared.h:349`“int 与指针 = 8 tryte”）；`isa/`、`vm/`、`cc/` 中无 TriRV20/80/320V/640V/TriRV40A/TriRV40G 的实现符号，`tests/` 无这些 family 用例。
+- 因此当前 **编译器后端、PyVM、CVM、ABI/帧布局都不支持 7 家族**；这是需要从架构上解决的公共目标，不是某个后续批次的孤立优化。
+
+## 2. 决策（全局架构，不按 40-only 返工）
+
+### D-61-A 四层目标模型（单一真源）
+
+把目前混在常量/代码里的目标信息拆成四个可组合层，均由 `isa/` 的目标表生成/校验（具体文件名/格式在实施阶段确定）：
+
+1. **WidthFamily（宽度家族）**：`XLEN`（trit）、word trytes、寄存器数、`MOD_X/HALF_X`、指令字宽/编码（20 trit 是否所有家族固定，需目标表明确）、立即数/跳转宽度、访存宽度、原子/浮点/向量宽度的语义域。
+2. **ProfileSpec（功能 Profile）**：必需扩展集合及版本（例如 TriRV20E 的 TI-E+TM+TT；40G 的 TI/TM/TA/TF/TT/T-PACK/T-LIT/TC/Zicsr/Zifencei；40A 的完整特权/Sv*/PMP/Smepmp/AIA/Sstc/TB；320V/640V 的 TV 等），以及各扩展的实现状态/验证门槛。
+3. **Target/ABI 描述**：C 类型宽度/对齐、`sizeof`/`char`/指针/`long long` 模型、栈方向/帧布局/调用约定、syscall ABI、binary_c 与三进制 C 的模式选择（按 Profile/ABI 决定，不隐式选）。
+4. **BackendTarget**：编译器后端的指令选择、寄存器分配、帧/常量池/浮点/向量 lowering、链接/对象目标；`trirv_cc` 与 `tri-tcc` 都消费同一 Target 描述，不各自维护第二份。
+
+**硬约束**：共享代码不得再新增 `40`/`8 tryte`/`32 GPR` 的硬编码常量；所有目标相关值从单一真源解析/生成；TriRV40 作为其中一个 target 保持现有 golden 不漂移。
+
+### D-61-B 软件仿真矩阵先行（低成本、可先拿数据）
+
+- 每个 **WidthFamily × Profile** 都必须有 PyVM + CVM 的差分与编译器端到端目标矩阵（至少：ISA 指令/语义、异常/CSR、ABI/帧布局、编译 e2e、golden/回归）。
+- 软件矩阵通过是“目标语义稳定”的门槛；它便宜，但不是替代硬件验证。**顺序**：目标定义与软件矩阵 → RTL/FPGA 功能验证 → 硬件电路图/综合/板测数据。
+- 各族的 Profile 表必须显式标注“规划/部分实现/已实现/已验证”，不得把 7 家族写成已支持。
+
+### D-61-C 编译器后端参数化（本 ADR 的核心任务）
+
+- `trirv_cc` 与 `tri-tcc` 增加 target/profile 选择（参数名与 CLI 形态待定，例如 `--target=trirv40 --profile=40g`），由 D-61-A 描述驱动：
+  - 类型系统：宽度、对齐、`sizeof`、整型/浮点/向量类型、结构体布局；
+  - 代码生成：load/store/算术/移位/分支/立即数/调用约定/帧布局/常量池/浮点/向量；
+  - 库/启动：按 Profile 选择 libc/abi/syscall/启动 stub；不支持的扩展必须显式报错，不静默降级。
+- 先做**不改变现有 TriRV40 输出的参数化重构**，再加家族/Profile；每个阶段用 TriRV40 golden 与双 VM 差分锁回归。
+
+### D-61-D Profile/扩展到实现与验证分层
+
+- 扩展集合（TM/TA/TF/TT/T-PACK/T-LIT/TC/Zicsr/Zifencei/PMP/Smepmp/AIA/Sstc/Sv*/TB/TV/TF80 等）按 Profile 做**编译期 feature gate + 运行时 CSR/misa 发现 + 对应测试**；不允许“编出来但静默不支持”。
+- 先补齐 TriRV40G 表的缺口（A 的 AMOMINU/AMOMAXU、PMP 范围裁决、TF 缺项、TC 可选包 G-06），再谈 40A 的完整特权/虚拟化/TB/TV。
+- 20E/20-MCU 需 16 GPR/TI-E/20-trit XLEN；80/320V/640V 需 80/320/640-trit 数据通路、TF80/TV/向量 ABI；均为独立里程碑。
+
+### D-61-E 分阶段实施与验收门（不阻塞当前 TriRV40 修复，但不拖延架构）
+
+| 阶段 | 内容 | 验收门 |
+|---|---|---|
+| **P0**（本 ADR） | 冻结 7 Profile 目标矩阵、硬编码盘点、目标描述字段清单；不改 40 golden | 本文 + `isa/trirv-isa-spec-v1.0.md` §12 状态表；所有未实现项标规划 |
+| **P1** | `TargetSpec/ProfileSpec` 单一真源（含生成器/校验）；PyVM/CVM 参数化；先做 40 等价重构（输出不变） | 40 golden 逐字节不变；新增目标表测试；无新硬编码 |
+| **P2** | 编译器后端 target 抽象（类型/ABI/帧/指令选择/库选择）；`trirv_cc`/`tri-tcc` 消费同一描述 | 40 回归全绿；20/80 软件编译/VM 端到端最小矩阵通过；320V/640V 设独立向量扩展阶段 |
+| **P3** | Profile 特性实现/验收（TM/TA/TF/TT/T-PACK/T-LIT/TC/Zicsr/Zifencei/PMP/S/H/AIA/Sstc/Sv*/TB/TV 等） | 每个 Profile 独立清单 + 可重复测试；未实现/待拍板显式标注 |
+| **P4** | 7 Profile（或首批选定 family）软件矩阵全通过 + 性能/堆/回归数据 | 目标矩阵 0 FAIL；没有静默降级；提供可复现命令与 SHA |
+| **P5** | 首个目标 RTL + FPGA 功能验证（同一 ISA 测试向量对拍 PyVM/CVM） | bitstream + 板测记录；功能/结果一致；无硬件数据前不宣称收益 |
+| **P6** | 硬件电路图/SoC/ASIC 设计、综合/布局布线/板测；产出面积/Fmax/功耗/吞吐/代码密度/能效 | 可复核的 FPGA/板级实测数据；与基线对比，报告口径齐全后宣传收益（**按用户 2027-01-01 顺序：FPGA 先通过，再电路图/硬件数据**） |
+
+## 3. 明确拒绝的替代方案
+
+- **拒绝“先 40-only 做完，之后再补多家族”**：编译器/VM/ABI/RTL 都会返工，且违背 7 家族目标；软件模拟成本低正是提前验证架构的理由。
+- **拒绝“只给编译器加几个 `#ifdef`，VM/ISA 继续硬编码”**：会造成双份目标事实、编译产物与 VM/硬件漂移。
+- **拒绝“在规范里把规划写成已实现”**：所有族/Profile 必须按实现状态标注，验收以可复现测试与硬件数据为准。
+
+## 4. 待用户拍板（细节，不阻塞原则）
+
+1. 7 Profile 的**首批实施顺序**：先 20E/20-MCU 还是先 40G/40A？建议先以 **TriRV40G** 作为软件基线目标（当前代码可复用最多），同时把 20E 作为小面积 FPGA 候选评估，320V/640V/TB/TV 单独立项。
+2. **指令编码是否跨家族固定 20 trit**、16 GPR 的寄存器字段/编码、TriRV80+ 的 `satp/PTE` 扩宽规则、320V/640V 的 TV 向量寄存器/指令格式——需子 ADR 确认后再写实现。
+3. **Compiler/VM 的参数化命名/CLI**（如 `--target`/`--profile`）与是否保留 TriRV40 作为默认 target（建议默认 40，保持既有命令兼容）。
+4. **FPGA 目标板/工具链与 RTL 来源**（自研 RTL vs 先复用/移植参考实现）；按 P5/P6 需要单独立项和预算。
+5. 是否允许先做 P1（40 等价重构、无行为变化）作为**下一步代码批次**；在此之前不继续堆叠新的 40-only ISA/ABI 假设。
+
+## 5. 后果
+
+- 正面：多家族/Profile 从第一天有共同目标描述与测试矩阵，避免编译器/VM/ABI/RTL 后期返工；软件仿真先验证便宜的目标语义，硬件路径按 FPGA→电路图数据推进。
+- 代价：P1/P2 有一次架构性重构成本；需要新增目标表测试、生成器与跨目标 golden；不得破坏 TriRV40 既有回归。
+- 风险：Profile 定义细节（特权/PMP/TB/TV/TF80/16 GPR）尚未全部冻结；必须先出子 ADR，不能边想边写进共享后端。
+
+## 6. 与现有状态的关系
+
+- 当前 TriRV40 已实现子集是唯一可运行目标，但**不是 7 家族支持**；`isa/trirv-isa-spec-v1.0.md` §12 已逐条标注规划/部分实现。
+- 本 ADR 是**全局原则与分阶段计划**；不改动当前源码/测试；P1 若获批准，才进入目标描述与 40-等价重构代码批次。

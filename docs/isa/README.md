@@ -30,6 +30,7 @@
 - **冻结参数**：[`../ADR-01-v2-trit40.md`](../ADR-01-v2-trit40.md)（ADR 仍保留在 `docs/` 根；本目录文档中的相对链接指向它）。
 - **特权架构规范 v1.0**：[`../trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)（按 2027-01-01 指定路径在根；完整架构范围 + 逐条实现状态；v1.0 实现 M/U-only）。
 - **纯 trit CSR 待议 ADR**：[`../ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（D-02；原判决称 ADR-26，编号冲突说明见文内）。
+- **多硬件家族/Profile 架构**：[`../ADR-61-multitarget-family-architecture.md`](../ADR-61-multitarget-family-architecture.md)（提案/待批准；ADR-61 §12 配套）。
 - **决策索引**：[`../DECISIONS.md`](../DECISIONS.md)（ADR-01..59 的登记与状态；ADR-60 为独立待议文件，见上）。
 - **架构/流水线/ABI 边界图**：[`../arch/README.md`](../arch/README.md)。
 - **契约变更 RFC**：[`../rfc/README.md`](../rfc/README.md)。

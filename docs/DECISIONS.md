@@ -11,6 +11,7 @@
 > [`ADR-59-MILESTONE-AND-WORKSTREAMS.md`](ADR-59-MILESTONE-AND-WORKSTREAMS.md)
 > （里程碑与工作线两套命名空间：里程碑语义不改写；Rust 只预留接口；LLVM 改列为工作线）。
 > [`ADR-60-pure-trit-csr.md`](ADR-60-pure-trit-csr.md)（待议：纯 trit CSR 表示；**编号说明**：用户 2027-01-01 判决原称 ADR-26，但既有 ADR-26 已为「TF40 libm」，暂编 ADR-60；**2027-01-01 用户已接受 ADR-60 编号**，不改既有 ADR-26）。
+> [`ADR-61-multitarget-family-architecture.md`](ADR-61-multitarget-family-architecture.md)（提案/待批准：多硬件家族与 Profile 的统一目标架构；编译器/VM/ISA/ABI 目标参数化全局规划）。
 > 本文件收录到 ADR-49。
 
 > 格式沿用开源通行的 Architecture Decision Record：一条记录 = 一个不轻易回退的决定

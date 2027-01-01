@@ -15,7 +15,7 @@
 | [`docs/reports/`](reports/README.md) | 外部/阶段评审报告（HTML 等） | [reports/README.md](reports/README.md) |
 | [`docs/tech-debt/`](tech-debt/README.md) | 技术债/放宽台账（机器可读放行表） | [tech-debt/README.md](tech-debt/README.md)；消费方见 `tests/lsan_audit.py` 等 |
 | [`docs/archive/`](archive/README.md) | 已完成、被取代或一次性记录（推送段、交接、已完成审计/快照/ABI） | [archive/README.md](archive/README.md) |
-| [`docs/`](.) 根目录 | 活跃治理/决策/计划/跨领域文档 + 特权架构规范（67 份，见 §四） | 仅按 §三 的例外规则新增 |
+| [`docs/`](.) 根目录 | 活跃治理/决策/计划/跨领域文档 + 特权架构规范（68 份，见 §四） | 仅按 §三 的例外规则新增 |
 
 **已归档但还在被引用的文档**：路径已更新到 `docs/archive/...`（如 `PUSH-SEGMENT-*`、`HANDOFF-*`、`COVERAGE_MATRIX`、`P2-STRICT-COVERAGE`、`P0-1-strlen-audit*`、`P8-AUDIT`、`TCC-RADIX-AUDIT`、`C99-CORPUS-REPORT`、`ternary-abi-minimal`、`GUEST-ABI-PHASE-S-V`）。归档文档是**历史证据**，不是现行契约；现行口径见 `docs/isa/trirv-isa-spec-v1.0.md`、`DECISIONS.md` 与 `isa/isa.py`。
 
@@ -72,15 +72,15 @@
 - 每批整理/归档后在 §五 追加一行记录；每次新增/移动文档，优先更新对应 README 索引，而不是在根目录新建孤立文件。
 - 旧文档的 45-trit/旧计数等历史残留：不静默批量替换；在当前权威文档或该文首加“现行指针/历史记录”说明，逐段清理属独立文档批次。
 
-## 四、`docs/` 根目录保留文档（67 份，按职责分组）
+## 四、`docs/` 根目录保留文档（68 份，按职责分组）
 
 ### 4.1 治理、流程与总览（10）
 
 [TASKS.md](TASKS.md)（任务台账） · [DECISIONS.md](DECISIONS.md)（ADR 索引/决策记录） · [INVARIANTS.md](INVARIANTS.md)（不变量清单） · [hard-gates.md](hard-gates.md)（硬门禁总索引） · [support_tiers.md](support_tiers.md)（支持级/门禁分层） · [OWNERSHIP.md](OWNERSHIP.md)（所有权登记） · [CODING-STYLE.md](CODING-STYLE.md)（代码风格门禁） · [TRIRV-PLATFORM-AND-BOOTSTRAP.md](TRIRV-PLATFORM-AND-BOOTSTRAP.md)（平台宪章） · [TRIRV-COMPLETE-FUNCTIONALITY.md](TRIRV-COMPLETE-FUNCTIONALITY.md)（完整功能阶段契约） · [FEATURE-WIDTH-SUPPORT.md](FEATURE-WIDTH-SUPPORT.md)（位宽/语言特性支持矩阵）
 
-### 4.2 ADR 决策记录（18）
+### 4.2 ADR 决策记录（19）
 
-[ADR-01-v2-trit40.md](ADR-01-v2-trit40.md) · [ADR-34-review-disposition.md](ADR-34-review-disposition.md) · [ADR-35-encoding-space.md](ADR-35-encoding-space.md) · [ADR-38-musl-full-port.md](ADR-38-musl-full-port.md) · [ADR-39-audit-disposition.md](ADR-39-audit-disposition.md) · [ADR-40-ternary-hole-fetch-contract.md](ADR-40-ternary-hole-fetch-contract.md) · [ADR-50-M23B-CLOSURE.md](ADR-50-M23B-CLOSURE.md) · [ADR-51-TYPE-TERMINAL.md](ADR-51-TYPE-TERMINAL.md) · [ADR-52-INIT-LEAF-VIEW.md](ADR-52-INIT-LEAF-VIEW.md) · [ADR-53-MEMORY-SAFETY-STANCE.md](ADR-53-MEMORY-SAFETY-STANCE.md) · [ADR-54-VERIFY-INFRASTRUCTURE.md](ADR-54-VERIFY-INFRASTRUCTURE.md) · [ADR-55-ALND-DYNAMIC.md](ADR-55-ALND-DYNAMIC.md) · [ADR-56-F1-F7-SCOPE.md](ADR-56-F1-F7-SCOPE.md) · [ADR-57-DEFENSIVE-CODING-RAILS.md](ADR-57-DEFENSIVE-CODING-RAILS.md) · [ADR-58-GATE-SCALE-STRATEGY.md](ADR-58-GATE-SCALE-STRATEGY.md) · [ADR-59-MILESTONE-AND-WORKSTREAMS.md](ADR-59-MILESTONE-AND-WORKSTREAMS.md) · [ADR-ROUTE-B-CONVERGENCE.md](ADR-ROUTE-B-CONVERGENCE.md) · [ADR-60-pure-trit-csr.md](ADR-60-pure-trit-csr.md)（待议；原拟 ADR-26，编号冲突见文内）
+[ADR-01-v2-trit40.md](ADR-01-v2-trit40.md) · [ADR-34-review-disposition.md](ADR-34-review-disposition.md) · [ADR-35-encoding-space.md](ADR-35-encoding-space.md) · [ADR-38-musl-full-port.md](ADR-38-musl-full-port.md) · [ADR-39-audit-disposition.md](ADR-39-audit-disposition.md) · [ADR-40-ternary-hole-fetch-contract.md](ADR-40-ternary-hole-fetch-contract.md) · [ADR-50-M23B-CLOSURE.md](ADR-50-M23B-CLOSURE.md) · [ADR-51-TYPE-TERMINAL.md](ADR-51-TYPE-TERMINAL.md) · [ADR-52-INIT-LEAF-VIEW.md](ADR-52-INIT-LEAF-VIEW.md) · [ADR-53-MEMORY-SAFETY-STANCE.md](ADR-53-MEMORY-SAFETY-STANCE.md) · [ADR-54-VERIFY-INFRASTRUCTURE.md](ADR-54-VERIFY-INFRASTRUCTURE.md) · [ADR-55-ALND-DYNAMIC.md](ADR-55-ALND-DYNAMIC.md) · [ADR-56-F1-F7-SCOPE.md](ADR-56-F1-F7-SCOPE.md) · [ADR-57-DEFENSIVE-CODING-RAILS.md](ADR-57-DEFENSIVE-CODING-RAILS.md) · [ADR-58-GATE-SCALE-STRATEGY.md](ADR-58-GATE-SCALE-STRATEGY.md) · [ADR-59-MILESTONE-AND-WORKSTREAMS.md](ADR-59-MILESTONE-AND-WORKSTREAMS.md) · [ADR-ROUTE-B-CONVERGENCE.md](ADR-ROUTE-B-CONVERGENCE.md) · [ADR-60-pure-trit-csr.md](ADR-60-pure-trit-csr.md)（待议；原拟 ADR-26，编号冲突见文内） · [ADR-61-multitarget-family-architecture.md](ADR-61-multitarget-family-architecture.md)（多硬件家族/Profile 统一目标架构；提案/待批准）
 
 > 注：ADR 仍保留在 `docs/` 根（历史决策记录体例）；`ADR-01-v2-trit40.md` 是 ISA 参数冻结来源，`docs/isa/` 内文档均有相对链接指向它。
 
@@ -96,7 +96,7 @@
 
 [trirv-privileged-spec-v1.0.md](trirv-privileged-spec-v1.0.md)（按 2027-01-01 指定路径落根；完整特权架构 + 逐条实现状态；后续整理可迁入 `docs/isa/`）
 
-> 这 67 份是**活跃/保留根**文档，不是永久清单；任务完成后按 §3.3 归档，并同步本节与 `docs/archive/README.md`。
+> 这 68 份是**活跃/保留根**文档，不是永久清单；任务完成后按 §3.3 归档，并同步本节与 `docs/archive/README.md`。
 
 ## 五、整理记录
 
@@ -104,6 +104,7 @@
 |---|---|---|
 | 2027-01-01 | 建立 `docs/isa/` 与 `docs/archive/`；新增/补全目录 README；迁移/归档与引用更新 | 根 markdown 142 → 65（+本 README 共 66）；`docs/isa/` 15 份 ISA 文档（+目录 README）；`docs/archive/` 62 份（51 push-segments + 2 handoffs + 5 audits + 2 snapshots + 2 abi；+目录 README）；补齐 `reports/README.md`、`tech-debt/README.md` 并在 `arch/README.md`、`rfc/README.md` 加总索引指针；仓库内 Markdown 相对链接与 `docs/...` 路径引用同步更新；`tests/cc_itab_lock.py` 的 ISA 文档读取路径改为 `docs/isa/ternary-isa-design.md`；归档/迁移后文档链接检查无新增断链（仅保留迁移前已知的 11 条，其中 4 条为代码段位宽记号假阳性）。 |
 | 2027-01-01 | D-01..D-12 判决落盘：新增特权规范与 ADR-60；ADR-24 补充 | 新增 `trirv-privileged-spec-v1.0.md`（根，按指定路径）与 `ADR-60-pure-trit-csr.md`；根 markdown 65→67（+README 共 68）；更新 `isa/trirv-isa-spec-v1.0.md`、`isa/trirv-isa-contract-review.md`（D 判决表）、`DECISIONS.md`（ADR-24 补充/ADR-60 索引）；**未改源码/生成器**。 |
+| 2027-01-01 | 新增 ADR-61：多硬件家族/Profile 统一目标架构（全局规划） | §12 登记 7 Profile 现状与后端支持缺口；新增 `ADR-61-multitarget-family-architecture.md`（提案/待批准）；根 markdown 67→68；仅文档，未改源码。 |
 
 ## 六、快速命令
 
