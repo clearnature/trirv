@@ -1,5 +1,7 @@
-"""TriRV VM —— 取指/译码/执行共享引擎（TriRV40 参考实现）。
+"""TriRV PyVM 参考引擎（当前 TriRV40 子集可执行）。
 
+- 数据宽度/寄存器数/word trytes 从 isa.targets 的 ProfileSpec 读取（当前 tri_rv40g）；
+  指令编码/特权/扩展仍由 isa.py 的 40-trit 蓝本约束，完整多 Profile 参数化待后续。
 - 32 个 40-trit 寄存器（4-trit 字段，对齐 RISC-V x0-x31）
 - 指令内存按"指令槽"编址（简化：每条 20-trit 指令占 1 槽）
 - 数据内存：byte(tryte) 编址，dict 存储
@@ -20,14 +22,21 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
-XLEN = isa.XLEN
-MOD = isa.MOD_X
-HALF = isa.HALF_X
+# 目标数据常量单一来源：isa/targets；当前 release 绑定默认目标 tri_rv40g。
+from isa.targets import get_profile as _get_profile  # noqa: E402
+
+_PROFILE = _get_profile("tri_rv40g")
+XLEN = _PROFILE.xlen_trit
+MOD = 3 ** XLEN
+HALF = (MOD - 1) // 2
+NREG = _PROFILE.nreg if _PROFILE.nreg is not None else 32
+WORD_TRYTES = _PROFILE.word_trytes
 
 def s(v):            # 无符号 -> 有符号
-    return isa.to_signed_word(v)
+    v %= MOD
+    return v if v <= HALF else v - MOD
 def u(v):            # 有符号 -> 无符号
-    return isa.from_signed_word(v)
+    return v % MOD
 
 # Syscall 编号（asm-generic / RISC-V Linux 约定，见 include/uapi/asm-generic/unistd.h）
 SYS_GETCWD       = 17
@@ -98,7 +107,7 @@ class StreamProg(list):
 
 
 class VM:
-    WORD_TRYTES = 8                    # int = 40 trit = 8 tryte（ADR-01 v2；每 tryte 5 trit）
+    WORD_TRYTES = _PROFILE.word_trytes  # 当前 tri_rv40g = 8 tryte（每 tryte 5 trit）
 
     def __init__(self, program, mem_init=None, stdin=b"", argv=None, core_id=0, amp=None,
                  mem_size=None):
@@ -108,7 +117,7 @@ class VM:
         if mem_size is None:
             mem_size = MEMSZ
         self.mem_size = mem_size
-        self.regs = [0] * isa.NREG
+        self.regs = [0] * NREG
         # --- T11 AMP：核号 + 邮箱/共享窗枢纽（单实例 core_id=0, amp=None）---
         self.core_id = core_id
         self.amp = amp
@@ -347,7 +356,7 @@ class VM:
             rs1 = 0
         old = self._csr_read(csr_addr) % MOD
         # 立即数版：rs1 字段即 uimm（3 trit，0..26）；否则取寄存器值
-        src = rs1 if name.endswith("I") else (self.regs[rs1] % MOD if rs1 < isa.NREG else 0)
+        src = rs1 if name.endswith("I") else (self.regs[rs1] % MOD if rs1 < NREG else 0)
         if name in ("CSRRW", "CSRRWI"):
             self._csr_write(csr_addr, src)
         elif name in ("CSRRS", "CSRRSI"):
@@ -772,15 +781,15 @@ class VM:
                       "SB","SH","SW","SW4","FSW","FSW.S"}  # S 格式全集（isa.INST fmt=S）：
         # rd 槽=立即数片段；集合来源=INST 表程序化枚举，勿手补单名（FSW 漏
         # FSW.S 曾致浮点 SW 全数误陷，浮点差分转红实证）
-        if rd >= isa.NREG and name not in _RD_NONREG:
+        if rd >= NREG and name not in _RD_NONREG:
             self._take_trap(isa.CAUSE_ILLEGAL, inst, old_pc)
             self.steps += 1
             return
 
         # rs1/rs2 字段在 I/U/J/S/B 格式里可能存的是立即数片段（>=32），
         # 不是合法寄存器索引。钳制到 0，避免越界；真正的操作数在各分支内按需读取。
-        rs1 = rs1 if rs1 < isa.NREG else 0
-        rs2 = rs2 if rs2 < isa.NREG else 0
+        rs1 = rs1 if rs1 < NREG else 0
+        rs2 = rs2 if rs2 < NREG else 0
         a = s(self.regs[rs1])
         b = s(self.regs[rs2])
 

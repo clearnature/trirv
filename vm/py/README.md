@@ -6,7 +6,7 @@
 - 引擎：`vm.py`（当前 TriRV40 参考实现：TRV1 槽制/TRV2 流制、CSR/异常、浮点、AMP）。
 - 入口：`vm.targets.tri_rv40g.VM(...)` / `vm.create_vm("tri_rv40g", ...)`；兼容 `vm.vm.py`。
 - 目标绑定：`isa/targets/<id>` 是唯一目标事实；`vm/py` 不得另写 profile 常量。
-- 当前边界：仅 TriRV40 子集可运行，其余 6 个 Profile 为 `planned`；参数化（XLEN/NREG/MOD）待 P1-6b/P1-3。
+- 当前边界：仅 TriRV40 子集可运行，其余 6 个 Profile 为 `planned`；数据常量（`XLEN/MOD/HALF/NREG/WORD_TRYTES`）已从 `isa/targets` 的 `tri_rv40g` 派生（40-等价），但指令编码/特权/扩展仍需完整多 Profile 参数化（P1-6b/P1-3）。
 - 性能口径：PyVM 仅用于参考/差分/小步数验证；不以 PyVM 的宿主速度冒充 CVM 或硬件性能。
 
 ## 与 CVM 的关系

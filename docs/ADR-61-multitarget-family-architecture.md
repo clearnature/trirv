@@ -13,7 +13,7 @@
 当前源码事实（2027-01-01 核对）：
 
 - `isa/isa.py`：`NREG=32`、`XLEN=40`、`MOD_X=3**40`；无 family/profile 参数。
-- `vm/c/vm.c`：`#define XLEN 40`、`POW3[46]`、`MOD_X=POW3[40]`；`vm/py/vm.py`：`XLEN=isa.XLEN`、`WORD_TRYTES=8`（`vm/vm.py` 为兼容入口）。
+- `vm/c/vm.c`：`#define XLEN 40`、`POW3[46]`、`MOD_X=POW3[40]`；`vm/py/vm.py`：`XLEN/MOD/HALF/NREG/WORD_TRYTES` 从 `isa/targets` 的 `tri_rv40g` 派生（40-等价；`vm/vm.py` 为兼容入口），但编码/特权/扩展仍是 40 蓝本。
 - `cc` 后端按 TriRV40/8-tryte 字布局（如 `cc/cg/be_shared.h:349`“int 与指针 = 8 tryte”）；`isa/`、`vm/`、`cc/` 中无 TriRV20/80/320V/640V/TriRV40A/TriRV40G 的实现符号，`tests/` 无这些 family 用例。
 - 因此当前 **编译器后端、PyVM、CVM、ABI/帧布局都不支持 7 家族**；这是需要从架构上解决的公共目标，不是某个后续批次的孤立优化。
 

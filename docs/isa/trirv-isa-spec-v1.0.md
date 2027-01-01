@@ -508,7 +508,7 @@
 **结论：不支持 7 家族；只支持 TriRV40（部分指令/扩展）的一个固定目标。** 2027-01-01 P1-6 第一批已按 [ADR-61](../ADR-61-multitarget-family-architecture.md) D-61-F 建立 `isa/targets/`、`vm/core/`、`vm/py/`、`vm/c/`、`vm/targets/` 与 `tests/targets/` 目录；Python 参考引擎在 `vm/py/vm.py`（`vm/vm.py` 兼容入口），CVM 在 `vm/c/vm.c`。当前仅 `tri_rv40g` 可绑定 TriRV40 子集，其余 6 Profile 明确 `planned`；**引擎按 XLEN/NREG 的参数化与 CVM 目标化尚未完成**。这不是 7 家族混放，但也不是 7 家族已支持。
 
 - `isa/isa.py:8-10`：`NREG=32`、`XLEN=40`、`MOD_X=3**40`；无 family/profile 参数。
-- `vm/c/vm.c:40`：`#define XLEN 40`；`vm/c/vm.c:89-94` `POW3[46]`、`MOD_X=POW3[40]`；`vm/py/vm.py:23,101` `XLEN=isa.XLEN`、`WORD_TRYTES=8`。
+- `vm/c/vm.c`：`#define XLEN 40`、`POW3[46]`、`MOD_X=POW3[40]`；`vm/py/vm.py` 的数据常量（`XLEN/MOD/HALF/NREG/WORD_TRYTES`）已从 `isa/targets` 的 `tri_rv40g` 派生（40-等价），但指令编码/特权/扩展仍绑定 `isa.py` 的 40-trit 蓝本。
 - 编译器后端使用 TriRV40/8-tryte 字布局（`cc/cg/be_shared.h:349`“int 与指针 = 8 tryte”）；`isa/targets/` 与 `vm/targets/` 已登记 7 Profile 名称/入口，但除 `tri_rv40g` 外无执行实现；`tests/targets/` 当前只有目录与状态说明，无各 Profile 的独立执行矩阵。
 - 所以当前 **编译器后端、Python VM、C VM 都不具备 7 家族参数化**；把 7 家族做进编译器后端需要独立重构/ADR：
   1. 将 XLEN/word trytes/寄存器数/指令编码（TC、立即数、S/B 布局）与 Profile 特性做成可配置真源（`isa.py`/生成器/测试）；

@@ -97,8 +97,21 @@ def main():
         check("CVM 接受 40G 目标", r.returncode == 1 and "用法:" in r.stderr,
               "rc=%d" % r.returncode)
         r = subprocess.run([cvm_bin, "--target", "no_such_target"], capture_output=True, text=True, timeout=10)
-        check("CVM 未知目标拒绝", r.returncode == 1 and "未知目标" in r.stderr,
+    check("CVM 未知目标拒绝", r.returncode == 1 and "未知目标" in r.stderr,
               "rc=%d" % r.returncode)
+
+    # PyVM 的数据宽度/寄存器数/word trytes 已从 ProfileSpec 派生（40-等价）。
+    from vm.py import vm as pyvm
+    p40 = vm.get_target("tri_rv40g")
+    check("PyVM 默认目标", pyvm._PROFILE.id == "tri_rv40g", pyvm._PROFILE.id)
+    check("PyVM XLEN/MOD/HALF", pyvm.XLEN == p40.xlen_trit and pyvm.MOD == 3 ** p40.xlen_trit
+          and pyvm.HALF == (pyvm.MOD - 1) // 2, "%s/%s/%s" % (pyvm.XLEN, pyvm.MOD, pyvm.HALF))
+    check("PyVM NREG/word_trytes", pyvm.NREG == p40.nreg and pyvm.VM.WORD_TRYTES == p40.word_trytes,
+          "%s/%s" % (pyvm.NREG, pyvm.VM.WORD_TRYTES))
+    probes = (0, 1, pyvm.HALF, pyvm.HALF + 1, pyvm.MOD - 1)
+    check("PyVM s/u 40-等价", all(pyvm.s(v) == isa.to_signed_word(v) and
+                                  pyvm.u(v) == isa.from_signed_word(v) for v in probes),
+          "probes=%r" % (probes,))
 
     for p in profiles:
         should = p.id == "tri_rv40g"
