@@ -33,6 +33,8 @@ vm/bin/trirv_vm --target tri_rv40g <prog.trv>
 
 `--target` 支持稳定 ID 或规范名（如 `tri_rv40g`/`TriRV40G`，默认 `tri_rv40g`）。当前只有 TriRV40G 通过 `XLEN=40/word=8 tryte/NREG=32` 检查；其余 6 个目标会明确打印“尚未实现”并 `exit 2`，未知目标 `exit 1`，不会静默按 TriRV40 运行。
 
+CVM 编译期默认常量（`CVM_DEFAULT_XLEN/WORD_TRYTES/NREG`）也由该生成头提供，`vm/c/vm.c` 不再另写 `XLEN=40/NREG=32`；当前用 `_Static_assert` 锁住“仅 40-trit/32 寄存器数据通路”。这是参数化的第一步，非 40 数据通路的真实执行仍需后续实现。
+
 ## 高性能定位（宿主模式）
 
 CVM 是宿主侧高性能模拟器，不是 guest 自举代码，继续使用宿主二进制整数/编译器优化：
@@ -55,7 +57,7 @@ CVM 是宿主侧高性能模拟器，不是 guest 自举代码，继续使用宿
 
 ## 当前边界（诚实声明）
 
-- `vm/c/vm.c` 仍是 **TriRV40 蓝本**：`XLEN=40`、`NREG=32`、`MOD_X=3^40` 等固定；
+- `vm/c/vm.c` 仍是 **TriRV40 蓝本**：`XLEN/NREG` 已从生成头读取，但 `_Static_assert` 仍固定 40-trit/32 寄存器，`MOD_X=3^40` 等语义仍为 40 数据通路；
 - 已完成 7 Profile 的 C 目标表生成 + `--target` 契约门禁；**尚未**按 `isa/targets/<id>` 参数化执行常量，也没有 C 的 7 Profile 可执行入口；
 - 其余 6 个 Profile 的 CVM 实现/验证矩阵未完成；不得用 CVM 跑 TriRV40 的结果冒充 20/80/320V/640V 已验证或 40A 完整特权已验证；
 - 下一步：CVM 目标参数化（`XLEN/word_trytes/NREG/MOD` 从 ProfileSpec 驱动）、C 目标绑定、与 PyVM 的双 VM 差分矩阵。

@@ -21,6 +21,7 @@ from isa.targets import list_profiles  # noqa: E402
 
 
 OUT = os.path.join(ROOT, "vm", "c", "cvm_targets.h")
+DEFAULT_TARGET = "tri_rv40g"
 
 
 def _c_string(value: str) -> str:
@@ -28,6 +29,8 @@ def _c_string(value: str) -> str:
 
 
 def render() -> str:
+    profiles = list_profiles()
+    default = next(p for p in profiles if p.id == DEFAULT_TARGET)
     lines = [
         "/* 由 isa/gen_cvm_targets.py 从 isa/targets 自动生成，勿手改。 */",
         "#ifndef TRV_CVM_TARGETS_H",
@@ -45,7 +48,7 @@ def render() -> str:
         "",
         "static const CvmTargetSpec CVM_TARGETS[] = {",
     ]
-    for p in list_profiles():
+    for p in profiles:
         nreg = -1 if p.nreg is None else p.nreg
         lines.append(
             "    {%s, %s, %d, %d, %d, %d, %s},"
@@ -63,7 +66,10 @@ def render() -> str:
         "};",
         "",
         "#define CVM_TARGET_COUNT (sizeof(CVM_TARGETS) / sizeof(CVM_TARGETS[0]))",
-        "#define CVM_DEFAULT_TARGET \"tri_rv40g\"",
+        "#define CVM_DEFAULT_TARGET %s" % _c_string(DEFAULT_TARGET),
+        "#define CVM_DEFAULT_XLEN %d" % default.xlen_trit,
+        "#define CVM_DEFAULT_WORD_TRYTES %d" % default.word_trytes,
+        "#define CVM_DEFAULT_NREG %d" % (default.nreg if default.nreg is not None else -1),
         "",
         "#endif /* TRV_CVM_TARGETS_H */",
         "",

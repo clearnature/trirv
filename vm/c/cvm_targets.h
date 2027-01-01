@@ -24,5 +24,8 @@ static const CvmTargetSpec CVM_TARGETS[] = {
 
 #define CVM_TARGET_COUNT (sizeof(CVM_TARGETS) / sizeof(CVM_TARGETS[0]))
 #define CVM_DEFAULT_TARGET "tri_rv40g"
+#define CVM_DEFAULT_XLEN 40
+#define CVM_DEFAULT_WORD_TRYTES 8
+#define CVM_DEFAULT_NREG 32
 
 #endif /* TRV_CVM_TARGETS_H */

@@ -38,9 +38,12 @@ static int trv_tele_seen[3];
 static long long trv_tele_peak = 0;
 
 /* ---------------- ISA 常量 ---------------- */
-#define XLEN 40   /* ADR-01 v2：40 trit = 8 tryte = 64-bit base-243 */
-#define NREG 32   /* 4-trit 寄存器字段 (0..31)，对齐 RISC-V x0-x31 */
+#define XLEN CVM_DEFAULT_XLEN             /* 由 isa/targets 生成的默认目标配置 */
+#define NREG CVM_DEFAULT_NREG             /* 同上 */
 #define MEMSZ (64u << 20)
+_Static_assert(CVM_DEFAULT_XLEN == 40, "CVM engine currently only implements 40-trit data path");
+_Static_assert(CVM_DEFAULT_WORD_TRYTES == CVM_DEFAULT_XLEN / 5, "word trytes must equal xlen/5");
+_Static_assert(CVM_DEFAULT_NREG == 32, "CVM engine currently only implements 32-register data path");
 /* ---- T11 AMP：共享页窗口 + 邮箱参数（与 vm/trirv_vm.py 逐常量一致）----
  * 共享窗在地址空间顶部，guest 以保留符号 __amp_shared 引用；
  * 调度 = 单步协作轮转 + 步间窗口同步（顺序一致性由调度器保证）。 */
@@ -87,12 +90,12 @@ typedef struct {
 #define MIP_MTIP         (1<<7)     /* mip 中的机器定时器中断挂起位 */
 #define NCSR 900                    /* CSR 索引上限（最大地址 836） */
 
-static __uint128_t POW3[46];       /* 3^i, i=0..45（表容量 46 ≥ XLEN+1） */
+static __uint128_t POW3[XLEN + 6]; /* 3^i, i=0..XLEN+5 */
 static __uint128_t MOD_X, HALF_X;  /* 3^40, (3^40-1)/2 */
 static void init_consts(void) {
     POW3[0] = 1;
-    for (int i = 1; i <= 45; i++) POW3[i] = POW3[i-1] * 3;
-    MOD_X = POW3[40];
+    for (int i = 1; i <= XLEN + 5; i++) POW3[i] = POW3[i-1] * 3;
+    MOD_X = POW3[XLEN];
     HALF_X = (MOD_X - 1) / 2;
 }
 
@@ -2506,7 +2509,7 @@ static int cvm_select_target(const char *name){
         fprintf(stderr,"\n");
         return 1;
     }
-    if(!t->vm_available||t->xlen_trit!=XLEN||t->word_trytes!=8||t->nreg!=NREG){
+    if(!t->vm_available||t->xlen_trit!=XLEN||t->word_trytes!=CVM_DEFAULT_WORD_TRYTES||t->nreg!=NREG){
         fprintf(stderr,"CVM: 目标 %s（%s）尚未实现：当前 CVM 仅有 TriRV40G 蓝本（XLEN=40/word=8 tryte/NREG=32）；"
                 "该目标 xlen=%d word=%d tryte nreg=%d status=%s。\n",
                 t->id,t->name,t->xlen_trit,t->word_trytes,t->nreg,t->status);
