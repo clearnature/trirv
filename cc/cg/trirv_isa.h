@@ -83,6 +83,9 @@ typedef struct AsmState {
     int ASM_FINAL;
     char UNDEF_LBLS[32][32];
     int NUNDEF_LBLS;   /* 首轮见到的顺序，去重 */
+    /* ADR-64：非法 CSR 地址（原始域外 / ECC 拓扑冗余区）。计数轮/弛豫预演轮
+     * 返回 0 维持槽位推算；ASM_FINAL 轮记账，编码轮末硬失败（rc=3）。 */
+    int NBADCSR;
     /* TRV2 输出模式（.trv2/TRV_FORMAT=2）：流制窗=tryte 口径——B/TC 分支门
      * 收窄为 ±273 槽（=±1093 tryte ÷ 3~4 tryte/指令的保守界），超窗走弛豫。
      * TRV1 槽制保持 ±1093 槽（ADR-16/17 双格式口径）。 */
@@ -452,6 +455,16 @@ static int asm_imm_reg(char *s,long *imm,const char *op){
     *par='(';
     *imm=v;
     return r;
+}
+/* ADR-64：CSR 地址的 4320D 拓扑域（与 isa/isa.py 的 csr_topology_ok 同口径）。
+ * 原始域 2×3^7=4374=6×729（6 轴×T⁶）；每轴 6!=720 个有效信息轨道，
+ * 轴内偏移 720..728 共 9 个、6×9=54 个 ECC 拓扑冗余（|(C₃)³⋊C₂|）。
+ * 有效地址 6×720=4320；标准 RISC-V CSR 编号 0..4095 不落空洞。 */
+#define TRI_CSR_AXIS_SPAN 729
+#define TRI_CSR_VALID_PER_AXIS 720
+#define TRI_CSR_RAW_SPACE 4374
+static int csr_topology_ok(long csr){
+    return csr>=0 && csr<TRI_CSR_RAW_SPACE && (csr%TRI_CSR_AXIS_SPAN)<TRI_CSR_VALID_PER_AXIS;
 }
 /* ADR-63 长指令（opcode 26/class 0 FMA）：仅供 .trvo/文本对象输入的汇编直写通道。
  * 返回 1=成功写 lo/hi；0=非长指令；-1=识别到 FMA 行但语法/寄存器/rm 非法。

@@ -32,7 +32,10 @@ NCSR = 900
 # 保留 mepc/mtvec：验证 4 对齐（不主动 MRET，不影响控制流）。
 _SAFE = {k: v for k, v in isa.CSR.items() if k not in ("mstatus", "mip")}
 VALID = list(_SAFE.values())
-ADDRS = VALID + [0, 1, 899, 900, 2186, 2187, 3**7+5, 3**13-1]
+# ADR-64：本 fuzz 用低区指令（CSR 操作数取 imm=csr%2187），只取拓扑有效地址；
+# 轴内 ECC 冗余区（720..728 等）会触发非法指令陷阱，不在本差分 fuzz 的范围内。
+ADDRS = [a for a in VALID + [0, 1, 899, 900, 2186, 2187, 3**7+5, 3**13-1]
+         if isa.csr_topology_ok(a % MOD3_7)]
 OPS_R = ["CSRRW", "CSRRS", "CSRRC"]
 OPS_I = ["CSRRWI", "CSRRSI", "CSRRCI"]
 

@@ -112,6 +112,7 @@ static uint32_t* assemble_all(int*pn){
     idx=0;
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
     ASM.NBADREG=0;                       /* 最终轮重算（弛豫可能重入多轮，防同一行记两次） */
+    ASM.NBADCSR=0;                       /* ADR-64：最终轮重算非法 CSR 地址计数 */
     ASM.RELAX_HIT=0;                     /* DEF-RELAX-01：外层是否再迭代只看编码轮有没有新增标记
                                             （内层定点轮打过的标记已经算进这份布局，不必因此再编一遍） */
     { int drop_s=0, drop_n=0;
@@ -241,6 +242,11 @@ static uint32_t* assemble_all(int*pn){
         fprintf(stderr,"[asm] %d 处寄存器名无法识别（不再由 putf 越界兜底；"
                        "合法名见 REGTAB：zero/x0..x31 与 ABI 别名 ra/sp/gp/tp/s0..s11/t0..t6/a0..a7；"
                        "本项无 ignore 开关——放行只会产出脏字）\n",ASM.NBADREG);
+        exit(3);
+    }
+    if(ASM.NBADCSR){
+        fprintf(stderr,"[asm] %d 处 CSR 地址非法（ADR-64：原始域 0–4373 内每轴偏移 0–719 有效，"
+                       "轴内偏移 720–728 为 ECC 拓扑冗余；不放行）\n",ASM.NBADCSR);
         exit(3);
     }
     if(ASM.NUNDEF_LBLS){

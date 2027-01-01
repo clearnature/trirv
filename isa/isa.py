@@ -122,6 +122,70 @@ CSR = {
     "mtime":0x1000, "mtimecmp":0x1001,
     "mepc":0x341, "mcause":0x342, "mtval":0x343, "mip":0x344,
 }
+
+# ADR-64：CSR 地址编码的 4320D 拓扑约束（2027-01-02）。
+# 数学依据（/data/work/discrete-mathematics，只读形式化证明）：
+#   Sovereign.Algebra.Holographic.4320D:
+#     dim-4320-expanded : 4320 ≡ 2 * 12 * 36 * 5
+#     t6-yao-space = 729 * 6 = 4374；gauge-redundancy-54 = 54（27×2）
+#     dim-4320-729 : 4320 ≡ t6-yao-space ∸ gauge-redundancy-54
+#   Sovereign.Application.Geometry.ProjectiveOrbit:
+#     total-yao-space = 729*6 = 4374；info-dim-4320 = 729*6 ∸ 54
+#     shao-yong-identity : 729*6 ∸ 54 ≡ 4320
+#   Sovereign.Synthesis.Combinatorics.BurnsideT6:
+#     yao-4320；S4 注明 4320 是独立信息维度（非 Burnside 轨道条数）；
+#     S5/S6 证明 G=(C₃)³×C₂（|G|=54）在 T⁶ 上的实际轨道划分为 14 条
+#     （1 条 27 点 + 13 条 54 点 = 729 点）。
+#   Sovereign.Algebra.Analytic.SpecialValues:
+#     fact-6 : 720 ≡ 720；fact-recurrence-6 : 720 ≡ 6 * 120
+#   docs/discrete-projective-geometry.md：
+#     54 记为“ECC 拓扑冗余”（规范群 |(C₃)³⋊C₂|），4320 为独立信息维度。
+#
+# 编码落实（不改 ADR-06 的 wire 编码：低区 imm7 / 高区 imm7+2187）：
+#   原始地址域 2×3^7 = 4374 = 6×729 = 6 个结构轴 × T⁶ 格点（729=3^6）。
+#   每轴取 6! = 720 个唯一因果序列（全排列）作为有效信息轨道，
+#   轴内偏移 720..728 共 9 个、6×9=54 个为 ECC 拓扑冗余（非法编码）。
+#   有效地址总数 = 6×720 = 4320；主循环（Master Cycle）= 720×6 = 4320。
+#   6 个轴各 729：轴 0..2 在低区（0..2186），轴 3..5 在高区（2187..4373）。
+#   标准 RISC-V CSR 编号 0..4095 不在 54 个冗余空洞内，保持原编号不变。
+#
+# 层级边界（ADR-64，必须与 2b/t 物理层分开）：
+#   - 本函数只在 ISA 语义层/原生三进制地址域工作：语义地址域 = 7 trit × 2 bank
+#     = 2×3^7 = 4374 槽，其中 4320 有效、54 个 ECC 拓扑空洞；线上仍按低区
+#     imm7 与高区 imm7+2187 两段编码。
+#   - 2b/t 物理层（每 trit 2 bit）是另一层：8 trit×2 bit = 16 bit 容器
+#     （65536 个位串；逐 trit 合法三进制 3^8=6561；含 11 非法 58975），或
+#     15b 直驱变体（1 bank bit + 7×2b/t）接 54×80 硬件矩阵；均属硬核/RTL
+#     规划，当前未实现。当前 VM 软核走 base-243/原生三进制，不建模 2b/t、
+#     不实现 11 陷阱。4320 不是 16-bit 2b/t 常量。
+CSR_AXIS_SPAN = 729            # 3^6：每轴 T⁶ 格点数（原始地址步距）
+CSR_AXIS_COUNT = 6             # 6 个结构轴（six axes）
+CSR_VALID_PER_AXIS = 720       # 6!：每轴唯一因果序列（全排列）数
+CSR_ECC_PER_AXIS = 9           # 729 - 720：每轴 ECC 拓扑冗余
+CSR_ECC_REDUNDANCY = 54        # 6 × 9 = 2 × 27 = |(C₃)³ ⋊ C₂|
+CSR_RAW_SPACE = 4374           # 6 × 729 = 2 × 3^7（ADR-06 原始编码域）
+CSR_SPACE = 4320               # 6 × 720 = 4374 - 54（有效地址域）
+
+
+def csr_topology(addr):
+    """ADR-64：解码 CSR 地址的 4320D 拓扑坐标。
+
+    返回 (axis, rank)：axis∈0..5 为结构轴，rank∈0..719 为 6! 全排列序号；
+    addr 不在 6×729 原始域、或落在轴内 ECC 冗余区（rank 720..728）时返回 None。
+    """
+    if not isinstance(addr, int) or addr < 0 or addr >= CSR_RAW_SPACE:
+        return None
+    axis, rank = divmod(addr, CSR_AXIS_SPAN)
+    if rank >= CSR_VALID_PER_AXIS:
+        return None
+    return axis, rank
+
+
+def csr_topology_ok(addr):
+    """ADR-64：CSR 地址是否是 4320 个有效信息轨道编码之一。"""
+    return csr_topology(addr) is not None
+
+
 # mstatus 位布局（二进制控制位，存于 40-trit 字中）
 MSTATUS_MIE  = 1 << 3      # 机器中断使能
 MSTATUS_MPIE = 1 << 4      # 中断前的 MIE

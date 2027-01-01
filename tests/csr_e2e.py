@@ -47,11 +47,11 @@ chk("CSRRC 清位后 MIE=0 MPIE=1", (v.regs[8] & isa.MSTATUS_MIE) == 0 and (v.re
 # ---- T3: 非法指令陷入 -> handler 修正 mepc -> MRET 返回 ----
 # 布局（handler 放末尾，MRET 返回点后直接是 exit）:
 #  0: x1=32  1: mtvec=x1(=32=槽8)
-#  2: 非法指令(raw opcode=26) -> trap, mepc=8(tryte), 跳 32
+#  2: 非法指令(raw opcode=25，未分配；26 已是 ADR-63 LONG) -> trap, mepc=8(tryte), 跳 32
 #  3: x10=7  4: x17=EXIT  5: ECALL -> exit(7)   (MRET 将返回 tryte 地址 12 = 槽3)
 #  6,7: 占位
 #  8: CSRRS x3,x0,mepc 读 mepc(=8)  9: ADDI x3,x3,4(=12)  10: CSRRW x0,x3,mepc 写回  11: MRET -> 槽3
-bad = 26                                            # opcode=26 未定义 -> decode 失败 -> 非法
+bad = 25                                            # opcode=25 未分配 -> decode 失败 -> 非法
 p = [e("ADDI", rd=1, rs1=0, imm=32),
      e("CSRRW", rd=0, rs1=1, imm=C["mtvec"]),       # mtvec = 32 (槽8)
      bad,                                            # 非法指令 @ 槽2 (tryte 8)

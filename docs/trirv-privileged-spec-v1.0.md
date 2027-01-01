@@ -9,6 +9,7 @@
 > - **规范一次写全、实现分批**（D-01）：本文件列出完整特权架构范围（M/U/S/H 模式、H 扩展、PMP、AIA、Smepmp、Sstc、Svnapot、Svpbmt、Smstateen、Sscofpmf、Smrnmi、Sdext、Sdtrig、SBI），但 **v1.0 实现范围 = M/U-only**（ADR-24 维持）。S/H/PMP/AIA 等一律标注为**规划中（v2.0 目标）**，不得当作已实现。
 > - **CSR 表示沿用现行二进制位布局**（D-02）：`mstatus.MIE=1<<3`、`mstatus.MPIE=1<<4`、`mstatus.MPP=bits[12:11]`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`。**纯 trit CSR 不在 v1.0**，作为 ADR-60 待议（见附录 A）。
 > - **实现状态更新（2027-01-01）**：本文件最初为纯文档轮；后续实现批次已修复 **D-07**（CVM/PyVM 保留寄存器码与 TC sf6..8 非法指令陷阱，`tests/vm_illegal_d07.py` 33 PASS）、实现 **D-06 `misa`**（0x301 只读扩展发现，`tests/vm_misa.py` 21 PASS），并完成 **D-05 迁移的私有过渡阶段**：`mtime/mtimecmp` 迁到 `0x1000/0x1001`，`mcycle=0xB00`/`minstret=0xB02` 可写归位、`time=0xC01` 只读（`tests/vm_csr_d05.py` 27 PASS）；ACLINT MTIMER MMIO 已按 40-trit 平台适配实现（`tests/vm_aclint_d05.py` 9 PASS）。D-03/G-06 的 Python 可选包校验与 C 纯 TI/纯 TC 包混合流已实现（`tests/tc_pack12.py` 32 PASS）。2027-01-02 按 ADR-63 实现 40-trit 长指令前缀（opcode 26/class 0）与 FMA 8 条（PyVM/CVM/`isa/asm.py`，`tests/fma_e2e.py` 114 PASS）；C 编译器 `.trvo`/ITAB 对象输入亦支持 FMA；`fflags/fcsr` 浮点 CSR 仍属 TF v2.0。
+> - **ADR-64（2027-01-02）**：CSR 地址有效域采用 4320D 信息轨道拓扑——原始编码域 `2×3^7=4374=6×729`，每轴 `6!=720` 个有效信息轨道，轴内偏移 `720..728` 共 `6×9=54` 个 ECC 拓扑冗余（`|(C₃)³⋊C₂|`），有效地址 4320（`729×6−54`）；标准 RISC-V 编号 `0..4095` 保持原号。该 4320 是**原生三进制 ISA 语义层**口径，不是 2b/t 物理层 16-bit 常量；2b/t 硬核/RTL（每 trit 2 bit，`00/01/10` 合法、`11` 非法）仍为规划、未实现，当前 VM 软核走 base-243、不建模 2b/t。汇编器、双 VM 与 C 编译器对象输入已按 ADR-64 校验。
 > - **ADR 编号说明**：用户判决中把“纯 trit CSR 待议”称为 ADR-26；但仓库既有 ADR-26 已是「TF40 libm」，本文件统一记作 **ADR-60**（见 [ADR-60](ADR-60-pure-trit-csr.md) 开头编号冲突说明），不改既有 ADR-26。
 > - **上一轮对话草案的纯 trit 细节**（`mstatus` trit 字段、`satp/hgatp` 28T+10T+2T、`pmpaddr NAPO3`、`CAUSE_INT_FLAG=2×3^39`、字符 2-trit priv 等）按 D-02 整体降级为 **ADR-60 的候选设计**；它们不是 v1.0 的强制规范。原草案的 7 处补钉也随 ADR-60 复核（附录 A 列出，不阻塞 v1.0）。
 
@@ -178,7 +179,7 @@
 | `mcycle` / `minstret` / `time` | `0xB00` / `0xB02` / `0xC01` | **已实现（D-05）**：mcycle/minstret 可写、time 只读；用户 `cycle`/`instret` 影子只读 |
 | `mvendorid/marchid/mimpid` | `0xF11/0xF12/0xF13` | 缺失（身份 CSR 仍为 v2.0/后续批次） |
 
-- CSR 地址空间：低区 `0..2186`（opcode 16 + imm7）；高区 `2187..4373`（opcode 9 funct 2..7，imm=addr−2187）；当前实现用 `csr_op` 归一化高区并特判 `mhartid`/`mtime`/`mtimecmp`。标准 RISC-V 12-bit CSR 号（0..4095）落在可编码范围内。
+- CSR 地址空间（ADR-64）：低区 `0..2186`（opcode 16 + imm7）；高区 `2187..4373`（opcode 9 funct 2..7，imm=addr−2187）；原始编码域 `4374=6×729`，有效域 `4320=6×720`（每轴 `6!=720` 个信息轨道；轴内偏移 `720..728`、共 54 个 ECC 拓扑冗余非法；`|(C₃)³⋊C₂|=54`）。标准 RISC-V 12-bit CSR 号（0..4095）全部不落空洞、保持原编号。当前实现 `csr_op` 归一化高区并特判 `mhartid`/`mtime`/`mtimecmp`；落入 54 个空洞的 CSR 指令在双 VM 触发 `CAUSE_ILLEGAL`，汇编器/C 编译器对象输入拒绝编码。该约束只在原生三进制 ISA 语义层；2b/t 硬核/软核表示不在本层，见 ISA 规范 §1.2 与 [ADR-64](ADR-64-csr-4320-topology.md)。
 - **未实现 CSR 读写**：当前 `csr_op/csr_write` 对未见 CSR 返回 0/忽略写（不是 ASCII/RISC-V 的非法指令异常）；作为 v1.0 现状记录，完整 RISC-V 严格口径留 v2.0 讨论（D-11/D-12）。
 - CSR 汇编操作数序：当前 `CSRRW rd, rs1, csr`（与 RISC-V 相反；见 ISA 规范 §6.4，保留现状）。
 
@@ -291,7 +292,7 @@
 | 非特权计数器/浮点 | `fflags(0x001)`, `frm(0x002)`, `fcsr(0x003)`, `cycle(0xC00)`, `time(0xC01)`, `instret(0xC02)`, `hpmcounter*` | `time` v1.0 要求；`cycle`/`instret` 已实现只读影子（D-05）；`fflags/frm/fcsr` 浮点 CSR 仍规划（TF v2.0；ADR-63 FMA 不写这些 CSR） |
 | 调试 | `tselect/tdata1..3/mcontext(0x7A0..)`、`dcsr/dpc/dscratch0..1(0x7B0..)` | 规划（Sdtrig/Sdext） |
 
-> 地址来源：RISC-V Privileged Architecture Control and Status Registers v20260120（S/M/H/VS 表）；TriRV 现有 CSR 寻址（低/高区）可覆盖 0..4373；0x1000..0x1115 为 D-05 允许的私有过渡区（不列入标准 CSR 表）。
+> 地址来源：RISC-V Privileged Architecture Control and Status Registers v20260120（S/M/H/VS 表）；TriRV 现有 CSR 寻址原始编码域为 0..4373（6 轴×729），ADR-64 有效域为 4320（54 个 ECC 拓扑空洞非法）；0x1000..0x1115 为 D-05 允许的私有过渡区（不列入标准 CSR 表）。
 
 ---
 

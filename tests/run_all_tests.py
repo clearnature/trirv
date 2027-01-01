@@ -185,6 +185,7 @@ SUITES = [
     ("vm_illegal_d07.py", "VM D-07 非法寄存器/TC子格式陷阱", False, None),
     ("vm_misa.py", "VM D-06 misa 只读扩展发现（双 VM）", False, None),
     ("vm_csr_d05.py", "VM D-05 定时器/计数器 CSR 迁移（双 VM）", False, None),
+    ("csr_4320_e2e.py", "ADR-64 CSR 4320D 信息轨道域（6轴×720，ECC 冗余 54）", False, None),
     ("vm_aclint_d05.py", "VM D-05 ACLINT MTIMER MMIO（双 VM）", False, None),
     ("vm_amo_extra.py", "VM A 扩展 AMOMINU/AMOMAXU（双 VM）", False, None),
     ("tc_pack12.py", "D-03/G-06 可选 12-tryte 包校验（含 C 纯 TI/纯 TC/混合纯包）", False, None),

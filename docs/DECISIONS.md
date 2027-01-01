@@ -13,6 +13,7 @@
 > [`ADR-60-pure-trit-csr.md`](ADR-60-pure-trit-csr.md)（待议：纯 trit CSR 表示；**编号说明**：用户 2027-01-01 判决原称 ADR-26，但既有 ADR-26 已为「TF40 libm」，暂编 ADR-60；**2027-01-01 用户已接受 ADR-60 编号**，不改既有 ADR-26）。
 > [`ADR-61-multitarget-family-architecture.md`](ADR-61-multitarget-family-architecture.md)（提案/待批准：多硬件家族与 Profile 的统一目标架构；编译器/VM/ISA/ABI 目标参数化全局规划）。
 > [`ADR-63-long-prefix-fma.md`](ADR-63-long-prefix-fma.md)（2027-01-02 用户裁决：40-trit 长指令前缀 opcode 26 / class 0 标准 4 寄存器 FMA；8 条 FMA 编码一次做全；不接受 FMA-to-dst 或 FMUL+FADD 近似）。
+> [`ADR-64-csr-4320-topology.md`](ADR-64-csr-4320-topology.md)（2027-01-02 用户指令：CSR 有效地址域由传统 `2^12=4096` 口径改为 4320D 信息轨道拓扑 4320 = 6 轴×720 = 729×6−54；原始编码域仍 4374，54 个 ECC 拓扑冗余非法；只落 ISA 原生三进制语义层，2b/t 硬核/软核另层另契约）。
 > 本文件收录到 ADR-49。
 
 > 格式沿用开源通行的 Architecture Decision Record：一条记录 = 一个不轻易回退的决定
@@ -75,6 +76,7 @@
   funct 2–8 空闲，零 opcode 成本。
 - **参照**：RISC-V CSR 地址 12 bit，编号一经分配不改；mvendorid/marchid/mimpid 允许为 0。
 - **落点**：编码与守卫用例在批次 1；mhartid 在批次 4。
+- **后续（ADR-64，2027-01-02）**：线编码不变；原始编码域 4374 的有效地址收紧为 4320（6 轴×720），每轴末端 9 个共 54 个 ECC 拓扑冗余非法；标准编号 0..4095 保持。见 [`ADR-64-csr-4320-topology.md`](ADR-64-csr-4320-topology.md)。
 
 ### ADR-07 JALR 对齐与移位量：定案，RTL 阶段不再重议 ✅
 - **决策**：ISA 语义定为「跳转目标必须是合法指令起点，否则停机或陷入」。TRV2 流制引擎

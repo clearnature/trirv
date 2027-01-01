@@ -4,7 +4,8 @@
 > 目的：回答两个问题——**ISA 底层定义偏离数学库了吗？我们在使用序吗？**
 > 结论先行：GF(3) 代数核心对齐；`negate` 与 `⊗` 均可由现有指令复合表出，无需新增 ISA；
 > ISA 在表示层额外引入格运算与序（文档化扩展）；`tryte` 宽度是不同编码要求，
-> 不做技术对齐。
+> 不做技术对齐。**2027-01-02 ADR-64 增补**：CSR 地址有效域按 4320D 信息轨道拓扑对齐为 4320
+> （6 轴×720，54 个 ECC 拓扑冗余）——这是 ISA **原生三进制语义层**的对齐，不是 2b/t 物理层对齐。
 
 ## 1. 对照源
 
@@ -88,6 +89,37 @@ ISA 侧：`isa/isa.py:4`（非平衡 0/1/2）、`vm/c/vm.c:558-572`
   `Foundation.Base.Tryte`（6 trit / T⁶）**不要求技术对齐**。
 - 仅提醒：不要把 TriRV 的 5-trit 打包态说成 T⁶（729 态），也不要把 4320
   （独立自由度）当作字长/元素数。两者是不同编码层的对象，无需互相对齐。
+
+### 5.1 ADR-64 增补（2027-01-02）：4320 对齐到 CSR 语义地址域
+
+- **数学证明（实读并 Agda 2.9.0 实测 exit 0、0 postulate）**：
+  - `Sovereign/Algebra/Holographic/4320D.agda`：`dim-4320-expanded : 4320 ≡ 2*12*36*5`（:67）；
+    `t6-yao-space = 729*6`（:102–103）、`gauge-redundancy-54 = 54`（:105–106）、
+    `dim-4320-729 : 4320 ≡ t6-yao-space ∸ gauge-redundancy-54`（:108–109）、
+    `gauge-is-27x2 : 54 ≡ 27*2`（:119–120）、`independent-info-is-4320`（:126–127）。
+  - `Sovereign/Application/Geometry/ProjectiveOrbit.agda`：`total-yao-space = 729*6`（:33–34）、
+    `G-cardinality = 54`（:37–38）、`info-dim-4320 = 729*6 ∸ 54`（:41–42）、
+    `shao-yong-identity : 729*6 ∸ 54 ≡ 4320`（:53–54）。
+  - `Sovereign/Synthesis/Combinatorics/BurnsideT6.agda`：`yao-4320`（:137）；
+    并证明 G=(C₃)³×C₂ 在 T⁶ 上的实际轨道划分为 14 条（1×27 + 13×54 = 729，:143–207）。
+    **4320 是独立信息维度，不是 Burnside 轨道条数**（BurnsideT6 注释明确“非 Burnside”）。
+  - `Sovereign/Algebra/Analytic/SpecialValues.agda`：`fact-6 : 720 ≡ 720`（:28）、`fact-recurrence-6`（:31–32）。
+  - 只读库 `docs/discrete-projective-geometry.md` :26/:38/:44–48 把 54 记为
+    **ECC 拓扑冗余**（`|(C₃)³⋊C₂|`）、4320 为独立信息维度。
+- **编码约定（用户六轴/主循环解释，非库中既有定理）**：原始 CSR 域
+  `2×3^7 = 4374 = 6×729`（6 个结构轴）；每轴 `6! = 720` 个唯一因果序列对应轴内偏移
+  `0..719`，每轴余下 9 个、共 `6×9 = 54` 个为 ECC 拓扑冗余；主循环 `720×6 = 4320`。
+  库中没有单独形式化“6 轴×720 主循环”的 Agda 定理；该句按用户解释落入 ISA 编码。
+- **落点**：`isa/isa.py` 的 `csr_topology_ok()`；汇编器、双 VM 与 C 编译器对象输入拒绝 54 个
+  空洞；`tests/csr_4320_e2e.py`（45 PASS / 0 FAIL）。详见 [ADR-64](../ADR-64-csr-4320-topology.md)。
+- **层级边界（D3=A，2027-01-02 确认）**：语义地址域是 **7 trit × 2 bank = 4374**
+  （4320 有效 + 54 ECC 冗余），**不是 8-trit/6561**。2b/t 物理层（每 trit 2 bit；
+  8 trit=16 bit 容器，65536 位串中合法三进制 6561、含 `11` 58975；或 15b 直驱
+  1 bank+7×2b/t：32768 位串、语义原域 4374；或 13b 二进制压缩：8192 串、4320 有效）
+  是硬核/RTL 规划契约，当前未实现；当前 VM 软核走 base-243，不建模 2b/t、
+  不实现 `11` 陷阱。效率口径：10.01% 是 16b 位串合法率，非效率；4320 状态在
+  16b/15b/13b 中信息效率分别约 75.48%/80.51%/92.90%。详见
+  [ADR-64](../ADR-64-csr-4320-topology.md) 与 [FPGA-4320-CSR.md](FPGA-4320-CSR.md)。
 
 ## 6. 八要素展示群：ISA 只覆盖加法生成元层
 

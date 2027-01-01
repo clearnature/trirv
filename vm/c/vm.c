@@ -96,6 +96,20 @@ typedef struct {
 #define CAUSE_MSI_LO     3
 #define MIP_MTIP         (1<<7)     /* mip 中的机器定时器中断挂起位 */
 #define NCSR 900                    /* CSR 索引上限（最大地址 836） */
+/* ADR-64：CSR 地址的 4320D 拓扑域（ISA 语义层/原生三进制）。
+ * 原始域 2×3^7=4374=6×729（6 轴×T⁶）；每轴 6!=720 个有效信息轨道，
+ * 轴内偏移 720..728 共 9 个、6×9=54 个 ECC 拓扑冗余（|(C₃)³⋊C₂|）。
+ * 有效地址 6×720=4320；标准 0..4095 不落空洞。
+ * 本层是原生三进制语义地址校验，不涉及 2b/t 物理层（每 trit 2 bit，
+ * 8 trit=16 bit，00/01/10 合法、11 非法；硬核/RTL 未实现）；当前 VM 是
+ * 软核执行载体，走 base-243，未建模 2b/t，也不实现 11 陷阱。 */
+#define CVM_CSR_AXIS_SPAN 729
+#define CVM_CSR_VALID_PER_AXIS 720
+#define CVM_CSR_RAW_SPACE 4374
+#define CVM_CSR_SPACE 4320
+static inline int csr_topology_ok(__uint128_t a){
+    return a<CVM_CSR_RAW_SPACE && (a%CVM_CSR_AXIS_SPAN)<CVM_CSR_VALID_PER_AXIS;
+}
 
 static __uint128_t POW3[XLEN + 6]; /* 3^i, i=0..XLEN+5 */
 static __uint128_t MOD_X, HALF_X;  /* 3^40, (3^40-1)/2 */
@@ -1209,10 +1223,14 @@ static void mret(VM *v){
     if(v->packed){ v->pc_=cvm_align_target(v,tgt); if(v->pc_<0)v->halted=1; }
     else if(tgt>=0&&tgt%4==0&&tgt/4<v->nprog)v->pc_=(int)tgt; else v->halted=1;  /* tryte 地址 */
 }
-static inline void csr_op(VM *v,Op op,int rd,int rs1,__uint128_t csr_addr){
+static inline void csr_op(VM *v,Op op,int rd,int rs1,__uint128_t csr_addr,int oldpc){
     if(op>=OP_CSRRW_H&&op<=OP_CSRRCI_H){          /* 高区归一化（ADR-06） */
         static const Op hmap[6]={OP_CSRRW,OP_CSRRS,OP_CSRRC,OP_CSRRWI,OP_CSRRSI,OP_CSRRCI};
         csr_addr+=2187; op=hmap[op-OP_CSRRW_H];
+    }
+    if(!csr_topology_ok(csr_addr)){               /* ADR-64：原始域外/ECC 拓扑冗余区 */
+        take_trap(v,CAUSE_ILLEGAL,0,oldpc);
+        return;
     }
     /* misa（D-06）：只读固定值；所有 CSR 指令均只返回旧值，写忽略 */
     if(csr_addr==CSR_MISA){ v->reg[rd]=umod_M(CVM_MISA_VALUE); return; }
@@ -2143,7 +2161,7 @@ static inline void step(VM *v){
         case OP_CSRRWI:case OP_CSRRSI:case OP_CSRRCI:
         case OP_CSRRW_H:case OP_CSRRS_H:case OP_CSRRC_H:
         case OP_CSRRWI_H:case OP_CSRRSI_H:case OP_CSRRCI_H:
-            csr_op(v,in->op,rd,rs1,immraw);                     /* immraw = CSR 地址 */
+            csr_op(v,in->op,rd,rs1,immraw,oldpc);               /* immraw = CSR 地址（oldpc 供 ADR-64 陷阱） */
             break;
         case OP_MRET:mret(v);break;
         case OP_WFI:break;                                      /* 提示，中断在步末检查 */
@@ -2436,12 +2454,12 @@ L_TC:    {  /* TC v2：与 switch 路径同语义（窗口/帧相对口径见 sw
  * 硬编码基础操作码会让 .H 归一化失效（高区 CSR 单实例静默读 0；
  * AMP 的 switch 引擎传 in->op 故仅 AMP 命中——双引擎各验一处的实证坑）。
  * 批次 5 mtime/mtimecmp 拦截暴露。 */
-L_CSRRW: csr_op(v,in->op,rd,rs1,immraw); NEXT();
-L_CSRRS: csr_op(v,in->op,rd,rs1,immraw); NEXT();
-L_CSRRC: csr_op(v,in->op,rd,rs1,immraw); NEXT();
-L_CSRRWI:csr_op(v,in->op,rd,rs1,immraw); NEXT();
-L_CSRRSI:csr_op(v,in->op,rd,rs1,immraw); NEXT();
-L_CSRRCI:csr_op(v,in->op,rd,rs1,immraw); NEXT();
+L_CSRRW: csr_op(v,in->op,rd,rs1,immraw,oldpc); NEXT();
+L_CSRRS: csr_op(v,in->op,rd,rs1,immraw,oldpc); NEXT();
+L_CSRRC: csr_op(v,in->op,rd,rs1,immraw,oldpc); NEXT();
+L_CSRRWI:csr_op(v,in->op,rd,rs1,immraw,oldpc); NEXT();
+L_CSRRSI:csr_op(v,in->op,rd,rs1,immraw,oldpc); NEXT();
+L_CSRRCI:csr_op(v,in->op,rd,rs1,immraw,oldpc); NEXT();
 L_MRET:  mret(v); NEXT();
 L_WFI:   NEXT();
 L_NOP:   NEXT();

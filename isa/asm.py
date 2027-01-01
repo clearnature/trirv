@@ -189,19 +189,23 @@ def _encode_all(labels, insts, relax_map=None):
 
         H_MAP = {"CSRRW":"CSRRW.H","CSRRS":"CSRRS.H","CSRRC":"CSRRC.H",
                  "CSRRWI":"CSRRWI.H","CSRRSI":"CSRRSI.H","CSRRCI":"CSRRCI.H"}
-        # CSR 地址自动选区（ADR-06）：<2187 低区 opcode16；2187–4373 高区 opcode9
-        # （imm=地址-2187）；≥4374 报错。imm 操作数可能是 ops[-1]（CSR 号在末位）。
-        # CSR 地址自动选区（ADR-06）：<2187 低区 opcode16；2187–4373 高区 opcode9
-        # （imm=地址-2187）；≥4374 报错。imm 操作数可能是 ops[-1]（CSR 号在末位）。
+        # CSR 地址自动选区（ADR-06/ADR-64）：低区 <2187 用 opcode16；高区
+        # 2187–4373 用 opcode9（imm=地址-2187）；原始域外或轴内 ECC 拓扑冗余区
+        # （每轴偏移 720..728，共 6×9=54 个）报错。CSR 号可在末位。
         # B1 修复（2026-12-28）：高区地址（≥2187）**无论手写 .H 与否**都按
         # 「imm = 地址 - 2187」编码——.H 的 imm 字段语义就是高区偏移，
         # 此前 `.H` + 高区地址漏减 2187 → 编出错误 CSR 号（真 bug）。
         # 条件须含 `.H` 后缀助记符本身（H_MAP 键是基名，`mn in H_MAP` 对手写
         # `.H` 为假 → 整块跳过 → 落到默认 7-trit parse_int 报错）。
         if mn in H_MAP or mn.endswith(".H"):
-            csr = parse_int(ops[-1], 13)   # CSR 地址跨两区（上限 4373 > 7-trit 位模式），按 13-trit 解析
-            if csr >= 4374:
-                raise ValueError(f"{idx}: CSR 地址 {csr} 超出高区上限 4373（ADR-06）")
+            csr = parse_int(ops[-1], 13)   # CSR 地址跨两区（原始上限 4373 > 7-trit 位模式），按 13-trit 解析
+            if not isa.csr_topology_ok(csr):
+                if csr < 0 or csr >= isa.CSR_RAW_SPACE:
+                    raise ValueError(f"{idx}: CSR 地址 {csr} 超出原始地址域 0–{isa.CSR_RAW_SPACE - 1}（ADR-06/64）")
+                _ax, _rk = divmod(csr, isa.CSR_AXIS_SPAN)
+                raise ValueError(
+                    f"{idx}: CSR 地址 {csr} 落在 ECC 拓扑冗余区（轴 {_ax} 偏移 {_rk}；"
+                    f"有效偏移 0–{isa.CSR_VALID_PER_AXIS - 1}，ADR-64）")
             if csr >= 2187:
                 if not mn.endswith(".H"):
                     mn = H_MAP[mn]

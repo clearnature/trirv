@@ -231,7 +231,17 @@ static uint32_t asm_line(const char*line,int idx){
         int k=-1; for(int q=0;q<6;q++) if(!strcmp(op,cn[q])){k=q;break;}
         if(k>=0){
             long csr=atol(ops[2]);
-            if(csr>=4374){ fprintf(stderr,"CSR 地址 %ld 超出高区上限 4373（ADR-06）\n",csr); return 0; }
+            if(!csr_topology_ok(csr)){
+                if(ASM.ASM_FINAL){
+                    if(csr<0||csr>=TRI_CSR_RAW_SPACE)
+                        fprintf(stderr,"CSR 地址 %ld 超出原始地址域 0–4373（ADR-06/64）\n",csr);
+                    else
+                        fprintf(stderr,"CSR 地址 %ld 落在 ECC 拓扑冗余区（轴 %ld 偏移 %ld；ADR-64）\n",
+                                csr,csr/TRI_CSR_AXIS_SPAN,csr%TRI_CSR_AXIS_SPAN);
+                    ASM.NBADCSR++;
+                }
+                return 0;
+            }
             int rd=reg_ck(ops[0],op);
             int srcv=(k>=3)?(int)atol(ops[1]):reg_ck(ops[1],op);
             if(rd<0||srcv<0) return 0;

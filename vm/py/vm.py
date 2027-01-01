@@ -1156,11 +1156,20 @@ class VM:
         elif name == "EBREAK":
             self._take_trap(3, 0, old_pc)      # 断点异常
         elif name in ("CSRRW", "CSRRS", "CSRRC", "CSRRWI", "CSRRSI", "CSRRCI"):
+            if not isa.csr_topology_ok(imm):
+                self._take_trap(isa.CAUSE_ILLEGAL, 0, old_pc)   # ADR-64：CSR 原始域外/ECC 冗余区
+                self.steps += 1
+                return
             self._csr_op(name, rd, rs1, imm)   # imm = CSR 地址
         elif name.endswith(".H") and name[:-2] in ("CSRRW", "CSRRS", "CSRRC",
                                                    "CSRRWI", "CSRRSI", "CSRRCI"):
             # CSR 高区（ADR-06）：地址 = imm7 + 2187；未实现 CSR 读 0 写忽略（dict.get 语义）
-            self._csr_op(name[:-2], rd, rs1, imm + 2187)
+            _csr_addr = imm + 2187
+            if not isa.csr_topology_ok(_csr_addr):
+                self._take_trap(isa.CAUSE_ILLEGAL, 0, old_pc)   # ADR-64：CSR 原始域外/ECC 冗余区
+                self.steps += 1
+                return
+            self._csr_op(name[:-2], rd, rs1, _csr_addr)
         elif name == "MRET":
             self._mret()
         elif name == "WFI":
