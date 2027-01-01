@@ -9,6 +9,7 @@
   4. 旧 `import vm; vm.VM(...)` 兼容入口保持不变。
 """
 import os
+import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
@@ -83,6 +84,21 @@ def main():
           "vm/core/vm.py")
     check("CVM include 相对路径", "../../float/float.h" in open(cvm_src, encoding="utf-8").read(),
           "vm/c → ../../float/float.h")
+    gen = os.path.join(ROOT, "isa", "gen_cvm_targets.py")
+    r = subprocess.run([sys.executable, gen, "--check"], capture_output=True, text=True, timeout=20)
+    check("CVM 目标表同步", r.returncode == 0 and "7 个 Profile" in r.stdout,
+          (r.stdout.strip() or r.stderr.strip()))
+    cvm_bin = os.path.join(ROOT, "vm", "bin", "trirv_vm")
+    if os.path.isfile(cvm_bin):
+        r = subprocess.run([cvm_bin, "--target", "tri_rv20e"], capture_output=True, text=True, timeout=10)
+        check("CVM 非 40G 目标明确拒绝", r.returncode == 2 and "尚未实现" in r.stderr,
+              "rc=%d" % r.returncode)
+        r = subprocess.run([cvm_bin, "--target", "TriRV40G"], capture_output=True, text=True, timeout=10)
+        check("CVM 接受 40G 目标", r.returncode == 1 and "用法:" in r.stderr,
+              "rc=%d" % r.returncode)
+        r = subprocess.run([cvm_bin, "--target", "no_such_target"], capture_output=True, text=True, timeout=10)
+        check("CVM 未知目标拒绝", r.returncode == 1 and "未知目标" in r.stderr,
+              "rc=%d" % r.returncode)
 
     for p in profiles:
         should = p.id == "tri_rv40g"

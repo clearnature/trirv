@@ -27,6 +27,7 @@
 #include <math.h>
 #include <signal.h>
 #include "../../float/float.h"  /* F 扩展：TF 三进制浮点（P2）；vm/c/vm.c → 仓库根/float/float.h */
+#include "cvm_targets.h"        /* 由 isa/gen_cvm_targets.py 从 isa/targets 生成 */
 
 /* S2.1 宿侧 out-of-band telemetry（默认关；env TRV_VM_TELEMETRY=<path> 时启用）。
  * 只读 v->brk_ptr / SYS_BRK；负 a0 相位哨兵 -1/-2/-3 不改变 guest 状态
@@ -2490,12 +2491,36 @@ static void vm_init(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_data,s
 }
 
 /* ---------------- CLI ---------------- */
-static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线程数] [-m 步数] [-s] [-o 地址] <prog.trv> [stdin文件] [-- guest参数...]\n"
+static const CvmTargetSpec *cvm_find_target(const char *name){
+    if(!name) return NULL;
+    for(size_t i=0;i<CVM_TARGET_COUNT;i++){
+        if(!strcmp(CVM_TARGETS[i].id,name)||!strcmp(CVM_TARGETS[i].name,name)) return &CVM_TARGETS[i];
+    }
+    return NULL;
+}
+static int cvm_select_target(const char *name){
+    const CvmTargetSpec *t=cvm_find_target(name);
+    if(!t){
+        fprintf(stderr,"CVM: 未知目标 %s。已知目标：",name?name:"(null)");
+        for(size_t i=0;i<CVM_TARGET_COUNT;i++) fprintf(stderr,"%s%s(%s)",i?", ":"",CVM_TARGETS[i].id,CVM_TARGETS[i].name);
+        fprintf(stderr,"\n");
+        return 1;
+    }
+    if(!t->vm_available||t->xlen_trit!=XLEN||t->word_trytes!=8||t->nreg!=NREG){
+        fprintf(stderr,"CVM: 目标 %s（%s）尚未实现：当前 CVM 仅有 TriRV40G 蓝本（XLEN=40/word=8 tryte/NREG=32）；"
+                "该目标 xlen=%d word=%d tryte nreg=%d status=%s。\n",
+                t->id,t->name,t->xlen_trit,t->word_trytes,t->nreg,t->status);
+        return 2;
+    }
+    return 0;
+}
+static void usage(const char *p){fprintf(stderr,"用法: %s [--target id|规范名] [-n 次数] [-t 线程数] [-m 步数] [-s] [-o 地址] <prog.trv> [stdin文件] [-- guest参数...]\n"
+    "  --target  Profile 目标（默认 %s；当前仅 TriRV40G 可执行）\n"
     "  -s  共享内存 SMP 模式：所有实例共享同一内存与原子锁\n"
     "  -a  AMP 模式：N 实例各持私有内存 + mailbox/共享窗，单步轮转调度\n"
     "  -m  最大执行步数（默认 120000000；40-trit guest limb 2^16 重校，原 50M）\n"
     "  -o  运行后把该 tryte 地址的 8-tryte word 以 8 字节写到 stdout\n"
-    "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
+    "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p,CVM_DEFAULT_TARGET);}
 static void trv_tele_dump(VM *v, long total_steps)
 {
     const char *tp;
@@ -2526,8 +2551,14 @@ int main(int argc,char**argv){
     { const char *tp0 = getenv("TRV_VM_TELEMETRY"); trv_tele_on = (tp0 && tp0[0]) ? 1 : 0; }
     int repeat=1,nthreads=0,argi=1,shared=0,amp_mode=0,outaddr=-1;
     long max_steps=120000000;
+    const char *target=CVM_DEFAULT_TARGET;
     while(argi<argc&&argv[argi][0]=='-'){
-        if(!strcmp(argv[argi],"-n")){repeat=atoi(argv[++argi]);argi++;
+        if(!strcmp(argv[argi],"--target")){
+            if(argi+1>=argc){fprintf(stderr,"--target 需要参数\n");return 1;}
+            target=argv[++argi];argi++;
+        }
+        else if(!strncmp(argv[argi],"--target=",9)){target=argv[argi]+9;argi++;}
+        else if(!strcmp(argv[argi],"-n")){repeat=atoi(argv[++argi]);argi++;
             if(repeat<1){fprintf(stderr,"-n 必须 ≥1\n");return 1;}}
         else if(!strcmp(argv[argi],"-m")){max_steps=atol(argv[++argi]);argi++;
             if(max_steps<1){fprintf(stderr,"-m 必须 ≥1\n");return 1;}}
@@ -2541,6 +2572,7 @@ int main(int argc,char**argv){
             if(outaddr<0){fprintf(stderr,"-o 必须 ≥0\n");return 1;}}
         else break;
     }
+    { int trc=cvm_select_target(target); if(trc) return trc; }
     if(argi>=argc){usage(argv[0]);return 1;}
     uint8_t *segmem=calloc(1,MEMSZ);
     Inst *prog=NULL;int nprog=0;

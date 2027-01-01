@@ -52,6 +52,7 @@ cpu = vm.create_vm("tri_rv40g", program)
 
 - 目标事实/契约只有一份（`isa/targets`）；语言实现独立（`vm/py` 参考、`vm/c` 高性能），不得在语言目录复制 profile 常量或彼此混放。
 - CVM 源码已独立到 `vm/c/`（`vm/c/vm.c` 等），以高性能宿主模式构建；当前仍是 TriRV40 蓝本，C target 抽象/Profile 绑定后续 P1 任务。
+- CVM 的 7 Profile 目标表由 `isa/gen_cvm_targets.py` 生成到 `vm/c/cvm_targets.h`，`vm/bin/trirv_vm --target <id|规范名>` 当前只放行 TriRV40G；其余目标明确 `exit 2`，未知目标 `exit 1`。
 - 多语言结构参考 sov-math：每语言独立目录 + 共享目标契约 + golden/双 VM 差分；不直接复用其 GF(3) 数学库作为 TriRV ISA 语义。
 - 未实现的 Profile 目录只挂配置/入口/README/测试占位；不得伪报软件矩阵通过。
 - 目标字段中规范未冻结的值显式写 `None`/`pending_fields`（如 TriRV20-MCU 的寄存器数）。

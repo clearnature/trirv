@@ -61,7 +61,7 @@ tests/targets/<id>/...        # 仅该 Profile 的软件矩阵/负例/ABI 测试
 - 语言实现（当前 `vm/py`、`vm/c`）不得新增 `if profile == TriRV40...` 或硬编码的 40-trit/8-tryte/32-GPR；Profile 差异只能通过 TargetSpec/ProfileSpec 与 `vm/targets/<id>`/语言目标适配层注入。
 - `vm/vm.py` 现为 **TriRV40 兼容入口**（re-export `vm/py/vm.py`）；CVM 源码为 `vm/c/vm.c`（仍是 TriRV40 蓝本，CVM target 化待后续）。构建产物 `vm/bin/trirv_vm` 是兼容输出路径，不位于 `vm/c/`。
 - TRV1 槽制 / TRV2 流制是**封装格式**，归语言实现层（当前 `vm/py`、`vm/c`）；不能把“格式模式”当成“家族目录”。7 个 Profile 才是一级命名/隔离边界。
-- **当前状态（2027-01-01，P1-6 第一批后）**：已建立 `isa/targets/<7 id>/`、`vm/targets/<7 id>/`、`vm/core/`、`vm/py/`、`vm/c/`、`tests/targets/<7 id>/`；Python 引擎在 `vm/py/vm.py`（`vm/vm.py` 兼容）；CVM 源码整体在 `vm/c/`；仅 `tri_rv40g` 可绑定现有 TriRV40 子集；其余 6 个 Profile 显式 `planned`（调用 `VM(...)` 抛 `ProfileNotImplementedError`）。**不是 7 家族混放，但引擎尚未按 20/80/320/640 参数化，CVM 尚未目标化**；这两项仍是 P1 后续。
+- **当前状态（2027-01-01，P1-6 第一批后）**：已建立 `isa/targets/<7 id>/`、`vm/targets/<7 id>/`、`vm/core/`、`vm/py/`、`vm/c/`、`tests/targets/<7 id>/`；Python 引擎在 `vm/py/vm.py`（`vm/vm.py` 兼容）；CVM 源码整体在 `vm/c/`；CVM 已接入由 `isa/targets` 生成的 `vm/c/cvm_targets.h` 与 `--target` 目标门禁（仅 TriRV40G 可执行，其余明确拒绝）。仅 `tri_rv40g` 可绑定现有 TriRV40 子集；其余 6 个 Profile 显式 `planned`（调用 `VM(...)` 抛 `ProfileNotImplementedError`）。**不是 7 家族混放，但引擎尚未按 20/80/320/640 参数化，CVM 可执行目标化尚未完成**；这两项仍是 P1 后续。
 
 ### D-61-B 软件仿真矩阵先行（低成本、可先拿数据）
 
