@@ -37,8 +37,8 @@
 | **CR-14** | §6.6/F9/F10：T-PACK 5-trit↔1 byte；“非法字节 243..255 必须触发陷阱” | `vm/c/vm.c:1988-1989` TPACK/TUNPACK 按方案 C 的算术实现；默认 VM **不 trap**；`ADR-40` D1/D2：写规范化、读逐 tryte `%243`（243→0…255→12）；`TRV_AUDIT_CANONICAL` 审计构建命中 243..255 才 exit125（`tests/audit_canonical.py`）；`ternary-abi-minimal.md` D1 亦选择归一化。**另：按 TPACK 公式，其 243 个输出中 13 个落在 ≥243（243..255），补集 13 个空洞字节为 `1,20,40,60,79,99,119,138,158,178,197,217,237`；TUNPACK 对 0..255 全部有定义、不 trap** | 修订版 §6.6 改写为现行/ADR-40；trap 提案标待拍板（D-04），并指出 TPACK 输出与“非法字节”的冲突 |
 | **CR-15** | §9.1 缺失列表包含 `mhartid`；`misa` 说必须补 | `vm/c/vm.c:1132`：CSR `0xF14` 只读返回 `core_id`（ADR-23②），`tests/amp_e2e.py` 有覆盖；`misa` 确实无；`mcycle`/`minstret`/`mvendorid`/`marchid`/`mimpid` 等也无（`csr_valid` 仅 8 个 CSR + 特判 mtime/mtimecmp/mhartid） | 修订版 §9.1 把 `mhartid` 移出缺失；`misa` 标未实现/待补（F13、D-06） |
 | **CR-16** | §9.1：`mtime=0xB01`、`mtimecmp=0xB02`（无冲突提示） | 代码/isa.CSR 确实用 2817/2818；但 RISC-V 标准 `minstret=0xB02`（`mcycle=0xB00`），`mtime` 在 CLINT MMIO、`time` CSR 是 `0xC01`；`docs/DECISIONS.md` ADR-24 自述“取相邻空号” | 修订版 §9.1 标注冲突，待迁 MMIO/私有区（D-05）；不改代码 |
-| **CR-17** | §2.4/§3.2：`rd/rs1/rs2` 32..80 必须触发非法指令 | 规范目标；实现：C VM 仅 `rd>31` 且仅 R/I/U/J 检查（`vm/c/vm.c:338-342`）；`rs1/rs2` 多数路径直接 `v->reg[rs]`（如 1857 起）未见校验；PyVM `rd>=32` 检查（豁免 S/B）但 `rs1/rs2>=32` 钳制为 0（`vm/py/vm.py:771-784`），不 trap | 修订版 §2.4 标为实现缺口；契约审查 D-07 |
-| **CR-18** | §7：TC 子格式 6 个（0..5）；未提无效子格式；§2.4 称未定义组合必须非法指令 | `vm/c/vm.c` `OP_TC` 只处理 sf=0..5，sf 6/7/8 无动作（不是 trap）；`vm/py/vm.py:_exec_c` 仅 0..5（同样无 trap） | 修订版 §7 标为缺口（D-07） |
+| **CR-17** | §2.4/§3.2：`rd/rs1/rs2` 32..80 必须触发非法指令 | **2027-01-01 已修（D-07）**：CVM `decode_one` 按格式检查 R/I/S/B 合法寄存器字段；PyVM `step` 同步按格式检查；I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 仍按立即数片段处理。`tests/vm_illegal_d07.py` 双 VM 27 PASS。 | 已关闭；保留跨 VM 回归锁 |
+| **CR-18** | §7：TC 子格式 6 个（0..5）；未提无效子格式；§2.4 称未定义组合必须非法指令 | **2027-01-01 已修（D-07）**：CVM `decode_one` 的 TC 路径与 PyVM `step` 的 TC 分支对 sf 6/7/8 触发 `CAUSE_ILLEGAL_INSTRUCTION`；sf 0..5 行为不变。`tests/vm_illegal_d07.py` 27 PASS。 | 已关闭 |
 | **CR-19** | §9.2 列 `CAUSE_ILLEGAL_TRYTE`、`CAUSE_ILLEGAL_2BT`、`CAUSE_LOAD_MISALIGNED`、`CAUSE_STORE_MISALIGNED`、`CAUSE_ECALL_M` 等 | 当前仅实现/使用：`CAUSE_ILLEGAL=2`、`CAUSE_BREAKPOINT=3`、`CAUSE_ECALL_U=11`、`CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`vm/c/vm.c:79-85`、`isa/isa.py:105-108`）；无 misalign/hole/2bt trap；M 态 ECALL 直连 `syscall_vm`，无 `CAUSE_ECALL_M` | 修订版 §9.2 只列已实现；其余标“未实现” |
 | **CR-20** | §4.5：未对齐访问触发 `LOAD/STORE_MISALIGNED`；§4.5 又写 LB/LH 可自由对齐 | 当前 `load_word_nl`/`load_tryte` 无对齐检查（`vm/c/vm.c:1214-1268` 等）；无 misaligned 异常；草稿自身前后矛盾 | 修订版 §4.5 标未实现/待拍板；不改 VM |
 | **CR-21** | §6.2：`aq/rl` 必须按 RISC-V A 扩展定义 | `isa.INST` A 指令只有 funct/funct2 编码（`LRW`/`SCW`/`AMO*`），无 aq/rl 位；VM 用共享锁/version 维护保留，无 RISC-V A 内存序位语义（`vm/c/vm.c:1447-1478`、`vm/py/vm.py:lr_valid`） | 修订版 §6.2 标未实现（D-09） |
@@ -111,7 +111,7 @@
 | **D-04** | 空洞字节/非法 tryte 策略 | 现行 ADR-40 D1/D2：写规范化、读逐 tryte `%243`（不 trap），审计构建仅诊断 exit125；草稿 F9/F10 要求 `243..255` 与 `2b=11` **必须陷阱**（`CAUSE_ILLEGAL_TRYTE` 等未实现） | 变更会破坏既有 ABI D1/ADR-40；需单独 ADR 与测试矩阵；注意 TPACK 输出包含 ≥243 值（CR-14），不能只改 trap 句而不定义分层 |
 | **D-05** | `mtime/mtimecmp` 地址 | 现行：`mtime=0xB01`、`mtimecmp=0xB02`（ADR-24）；RISC-V `0xB02=minstret` 冲突，`mtime` 非标准 CSR | 需迁移（CLINT/MMIO 或私有 CSR 区间如 0x1000+ 或 0x800+ 与标准表不撞）；同步改 `isa.py`、`vm.c/vm.py`、固件/tests/DECISIONS；不得静默改 |
 | **D-06** | `misa` 与计数器/身份 CSR | 当前无 `misa`、`mcycle`、`minstret`、`mvendorid` 等；`mhartid` 已有；`misa` 位置 0x301 | 决定 v1.0 是否要求 `misa`；若要求，需定义扩展位/ MXL 编码并实现；`mcycle`/`minstret` 与 `mtime` 迁移宜同一批处理；注意 0xB02 被占 |
-| **D-07** | 非法指令完整性 | C VM 仅 `rd>31`（R/I/U/J）；`rs1/rs2>=32` 未校验/可能越界；PyVM 把 rs 钳 0（非 trap）；TC 子格式 6..8 无 trap | 需统一规范与两 VM：建议（i）对 R/I/S/B 的合法寄存器字段 `>=32` 陷阱，（ii）TC sf 6..8 trap，（iii）补跨 VM 测试；属代码批次，先补规范条款 |
+| **D-07** | 非法指令完整性 | **2027-01-01 已实现**：CVM/PyVM 对 R/I/S/B 合法寄存器字段 `>=32` 与 TC sf 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段不误判；`tests/vm_illegal_d07.py` 27 PASS | 已关闭（代码+测试落盘） |
 | **D-08** | 草稿 §4.5 的 misaligned 异常 | 当前无对齐检查/无 `CAUSE_LOAD_MISALIGNED`/`STORE_MISALIGNED`；草稿自相矛盾 | 决定“无对齐要求”还是新增异常；若新增需 VM + 编译器 + 测试；建议先声明当前无检查，不要写成已实现 |
 | **D-09** | A 扩展 `aq/rl` | 当前无 aq/rl 位/语义；仅 LR/SC 预留与共享锁 | 要么加编码位与语义（需 A 扩展契约/测试），要么在规范中明确“不实现 aq/rl，内存序为 VM 模型”；草稿“必须按 RISC-V”目前不成立 |
 | **D-10** | `sp` 8-tryte 对齐 / 栈 ABI | 草稿要求 8 对齐；当前 framesize 含 `spill`（可为非 8 倍数），不保证；仅 VLA 8 对齐 | 要么在编译器帧对齐补齐并按 ABI 测试，要么明确无对齐要求；需与 ABI 文档统一 |
@@ -128,7 +128,7 @@
 | D-04 | v1.0 冻结 ADR-40：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0。|
 | D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；推荐 ACLINT MTIMER MMIO，过渡可私有 CSR `0x1000..0x1115`；`0xB00=mcycle`、`0xB02=minstret` 归位；补 `time=0xC01`。当前代码未迁（实现缺口）。|
 | D-06 | v1.0 **至少补 `misa=0x301`**（扩展发现唯一入口；按 §11 二进制位图）；`mcycle/minstret/vendor id` 等后续批次；当前 `misa` 缺失。|
-| D-07 | **v1.0 修 Bug**：C VM `rs1/rs2>=32` 与 TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`（当前 C VM/PyVM 未达/不一致；代码待修）。|
+| D-07 | **v1.0 修 Bug（2027-01-01 已实现）**：C VM/PyVM 对 `rs1/rs2>=32` 与 TC 子格式 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；双 VM 回归 `tests/vm_illegal_d07.py` 27 PASS。|
 | D-08 | v1.0 **维持现行**（不报 misaligned 异常）；v2.0 讨论。|
 | D-09 | v1.0 明确记录“**单核——`aq/rl` 未实现**”；多核版本再实现。|
 | D-10 | v1.0 冻结现行：栈向**高**地址生长；`sp` 不强制 8 对齐（只 VLA 显式 8 对齐；改方向会破坏栈帧代码）。|
@@ -150,7 +150,7 @@
 ## 5. 下一步
 
 - **D-13 已拍板 A**：槽制下 TC 保留（语法兼容），规范明确无压缩收益；编译器推荐槽制 TI/流制 TC；B/C 不采用。后续实现批次按 A 落 `isa.py`/生成器/测试（本轮纯 docs）。
-- **代码实现批次**（等用户安排；本轮硬边界纯 docs）：D-07 Bug（`rs1/rs2>=32`、TC sf6..8 非法陷阱）→ D-06 `misa=0x301` → D-05 `mtime/mtimecmp` 迁移与计数器/`time` 归位 → D-03 流制 12-tryte 包对齐（G-06）→ 生成器/文档同步；S/H/PMP/AIA 等留 v2.0。
+- **代码实现批次**：D-07 Bug 已于 2027-01-01 修复；余下 D-06 `misa=0x301` → D-05 `mtime/mtimecmp` 迁移与计数器/`time` 归位 → D-03 流制 12-tryte 包对齐（G-06）→ 生成器/文档同步；S/H/PMP/AIA 等留 v2.0。
 - **规范同步**：实现前先更新 `isa/isa.py` 真源与测试，再同步 `isa/gen_isa_h.py` 与 `tri-isa.h`；`csr_defs.py`/`priv_defs.py` 当前不存在，若建立则同批登记。
 - **非阻塞记录**：文档漂移清理（`ternary-isa-design.md` 旧 45-trit 残留、`ADR-01-v2` 计数）已在 2027-01-01 做过关键修正，余下为历史叙述清理，不阻塞 D-13/代码批次。
 
@@ -174,4 +174,4 @@
 
 ---
 
-**一句话（2027-01-01 判决后）**：ISA 规范已按实现核对/修正；D-01..D-12 已判决并落盘（完整特权规范 + M/U-only 实现范围、二进制 CSR 布局、槽制 4/流制精确命中 + TRV2 可选 12-tryte 包契约、ADR-40 冻结、mtime 迁移、`misa`、D-07 Bug、单核 `aq/rl`、栈 ABI 等）；**D-13 已拍板 A（槽制 TC 保留、无压缩、编译器推荐槽制 TI/流制 TC）**。本轮只落文档，未改源码。
+**一句话（2027-01-01 判决后）**：ISA 规范已按实现核对/修正；D-01..D-12 已判决并落盘（完整特权规范 + M/U-only 实现范围、二进制 CSR 布局、槽制 4/流制精确命中 + TRV2 可选 12-tryte 包契约、ADR-40 冻结、mtime 迁移、`misa`、D-07 Bug、单核 `aq/rl`、栈 ABI 等）；**D-13 已拍板 A（槽制 TC 保留、无压缩、编译器推荐槽制 TI/流制 TC）**。D-07 已实现并通过双 VM 回归；其余代码项仍按后续批次推进。

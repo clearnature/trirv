@@ -182,6 +182,7 @@ SUITES = [
     ("test_isa_completeness.py",  "ISA 完整性 86 项",        False, None),  # 仓库根（目录重组后路径）
     ("vm_target_layout.py", "VM 7 Profile 目录/命名/绑定契约", False, None),
     ("vm_target_matrix.py", "VM 目标矩阵最小闭环（PyVM/CVM 对拍）", False, None),
+    ("vm_illegal_d07.py", "VM D-07 非法寄存器/TC子格式陷阱", False, None),
     ("tdd_contract.py",     "契约测试（TDD 89 项）",    False, None),
     ("tritlogic_e2e.py",    "AND/OR/XOR 逐 trit 锁定",  False, None),
     ("atomic_e2e.py",       "C11 _Atomic 全语义差分（M6 第一刀）", False, None),

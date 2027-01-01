@@ -139,8 +139,8 @@
 - `x0` 硬连 0：C VM 每步末 `v->reg[0]=0`（`vm/c/vm.c:2025`）；PyVM 每步末 `self.regs[0]=0`（`vm/py/vm.py:1135-1136`）。
 
 **与草稿的偏差/缺口（待补实现或待裁决）**：
-- 草稿写“`rd/rs1/rs2` 32..80 必须触发非法指令”。**C VM 目前只检查 `rd`（且仅 R/I/U/J 格式）；`rs1/rs2` 未见越界校验**，多数执行路径直接 `v->reg[rs1]` 索引（如 `vm/c/vm.c:1857` 起）；PyVM 则把 `rs1/rs2>=32` 钳制为 0，而不是陷阱（`vm/py/vm.py:782-783`）。两台 VM 行为不一致；D-07 裁定这是 Bug，v1.0 必须修：`rd/rs1/rs2` 落在 32..80 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`（当前 C VM/PyVM 均未达；代码待修）。
-- **TC 无效子格式 6/7/8**：C VM 的 `OP_TC` 分支只处理 sf=0..5，其余无动作（不是陷阱）；PyVM 同样无对应陷阱（`vm/py/vm.py:_exec_c` 仅 if/elif 0..5）。草稿“未定义 funct 必须陷阱”对 TC 子格式**未实现**；D-07 裁定这是 Bug，v1.0 必须修（TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`；代码待修）。
+- **D-07 合法寄存器字段检查（已实现，2027-01-01）**：CVM 与 PyVM 均按指令格式检查合法寄存器字段；R 检查 `rd/rs1/rs2`，I 检查 `rd/rs1`，S/B 检查 `rs1/rs2`，U/J 检查 `rd`；落在 32..80 触发 `CAUSE_ILLEGAL_INSTRUCTION`。I 的 `rs2`、S/B 的 `rd`、U/J 的 `rs1/rs2` 是立即数片段，不按寄存器检查，且执行索引前仍钳到 0。回归：`tests/vm_illegal_d07.py`（27 PASS）。
+- **TC 无效子格式 6/7/8（已实现，2027-01-01）**：CVM 在 `decode_one` 的 TC 路径、PyVM 在 `step` 的 TC 分支对 `subformat > 5` 触发 `CAUSE_ILLEGAL_INSTRUCTION`；sf 0..5 语义不变。回归：`tests/vm_illegal_d07.py`（27 PASS）。
 - 草稿写“opcode 17 待核查（保留）”：实际 opcode 17 = **PRIV**（`MRET/WFI`，`isa.py` INST 表）；已实现。
 
 ---
@@ -165,7 +165,7 @@
 
 - 编号与别名对齐 RISC-V x0–x31（`isa/isa.py`、`vm/py/vm.py` 头注）。
 - 寄存器宽度 = XLEN = **40 trit**；`x0` 写忽略已实现（见 §2.4）。
-- `rd/rs1/rs2` 的 32..80 保留：规范目标为非法指令；D-07 裁定为 v1.0 必须修复的 Bug，但**实现未完整覆盖**（见 §2.4）。
+- `rd/rs1/rs2` 的 32..80 保留：规范目标为非法指令；D-07 已于 2027-01-01 由 CVM/PyVM 共同修复（按格式校验，见 §2.4；`tests/vm_illegal_d07.py` 27 PASS）。
 - 另有浮点寄存器文件 `f0..f31`（`v->freg[32]`，存 TF40/TF20 raw）；浮点指令的 rd/rs 字段解释为 freg（见 §6.3）。`NREG=32` 对 GPR；浮点寄存器边界检查现状与 GPR 同样未在 C VM 完整覆盖（待契约审查补）。
 
 ---
@@ -351,7 +351,7 @@
   - `C-LWs`/`C-SWs`：以 `s0` 为基址的帧相对装载/存储（off7）。
   - `C-BEQ`/`C-BNE`：窗口寄存器与零比较，imm7 分支。
   - `C-J`：sf5，`t5=link`（0=J 不写回，1=JAL 写 x1）；imm9 为 9-trit 3 补码（±9841）；槽制单位槽距，流制单位 tryte delta；链接地址为下一条指令起点（流制 3、槽制 4 tryte）。
-- **无效子格式 6/7/8**：当前 C VM/PyVM 对 sf 6..8 没有处理（不 trap）；D-07 裁定为 Bug，v1.0 必须修（应触发 `CAUSE_ILLEGAL_INSTRUCTION`；代码待修）。
+- **无效子格式 6/7/8**：D-07 已于 2027-01-01 修复；CVM/PyVM 对 sf 6..8 触发 `CAUSE_ILLEGAL_INSTRUCTION`（`tests/vm_illegal_d07.py` 27 PASS），sf 0..5 行为不变。
 - **JALR 与 IALIGN**：TC 与全宽混排时流制步长 3/4 tryte；当前流制 JALR 要求精确命中指令起点（未命中停机），槽制向下取整到 4。D-03 裁定 v1.0 冻结现行；**12-tryte 取指/译码包是 TRV2 的可选契约（opt-in；4 TC 或 3 TI，不混用），不是 4/3 混合指令的数学必然；槽制不适用**；方案 A（IALIGN=1 tryte、不取整）作为 v2.0 讨论（当前打包器未实现/未启用该可选包契约，实现缺口 G-06）。
 
 ### 7.1 TC 12-tryte 对齐包的算术与实现边界（D-03 核对注记）

@@ -323,6 +323,10 @@ static Inst decode_one(uint32_t raw) {
                          其余子格式（t5-7=r_s, t8-14=imm7）。 */
         in.op = OP_TC;
         in.funct2 = (uint8_t)field(raw, 3, 4);  /* 子格式 */
+        if (in.funct2 > 5) {                   /* D-07：仅 sf0..5 合法 */
+            in.op = OP_ILLEGAL;
+            return in;
+        }
         in.rd = field(raw, 5, 7);               /* rd_s / r_s */
         if (in.funct2 == 0) {                   /* C-ADDI v2：rs1_s 进 rs1 槽，imm4 进 imm */
             in.rs1 = (uint8_t)field(raw, 8, 10);     /* rs1_s（窗口索引） */
@@ -342,7 +346,13 @@ static Inst decode_one(uint32_t raw) {
      * 可取 0..80，越 32 界 → 非法指令陷入。审计实证：rd=40 静默写 freg[8]，
      * ≥64 写浮点常量/mem 头。B/S 的 rd 槽是立即数片段（exec 侧 rs1/rs2 钳制
      * 已覆盖），U/J 的 rs1/rs2 亦为立即数片段——均不在本检查范围。 */
-    if(rd>31&&(d->fmt=='R'||d->fmt=='I'||d->fmt=='U'||d->fmt=='J')){
+    if(rd>=NREG&&(d->fmt=='R'||d->fmt=='I'||d->fmt=='U'||d->fmt=='J')){
+        in.op=OP_ILLEGAL; return in;
+    }
+    /* D-07：合法寄存器字段的保留码（>=NREG）同样非法。
+     * I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 是立即数片段，不在此检查。 */
+    if(((d->fmt=='R'||d->fmt=='I'||d->fmt=='S'||d->fmt=='B')&&rs1>=NREG)||
+       ((d->fmt=='R'||d->fmt=='S'||d->fmt=='B')&&rs2>=NREG)){
         in.op=OP_ILLEGAL; return in;
     }
     in.op=d->code;
@@ -1851,7 +1861,7 @@ static inline void step(VM *v){
     if(v->halted||si<0){v->halted=1;return;}
     v->slot_hint=si+1;
     Inst *in=&v->prog[si];
-    int rd=in->rd,rs1=in->rs1<32?in->rs1:0,rs2=in->rs2<32?in->rs2:0;
+    int rd=in->rd,rs1=in->rs1<NREG?in->rs1:0,rs2=in->rs2<NREG?in->rs2:0;
     __int128_t imm=in->imm_s;              /* 带符号：加法/跳转/地址 */
     __uint128_t immu=in->imm_u;            /* 无符号位模式：按位运算 */
     __uint128_t immraw=in->imm_raw;        /* 原始字段：LUI */
@@ -2161,7 +2171,7 @@ static void vm_run_cg(VM *v, long max_steps){
     if (__builtin_expect(v->halted,0)) goto L_DONE;
     DBG_TICK(v,in,oldpc);
     if (__builtin_expect(v->halted,0)) goto L_DONE;
-    rd=in->rd; rs1=in->rs1<32?in->rs1:0; rs2=in->rs2<32?in->rs2:0;
+    rd=in->rd; rs1=in->rs1<NREG?in->rs1:0; rs2=in->rs2<NREG?in->rs2:0;
     imm=in->imm_s; immu=in->imm_u; immraw=in->imm_raw;
     goto *dispatch[in->op];
 
@@ -2186,7 +2196,7 @@ static void vm_run_cg(VM *v, long max_steps){
       v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4; \
       next_si=si+1; \
       next_pc=v->packed? v->offs[si+1] : oldpc+4; } \
-    rd=in->rd; rs1=in->rs1<32?in->rs1:0; rs2=in->rs2<32?in->rs2:0; \
+    rd=in->rd; rs1=in->rs1<NREG?in->rs1:0; rs2=in->rs2<NREG?in->rs2:0; \
     imm=in->imm_s; immu=in->imm_u; immraw=in->imm_raw; \
     goto *dispatch[in->op]; } while(0)
 #ifdef TRIRV_PREDICTED
