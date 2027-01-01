@@ -18,6 +18,7 @@ vm/c/vm.c                        # CVM 高性能引擎（TriRV40 蓝本；独立
 vm/c/README.md                   # CVM 构建/性能定位/目标化状态
 tests/targets/<id>/README.md     # 该 Profile 的独立矩阵预留目录
 tests/vm_target_layout.py        # 本批目录/命名/绑定/兼容契约测试
+tests/vm_target_matrix.py        # 最小 PyVM/CVM 退出对拍（当前仅 tri_rv40g）
 ```
 
 ## 用法
