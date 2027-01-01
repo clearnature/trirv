@@ -1067,7 +1067,8 @@ class VM:
             for j, d in enumerate(digs):
                 res += d * 3**(4 - j)   # d4->3^4, d0->3^0
             self.regs[rd] = res
-        elif name in ("LRW", "SCW", "AMOADD", "AMOSWAP", "AMOAND", "AMOOR", "AMOXOR", "AMOMIN", "AMOMAX"):
+        elif name in ("LRW", "SCW", "AMOADD", "AMOSWAP", "AMOAND", "AMOOR", "AMOXOR",
+                      "AMOMIN", "AMOMAX", "AMOMINU", "AMOMAXU"):
             # A 扩展：原子内存操作。rs1=地址寄存器，rs2=源值（LR 忽略），rd=返回值。
             addr = s(self.regs[rs1])
             if name == "LRW":
@@ -1089,7 +1090,9 @@ class VM:
                 elif name == "AMOOR":   new = self._tritwise("max", old, src)
                 elif name == "AMOXOR":  new = self._tritwise("xor", old, src)
                 elif name == "AMOMIN":  new = u(min(s(old), s(src)))
-                else:                   new = u(max(s(old), s(src)))  # AMOMAX
+                elif name == "AMOMAX":  new = u(max(s(old), s(src)))
+                elif name == "AMOMINU": new = min(old, src)
+                else:                   new = max(old, src)           # AMOMAXU
                 self._store_word(addr, new)
                 self.regs[rd] = old                # 返回旧值
                 self.lr_valid = False              # AMO 成功破坏其他核的保留(单核自清)

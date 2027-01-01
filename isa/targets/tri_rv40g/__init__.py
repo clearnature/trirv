@@ -15,6 +15,6 @@ PROFILE = ProfileSpec(
     privilege_modes=("M", "U"),
     implementation_status="partial",
     vm_available=True,
-    pending_fields=("A 缺 AMOMINU/AMOMAXU（当前 9 条 vs 规范表 TA(11)）", "PMP 未实现", "TF 缺项"),
-    notes="现有 VM 仅覆盖 TriRV40 子集；A 缺 AMOMINU/AMOMAXU、PMP 未实现、TF 缺项；不能声称完整 40G。",
+    pending_fields=("PMP 未实现", "TF 缺项"),
+    notes="现有 VM 覆盖 TriRV40 子集；A 已补齐 11 条（含 AMOMINU/AMOMAXU），PMP 未实现、TF 缺项；不能声称完整 40G。",
 )

@@ -160,7 +160,7 @@ check("AUIPC -1 = 3^13-1", isa.decode(out[0])["imm"] == 3**13 - 1)
 print("\n=== C. Python VM vs C VM 差分对照 ===")
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))     # 仓库根（经根目录符号链接调用时 abspath 不解引用）
 CVM = os.path.join(ROOT, "vm", "bin", "trirv_vm")                       # 与回归其余套件同一份，受构建管理
-CVM_DEPS = (os.path.join(ROOT, "vm", "vm.c"), os.path.join(ROOT, "float", "float.h"))
+CVM_DEPS = (os.path.join(ROOT, "vm", "c", "vm.c"), os.path.join(ROOT, "float", "float.h"))
 
 def ensure_cvm():
     """vm/bin/trirv_vm 缺失或比源码旧就重建（口径同 tests/run_all_tests.py）。

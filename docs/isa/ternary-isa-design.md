@@ -609,7 +609,7 @@ PyVM × C VM）；`fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` 与
 
 > **分配现状（以代码为唯一真相源，2027-01-01 核对）**：3-trit opcode 共 27 个槽位
 > （0..26），已用 **24 个**（0–23，23 = TC 压缩），余 3 个（24–26）预留。
-> 明细见 `isa.py` 的 `OPCODE` / `INST` 表，当前共 **109 条指令编码**（含 TF20 `.S` 档与 6 条高区 Zicsr 别名）。
+> 明细见 `isa.py` 的 `OPCODE` / `INST` 表，当前共 **111 条指令编码**（含 TF20 `.S` 档与 6 条高区 Zicsr 别名）。
 > 校验：`python3 -c "import sys;sys.path.insert(0,'isa');import isa;print(len(isa.INST))"` → `109`。
 >
 > 漂移记档（2026-11-23）：旧版把 19–26 整段标"保留（TC）"——F 扩展（P2）
@@ -768,7 +768,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 设计文档与代码已对齐，`isa.py`（编码真源）、`trirv_vm.py`（Python VM）、
 `vm.c`（C VM）、`asm.py`（汇编器）四者一致。要点：
 
-- **指令编码**：`INST` 共 109 条编码（TI/TT/M/A/Zicsr/PRIV/F/T-PACK/T-LIT 全扩展，以 `isa/isa.py` 为准；2027-01-01 核对），全部
+- **指令编码**：`INST` 共 111 条编码（TI/TT/M/A/Zicsr/PRIV/F/T-PACK/T-LIT 全扩展，以 `isa/isa.py` 为准；2027-01-01 核对），全部
   encode→decode 往返自洽。`EBREAK` 用 `funct=1`（t7..t8）区分，不占用与 imm 高位
   重叠的 funct2 区；`TSEXT` 落为 `opcode=11,funct=2` 的单操作数 R 型指令。
 - **SRA/SRAI**：定义为有符号值 ÷ 3^sh **向零取整**（与 DIV 及 C VM `divmod_word`

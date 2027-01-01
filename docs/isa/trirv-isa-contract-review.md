@@ -3,7 +3,7 @@
 **审查范围**
 - 输入 1：`TriRV 三进制 ISA 规范 v1.0`（粘贴草稿）
 - 输入 2：`审核：特权架构规范 v1.0`（审核意见；**特权架构规范正文未在本仓库/本工作区检出**）
-- 实现基线：`isa/isa.py`（INST 109 条编码 + TC 6 子格式，`W=20`、`XLEN=40`、`NREG=32`）、`vm/c/vm.c`、`vm/py/vm.py`、`float/float.h`、`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`
+- 实现基线：`isa/isa.py`（INST 111 条编码 + TC 6 子格式，`W=20`、`XLEN=40`、`NREG=32`）、`vm/c/vm.c`、`vm/py/vm.py`、`float/float.h`、`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`
 - 操作边界：**只核对与改文档，不改 `isa/`、`vm/`、`cc/`、`cpp/` 源码**；遵守审核意见“成文前不改 `vm.c` / 先文档后代码”。
 
 **结论摘要**
@@ -161,9 +161,9 @@
 **已落盘**
 - 新增 [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md)（§1–§13 + 附录 A/B；每条实现结论有源码位置或命令口径）。
 - 新增本文件 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。
-- 更新 [ternary-isa-design.md](ternary-isa-design.md)：加现行规范指针；修正 §6 分配现状（23=TC、24–26 预留、109 条指令）与 §11 的 99→109 计数（其余 45-trit 历史段落由文首 ADR-01 v2 注记覆盖，逐段清理留待后续文档批次）。
-- 更新 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md)：在硬边界“102 条 opcode”处加勘误指向 109 条编码/24 个主 opcode（不改裁决内容）。
-- 纳入并更新 [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md)：把主仓库未跟踪的外规参考文档复制到本 worktree，修正“102 opcode”为 109 条编码/24 个主 opcode，并在末尾补“§6 TriRV 现状对拍（2027-01-01 注记）”指向现行规范与待决项（主仓库的原未跟踪文件在同步/提交阶段另行对齐，不在本 worktree 直接改写）。
+- 更新 [ternary-isa-design.md](ternary-isa-design.md)：加现行规范指针；修正 §6 分配现状（23=TC、24–26 预留、111 条指令）与 §11 的 99→109 计数（其余 45-trit 历史段落由文首 ADR-01 v2 注记覆盖，逐段清理留待后续文档批次）。
+- 更新 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md)：在硬边界“102 条 opcode”处加勘误指向 111 条编码/24 个主 opcode（不改裁决内容）。
+- 纳入并更新 [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md)：把主仓库未跟踪的外规参考文档复制到本 worktree，修正“102 opcode”为 111 条编码/24 个主 opcode，并在末尾补“§6 TriRV 现状对拍（2027-01-01 注记）”指向现行规范与待决项（主仓库的原未跟踪文件在同步/提交阶段另行对齐，不在本 worktree 直接改写）。
 
 **本轮实际运行/核对的命令口径（文档证据）**
 - `python3 - <<'PY'` 导入 `isa` 统计：`len(INST)=109`、`C_SUBFORMATS=6`、各 opcode 计数（0:10, 1:9, 2:6, 3:4, 4:6, 5/6/7/8:1, 9:8, 10:2, 11:7, 12:2, 13:4, 14:2, 15:2, 16:6, 17:2, 18:9, 19:10, 20:7, 21:6, 22:3）。

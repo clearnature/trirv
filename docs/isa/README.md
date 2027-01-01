@@ -9,7 +9,7 @@
 
 | 文档 | 定位 | 状态 |
 |---|---|---|
-| [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md) | TriRV 三进制 ISA 规范 v1.0（核对修订版：opcode、字段、语义、浮点、CSR、ABI） | **现行草案**；与 `isa.py`（109 条编码 + TC 6 子格式）核对 |
+| [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md) | TriRV 三进制 ISA 规范 v1.0（核对修订版：opcode、字段、语义、浮点、CSR、ABI） | **现行草案**；与 `isa.py`（111 条编码 + TC 6 子格式）核对 |
 | [trirv-isa-contract-review.md](trirv-isa-contract-review.md) | ISA 草案/特权规范审核的契约审查、源码偏差、D-01..D-12 待决表 | **现行审查记录**；D 项未拍板前不得当作已实现契约 |
 | [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md) | RISC-V 官方 v20260120 外部规范参考、TriRV 对标分类与现状注记 | 外部参考（不修改 TriRV 契约） |
 | [ternary-isa-design.md](ternary-isa-design.md) | 早期 ISA 设计记录（含历史 45-trit 叙述；文首有现行规范指针） | **设计/历史记录**；现行以 `trirv-isa-spec-v1.0.md` 为准 |

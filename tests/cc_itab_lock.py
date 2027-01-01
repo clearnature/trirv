@@ -292,7 +292,7 @@ def main():
     check("E 已删的 SEQ 被 find_inst 硬失败接管（rc=%d）" % r.returncode, r.returncode == 3)
     check("E SEQ 硬失败不留产物", not os.path.exists(seqout))
 
-    # ---------- G. FIX-ISA-PORT-02a：AUIPC + A 扩展 9 条——编得出、编码对、字段不换位 ----------
+    # ---------- G. FIX-ISA-PORT-02a：AUIPC + A 扩展 11 条——编得出、编码对、字段不换位 ----------
     # 只验「表里有这一行」不够。A 扩展的字段语义是 rs1=地址、rs2=源值、rd=旧值，
     # 与普通 R 型 `op rd, rs1, rs2` **相反**；一旦套用通用路径，编出来的字 VM 认得、
     # 也能解码，但读写的是错地址（比编不出来危险得多）。所以这里不看集合，看**解码回来的字段**。
@@ -306,6 +306,8 @@ def main():
         ("AMOXOR",  (18, 1, 4), 18, 20, 19),
         ("AMOMIN",  (18, 1, 5), 21, 23, 22),
         ("AMOMAX",  (18, 1, 6), 24, 26, 25),
+        ("AMOMINU", (18, 1, 7), 27, 29, 28),
+        ("AMOMAXU", (18, 1, 8), 30, 25, 26),
     ]
 
     def probe_isa(cc_bin, tag):
@@ -600,7 +602,7 @@ def main():
         red("从 ITAB 删 AUIPC（02a 补的又漏回去）",
             base.replace('    {"AUIPC",8,0,0,3},\n', ''),
             lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
-        red("从 ITAB 删 AMOMAX（A 扩展 9 条缺 1）",
+        red("从 ITAB 删 AMOMAX（A 扩展 11 条缺 1）",
             base.replace(',{"AMOMAX",O_ATOMIC,1,6,0}', ''),
             lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
 

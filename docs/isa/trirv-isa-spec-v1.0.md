@@ -2,7 +2,7 @@
 
 状态：草案 v1.0（2027-01-01 对照 `isa/isa.py` / `vm/c/vm.c` / `vm/py/vm.py` / `float/float.h` 核对后的修订版）
 定位：自定义三进制 ISA，**非 RISC-V 二进制兼容实现**；基础整数语义参考 RV32I v2.1.0，扩展语义按三进制重定义。
-单一真源：实现以 [isa.py](../../isa/isa.py) 为准（`W=20`、`XLEN=40`、`NREG=32`、`INST` 109 条编码、TC 6 子格式）；参数以 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md) 为准。
+单一真源：实现以 [isa.py](../../isa/isa.py) 为准（`W=20`、`XLEN=40`、`NREG=32`、`INST` 111 条编码、TC 6 子格式）；参数以 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md) 为准。
 核对方式与偏差证据见 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。本次只改文档，不改 `vm/`、`isa/`、`cc/` 源码。
 > **2027-01-01 D 判决**：D-01..D-12 已记录在契约审查；完整特权架构见 [trirv-privileged-spec-v1.0.md](../trirv-privileged-spec-v1.0.md)（v1.0 实现仍 M/U-only）。
 
@@ -278,7 +278,7 @@
 `MUL, MULH, MULHSU, MULHU`（13）、`DIV, DIVU`（14）、`REM, REMU`（15）。
 语义见 §4.4；除零按当前 VM 停机 exit 136（不是 RISC-V 结果值）。无 `*W` 指令（单档 40-trit 宽度）。
 
-### 6.2 TA（原子，9 条，opcode 18）
+### 6.2 TA（原子，11 条，opcode 18）
 
 `LRW, SCW, AMOADD, AMOSWAP, AMOAND, AMOOR, AMOXOR, AMOMIN, AMOMAX`。
 
@@ -474,7 +474,7 @@
 | `15` | REM-EXT | REM/REMU |
 | `16` | ZICSR 低区 | 6 条 Zicsr |
 | **`17`** | **PRIV** | **MRET/WFI（已实现；草稿“待核查”为误）** |
-| `18` | ATOMIC | 9 条（缺 AMOMINU/AMOMAXU） |
+| `18` | ATOMIC | 11 条 |
 | `19` | F-ARITH | 10 条编码（TF40 与 TF20 两档） |
 | `20` | F-MEM/转换 | 7 条编码（FLW/FSW/FCVT） |
 | `21` | F-CMP | 6 条编码 |
@@ -497,7 +497,7 @@
 |---|---|---|---|---|
 | **TriRV20E**（可选） | 20 | TI-E（16 GPR）+ TM + TT + M/U + PMP | 极小面积 MCU/协处理器 | **规划（未实现）**；当前 `NREG=32`、`XLEN=40` 硬编码，无 TI-E/PMP |
 | **TriRV20-MCU** | 20 | TI + TM + TT + T-PACK + T-LIT + TC + M/U + PMP | 32 位对标嵌入式 MCU | **规划（未实现）**；无 20-trit XLEN、无 PMP |
-| **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF + TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U + PMP | 64 位量级自举/裸机宿主 | **部分实现**；但表中 `TA(11)` 与现状不符：当前 A 只有 **9 条**（缺 `AMOMINU/AMOMAXU`）；**PMP 未实现**；TF 缺 FMA/符号注入等；**不能声称已满足 40G** |
+| **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF + TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U + PMP | 64 位量级自举/裸机宿主 | **部分实现**；但表中 `TA(11)` 与现状不符：当前 A 已补齐 **11 条**；**PMP 未实现**；TF 缺 FMA/符号注入等；**不能声称已满足 40G** |
 | **TriRV40A**（服务器/OS 主线） | 40 | TriRV40G + 6 态完整特权（HS/VS/VU/H）+ SvT26/32/38 + 64 PMP/Smepmp + ACLINT/Sstc/AIA + Smstateen + Zicntr/Zihpm/Sscofpmf + Sdext/Sdtrig + SBI + TB | 类 Unix OS/虚拟化/服务器 | **规划（未实现）**；当前 M/U-only（ADR-24），无 S/H/PMP/AIA/Sv*/TB；与 D-01 的 v1.0 实现范围不冲突（规范列出、v2.0 实现） |
 | **TriRV80** | 80 | TriRV40A 超集（80-trit satp/PTE 同构扩宽）+ 原生全 64 位覆盖 + TF80 | HPC/全 64-bit·128-bit 对标 | **规划（未实现）**；无 80-trit XLEN、无 `TF80`/`TV`/`TB`；当前 bootstrap `long long` 仅 `bin_mod(64)=2^63` 受限 |
 | **TriRV320V** | 320（8×40） | TriRV40A/80 + TV（64 B base-243） | 512-bit 宽 SIMD 对标 | **规划（未实现）**；无 TV/向量/320-trit 支持 |
@@ -505,7 +505,7 @@
 
 **核对注记（必须保留）**：
 - **7 家族均未完成“软件模拟 + 虚拟机 + 编译器”全验证**；当前唯一可用实现是 **TriRV40 的已实现子集**（不是完整 40G/40A）。上表是规划，任何 Profile 声明在实现/ADR/验证落地前不得当作承诺。
-- **TriRV40G 的模块表与现状冲突**：`TA(11)` → 当前 A=9（缺 AMOMINU/AMOMAXU）；`PMP` → 当前未实现且属于 v2.0 目标（D-01/ADR-24 的 v1.0 实现范围是 M/U-only）。若要按上表宣称 40G，需补 A 两条、实现或调整 PMP 范围，并改判/补 ADR。
+- **TriRV40G 的模块表与现状冲突**：`TA(11)` 已补齐（2027-01-01 新增 AMOMINU/AMOMAXU）；`PMP` → 当前未实现且属于 v2.0 目标（D-01/ADR-24 的 v1.0 实现范围是 M/U-only）。若要按上表宣称 40G，仍需实现或调整 PMP 范围，并改判/补 ADR。
 - **TriRV20E 的 16 GPR/TI-E**、**TriRV20 系列**、**TriRV80+ 的 80/320/640-trit 数据通路、TF80、TV、TB** 均无代码；现有 ISA 编码/VM/编译器/ABI 都按 40-trit 写死。
 - 本表补入原规范 §12 遗漏的 **TriRV320V**（原表仅写到 TriRV640V；现按 2027-01-01 用户规划表完整登记）。
 
@@ -559,7 +559,7 @@
 ## 附录 A：与 RISC-V（官方 v20260120 / RV32I 2.1 等）的分类对照
 
 **① 名字/角色一一对应（编码全部不同）**
-- RV32I 40 个同名基础整数指令（§5.1）；Zifencei `FENCE.I`；Zicsr 6 条；M 扩展 8 条（RV32M）；PRIV `MRET/WFI`；A 扩展 9 条（LR/SC + 7 AMO，名称角色对应）。
+- RV32I 40 个同名基础整数指令（§5.1）；Zifencei `FENCE.I`；Zicsr 6 条；M 扩展 8 条（RV32M）；PRIV `MRET/WFI`；A 扩展 11 条（LR/SC + 9 AMO，名称角色对应）。
 - 语义需按 §4 校正：`AND/OR/XOR` 三值、移位 ×3^k、访存宽度、`LW` 无扩展、`SRA` 截断、除零停机。
 - 缺项：`FENCE.TSO`/`PAUSE`；RV64I 的 `*W`/`LD`/`SD`/`LWU` 等；RV64M 的 `*W`；A 的 `AMOMINU/AMOMAXU`；F 的 FMA/符号注入/min-max/class/moves/无符号转换/fcsr 等；D/Q（非 IEEE TF）；RVA23/B/V/H/Sv*/Zic*/crypto/CFI 等未实现。
 

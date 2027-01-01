@@ -272,6 +272,7 @@ static const InstDef ITAB[] = {
     {"AMOADD",O_ATOMIC,1,0,0},{"AMOSWAP",O_ATOMIC,1,1,0},{"AMOAND",O_ATOMIC,1,2,0},
     {"AMOOR",O_ATOMIC,1,3,0},{"AMOXOR",O_ATOMIC,1,4,0},
     {"AMOMIN",O_ATOMIC,1,5,0},{"AMOMAX",O_ATOMIC,1,6,0},
+    {"AMOMINU",O_ATOMIC,1,7,0},{"AMOMAXU",O_ATOMIC,1,8,0},
     /* F 算术 + 比较（FIX-ISA-PORT-02b）：**16 个汇编名**。基名 = TF40（funct2=1），`.S` = TF20（funct2=0）。
        口径 = isa/isa.py:163-172 与 vm/c/vm.c:263-272，逐条对齐；
        访存/转换（FLW/FSW/FCVT）属 02c，不在本批。

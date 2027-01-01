@@ -35,7 +35,7 @@ P0 目标冻结/盘点 (W1-2)
 
 | ID | 任务 | 产出/验收 | 估算 |
 |---|---|---|---|
-| **P0-1** | 7 Profile 定义裁决：TriRV40G 表中 `TA(11)`+PMP 与现状（A=9、无 PMP）冲突；TriRV20E 的 16 GPR/TI-E；TriRV80/320V/640V 与 TB/TV/TF80 的边界；首目标/首 FPGA 目标 | 子 ADR/Profile Spec 字段冻结；`misa`/CSR/ABI 约定明确；用户签字 | 3–5 d |
+| **P0-1** | 7 Profile 定义裁决：TriRV40G 表中 `TA(11)`+PMP 与现状（A=11、无 PMP）冲突；TriRV20E 的 16 GPR/TI-E；TriRV80/320V/640V 与 TB/TV/TF80 的边界；首目标/首 FPGA 目标 | 子 ADR/Profile Spec 字段冻结；`misa`/CSR/ABI 约定明确；用户签字 | 3–5 d |
 | **P0-2** | 目标描述字段与硬编码盘点：`isa.py`、`vm.c`/`vm.py`、`cc` 后端、ABI/帧布局、测试/生成器；列全 XLEN/word trytes/NREG/MOD/POW3/类型尺寸/栈/调用约定硬编码 | 目标字段清单 + 硬编码清单 + 逐项替换计划；目标矩阵测试清单 | 2–3 d |
 | **P0-3** | 当前 v1.0 正确性闭项排期：D-05 `mtime/mtimecmp` 迁移、D-06 `misa`、D-07 保留码/TC sf6..8 Bug、G-06 可选取指/译码包、L3/Tier1 残余、CVM/PyVM 对齐 | 每项责任/验收/预计日期；与 P1/P2 并行 | 2 d |
 | **P0-4** | 硬件线 H0：目标 FPGA 板/工具链、RTL 来源（自写/参考实现移植）、接口/内存/调试/测试向量契约、预算 | H0 决策记录；若无 RTL/板卡/预算，H 线明确标为阻塞 | 2–3 d |

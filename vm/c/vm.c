@@ -226,7 +226,7 @@ typedef enum {
     OP_MRET, OP_WFI,
     /* A 扩展：LR/SC + AMO */
     OP_LRW, OP_SCw, OP_AMOADD, OP_AMOSWAP, OP_AMOAND, OP_AMOOR, OP_AMOXOR,
-    OP_AMOMIN, OP_AMOMAX,
+    OP_AMOMIN, OP_AMOMAX, OP_AMOMINU, OP_AMOMAXU,
     /* F 扩展（P2）：浮点算术/边界/比较/转换 */
     OP_FADD, OP_FSUB, OP_FMUL, OP_FDIV, OP_FSQRT,
     OP_FLW, OP_FSW, OP_FCVTW, OP_FCVTW_T, OP_FCVTF,
@@ -277,6 +277,7 @@ static const InstDef IDEFS[] = {
     {18,0,0,'R',OP_LRW},{18,0,1,'R',OP_SCw},
     {18,1,0,'R',OP_AMOADD},{18,1,1,'R',OP_AMOSWAP},{18,1,2,'R',OP_AMOAND},
     {18,1,3,'R',OP_AMOOR},{18,1,4,'R',OP_AMOXOR},{18,1,5,'R',OP_AMOMIN},{18,1,6,'R',OP_AMOMAX},
+    {18,1,7,'R',OP_AMOMINU},{18,1,8,'R',OP_AMOMAXU},
     /* F 扩展（P2）：opcode 19 算术(R)、20 边界(I/S)、21 比较(R)。
      * funct2 对 R 型是档位(0=TF20,1=TF40)；对 I/S 型 t17..t19 是立即数一部分，
      * 档位编码进 funct（FLW/FSW 用 0/1/2/3，FCVT 用 5/7）。 */
@@ -1538,6 +1539,8 @@ static inline void amo_exec(VM *v,Op op,int rd,int rs1,int rs2){
             case OP_AMOXOR:  newv=tritwise(3,old,src); break;
             case OP_AMOMIN:  newv=u(s(old)<s(src)?s(old):s(src)); break;
             case OP_AMOMAX:  newv=u(s(old)>s(src)?s(old):s(src)); break;
+            case OP_AMOMINU: newv=(old<src?old:src); break;
+            case OP_AMOMAXU: newv=(old>src?old:src); break;
             default:         newv=old; break;
         }
         store_word_nl(v,addr,newv);
@@ -2038,6 +2041,7 @@ static inline void step(VM *v){
         case OP_SH:{__int128_t a=s(v->reg[rs1]);uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);break;}  /* 无除法器 */
         case OP_LRW:case OP_SCw:case OP_AMOADD:case OP_AMOSWAP:case OP_AMOAND:
         case OP_AMOOR:case OP_AMOXOR:case OP_AMOMIN:case OP_AMOMAX:
+        case OP_AMOMINU:case OP_AMOMAXU:
             amo_exec(v,in->op,rd,rs1,rs2);break;
         case OP_LW:v->reg[rd]=load_word(v,s(v->reg[rs1])+imm);break;
         /* 与 RISC-V 一致：LB/LH 符号扩展，LBU/LHU 零扩展。
@@ -2204,6 +2208,7 @@ static void vm_run_cg(VM *v, long max_steps){
         [OP_LRW]=&&L_LRW,[OP_SCw]=&&L_SCw,[OP_AMOADD]=&&L_AMOADD,
         [OP_AMOSWAP]=&&L_AMOSWAP,[OP_AMOAND]=&&L_AMOAND,[OP_AMOOR]=&&L_AMOOR,
         [OP_AMOXOR]=&&L_AMOXOR,[OP_AMOMIN]=&&L_AMOMIN,[OP_AMOMAX]=&&L_AMOMAX,
+        [OP_AMOMINU]=&&L_AMOMINU,[OP_AMOMAXU]=&&L_AMOMAXU,
         [OP_FADD]=&&L_FADD,[OP_FSUB]=&&L_FSUB,[OP_FMUL]=&&L_FMUL,
         [OP_FDIV]=&&L_FDIV,[OP_FSQRT]=&&L_FSQRT,[OP_FLW]=&&L_FLW,[OP_FSW]=&&L_FSW,
         [OP_FEQ]=&&L_FEQ,[OP_FLT]=&&L_FLT,[OP_FLE]=&&L_FLE,
@@ -2315,6 +2320,8 @@ L_AMOOR: amo_exec(v,OP_AMOOR,rd,rs1,rs2); NEXT();
 L_AMOXOR:amo_exec(v,OP_AMOXOR,rd,rs1,rs2); NEXT();
 L_AMOMIN:amo_exec(v,OP_AMOMIN,rd,rs1,rs2); NEXT();
 L_AMOMAX:amo_exec(v,OP_AMOMAX,rd,rs1,rs2); NEXT();
+L_AMOMINU:amo_exec(v,OP_AMOMINU,rd,rs1,rs2); NEXT();
+L_AMOMAXU:amo_exec(v,OP_AMOMAXU,rd,rs1,rs2); NEXT();
 /* F 扩展（P2/P3）：与 step() 同语义；算术/比较档位由 in->funct2 选（0=TF20,1=TF40） */
 L_FLW:   v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X; NEXT();
 L_FSW:   {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,WORD_TRYTES);} NEXT();

@@ -161,6 +161,7 @@ INST = {
     "LRW":(18,0,0,"R"), "SCW":(18,0,1,"R"),
     "AMOADD":(18,1,0,"R"), "AMOSWAP":(18,1,1,"R"), "AMOAND":(18,1,2,"R"),
     "AMOOR":(18,1,3,"R"), "AMOXOR":(18,1,4,"R"), "AMOMIN":(18,1,5,"R"), "AMOMAX":(18,1,6,"R"),
+    "AMOMINU":(18,1,7,"R"), "AMOMAXU":(18,1,8,"R"),
     # F 扩展（P2）：rd/rs1/rs2 字段对 F-ARITH/F-CMP 是 freg 编号；
     # F-MEM 的 rs1 是整数地址寄存器、rd 是 freg（FLW）或 rs2 是 freg（FSW）。
     # funct2 低 1 trit 表示档位：0=TF20(.S) 1=TF40(.D)，本阶段先实现 TF40。
