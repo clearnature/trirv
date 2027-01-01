@@ -47,7 +47,8 @@
 
 - **D-01**：v1.0 特权规范列出完整架构（M/U/S/H + H + PMP + AIA + ...）；v1.0 实现仍 M/U-only（ADR-24 维持）。完整见 [`../trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)。
 - **D-02**：v1.0 维持二进制位布局；纯 trit CSR 待议 → [`../ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（原称 ADR-26，编号冲突见文内）。
-- **D-03**：TC/JALR 冻结现行（槽制 JALR 取整 4 / 流制精确命中）；**12-tryte 对齐包为流制专属**（4 TC 或 3 TI，不混合），槽制不适用；当前流制包对齐缺口 G-06；槽制 TC 处置 A/B/C 待拍板（D-13）。
+- **D-03**：TC/JALR 冻结现行（槽制 JALR 取整 4 / 流制精确命中）；**12-tryte 包为 TRV2 可选（opt-in）取指/译码包契约**（启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然）；槽制不适用；当前可选包契约未实现/未启用（G-06）。
+- **D-13（已拍板 A）**：槽制 TC 保留（语法兼容），但无压缩收益（4-tryte 槽 + 5-trit 填充）；编译器推荐槽制输出 TI、流制输出 TC。
 - **D-04**：冻结 ADR-40（无 trap；审计 exit125）；F9/F10 移 v2.0。
 - **D-05/D-06/D-07**：`mtime/mtimecmp` 必须迁、`misa=0x301` 必须补、保留码/TC sf6..8 非法陷阱为 v1.0 必须修复——均属代码待实现缺口（本轮纯 docs）。
 - **D-08/D-09/D-10**：无 misaligned 异常、单核 `aq/rl` 未实现、栈向高地址且不强制 8 对齐——均冻结现行。
