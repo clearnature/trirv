@@ -355,7 +355,7 @@
 | **G-03** | 标准计数器/时间 | `mcycle`/`minstret`/`time` 缺失 | D-05：地址归位 + `time` 补；实现分批 |
 | **G-04** | 保留寄存器码 | C VM 只查 `rd>31`（R/I/U/J），`rs1/rs2` 多数路径不查；PyVM 将 `rs>=32` 钳 0 而非 trap | D-07：**Bug**，v1.0 修；`rd/rs1/rs2` 落在 32..80 必须 `CAUSE_ILLEGAL_INSTRUCTION` |
 | **G-05** | TC 子格式 6..8 | C/Py VM 无动作（非 trap） | D-07：**Bug**，v1.0 修；无效 TC 子格式必须非法指令陷阱 |
-| **G-06** | TC 12-tryte 对齐包 | `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte，未强制定长对齐包 | D-03：v1.0 规范要求（4×15-trit = 3×20-trit 的 12-tryte 包）；槽制 JALR 仍取整到 4、流制精确命中；实现待补（本轮无需改码，但实现批次必须做） |
+| **G-06** | TC 12-tryte 对齐包 | `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte，未强制定长对齐包；槽制 TC 占 4-tryte 槽（20 trit，高 5 trit 零填充），只有逻辑/流制按 15-trit/3-tryte 计 | D-03：v1.0 规范要求 12-tryte 对齐包（逻辑：4 TC 或 3 TI；算术/槽制 caveat 见 ISA 规范 §7.1）；槽制 JALR 仍取整到 4、流制精确命中；实现待补（本轮纯 docs） |
 | **G-07** | `mstatus` S/U/H 字段、`MPIE` 位差异 | 只有 M 的 bit3/4/11-12；MPIE=bit4 与 RISC-V bit7 不同 | D-02：v1.0 冻结现行；v2.0 位布局须 ADR 协调 |
 | **G-08** | 中断门控 | `mie` 不参与当前派发门控（以 `mstatus.MIE` 为准） | 记录为现状；v2.0 按 RISC-V `mie` 完整对齐 |
 | **G-09** | `misaligned` | 不产生异常 | D-08：v1.0 维持现行；v2.0 讨论 |

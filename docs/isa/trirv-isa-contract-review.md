@@ -124,7 +124,7 @@
 |---|---|
 | D-01 | v1.0 规范**完整列出**特权架构（M/U/S/H + H + PMP + AIA + Smepmp + Sstc + Svnapot + Svpbmt + Smstateen + Sscofpmf + Smrnmi + Sdext + Sdtrig + SBI），逐条标注实现状态：M/U + Zicsr + PRIV + 基础异常 = 已实现；S/H/PMP/AIA 等 = **规划中（v2.0 目标）**。ADR-24 是实现范围决策，维持 M/U-only；S/H/PMP/AIA 不阻塞 v1.0。|
 | D-02 | v1.0 **维持现行二进制位布局**（`mstatus.MIE=1<<3`、`MPIE=1<<4`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`）；**纯 trit CSR 移 ADR-60**（原判决称 ADR-60，编号冲突）待议（v2.0 或后续）。|
-| D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**TC 必须打包成 12-tryte（4×15-trit = 3×20-trit）对齐包**；方案 A（IALIGN=1 tryte、不取整）作为 v2.0 讨论。当前 `pack_stream`/`write_trv2` 未强制包对齐（实现缺口）。|
+| D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**TC 必须打包成 12-tryte（4×15-trit = 3×20-trit）对齐包**；方案 A（IALIGN=1 tryte、不取整）作为 v2.0 讨论。当前 `pack_stream`/`write_trv2` 未强制包对齐（实现缺口）。算术与槽制 TC=4-tryte 槽的 caveat 见 ISA 规范 §7.1；§四“槽制 JALR 取整到 12-tryte 包边界”与 D-03 最终句冲突，不采用，需另立 ADR 才能改。|
 | D-04 | v1.0 冻结 ADR-40：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0。|
 | D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；推荐 ACLINT MTIMER MMIO，过渡可私有 CSR `0x1000..0x1115`；`0xB00=mcycle`、`0xB02=minstret` 归位；补 `time=0xC01`。当前代码未迁（实现缺口）。|
 | D-06 | v1.0 **至少补 `misa=0x301`**（扩展发现唯一入口；按 §11 二进制位图）；`mcycle/minstret/vendor id` 等后续批次；当前 `misa` 缺失。|
