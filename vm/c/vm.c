@@ -67,23 +67,23 @@ typedef struct {
     void *cores[AMP_MAX_CORES];
 } AmpHub;
 /* ---- Zicsr + 特权最小集常量（对齐 trirv_isa.CSR）---- */
-#define CSR_MSTATUS  768   /* 0x300 */
-#define CSR_MIE      772   /* 0x304 */
-#define CSR_MTVEC    773   /* 0x305 */
-#define CSR_MSCRATCH 832   /* 0x340 */
-#define CSR_MEPC     833   /* 0x341 */
-#define CSR_MCAUSE   834   /* 0x342 */
-#define CSR_MTVAL    835   /* 0x343 */
-#define CSR_MIP      836   /* 0x344 */
+#define CSR_MSTATUS  CVM_CSR_MSTATUS
+#define CSR_MIE      CVM_CSR_MIE
+#define CSR_MTVEC    CVM_CSR_MTVEC
+#define CSR_MSCRATCH CVM_CSR_MSCRATCH
+#define CSR_MEPC     CVM_CSR_MEPC
+#define CSR_MCAUSE   CVM_CSR_MCAUSE
+#define CSR_MTVAL    CVM_CSR_MTVAL
+#define CSR_MIP      CVM_CSR_MIP
 /* ADR-24（批次 5）：CLINT 模型定时器（高区 2187+630=2817 / 2187+631=2818） */
-#define CSR_MCYCLE   2816  /* 0xB00 标准 cycle counter（D-05 归位） */
-#define CSR_MINSTRET 2818  /* 0xB02 标准 instret counter（D-05 归位） */
-#define CSR_TIME     3073  /* 0xC01 标准只读时间（D-05） */
-#define CSR_CYCLE    3072  /* 0xC00 用户只读 cycle 影子 */
-#define CSR_INSTRET  3074  /* 0xC02 用户只读 instret 影子 */
-#define CSR_MTIME    4096  /* 0x1000 D-05 私有过渡区：指令步进钟，只读 */
-#define CSR_MTIMECMP 4097  /* 0x1001 D-05 私有过渡区：deadline，触发后解除武装 */
-#define CSR_MISA     769   /* 0x301 扩展发现，只读（D-06） */
+#define CSR_MCYCLE   CVM_CSR_MCYCLE
+#define CSR_MINSTRET CVM_CSR_MINSTRET
+#define CSR_TIME     CVM_CSR_TIME
+#define CSR_CYCLE    CVM_CSR_CYCLE
+#define CSR_INSTRET  CVM_CSR_INSTRET
+#define CSR_MTIME    CVM_CSR_MTIME
+#define CSR_MTIMECMP CVM_CSR_MTIMECMP
+#define CSR_MISA     CVM_CSR_MISA
 #define MSTATUS_MIE      (1<<3)
 #define MSTATUS_MPIE     (1<<4)
 #define MSTATUS_MPP_SH   11

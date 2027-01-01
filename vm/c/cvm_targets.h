@@ -29,4 +29,22 @@ static const CvmTargetSpec CVM_TARGETS[] = {
 #define CVM_DEFAULT_NREG 32
 #define CVM_MISA_VALUE 0x40000000FC101125ULL
 
+/* CSR 地址（由 isa/isa.py 的 CSR 表生成） */
+#define CVM_CSR_CYCLE 3072
+#define CVM_CSR_INSTRET 3074
+#define CVM_CSR_MCAUSE 834
+#define CVM_CSR_MCYCLE 2816
+#define CVM_CSR_MEPC 833
+#define CVM_CSR_MIE 772
+#define CVM_CSR_MINSTRET 2818
+#define CVM_CSR_MIP 836
+#define CVM_CSR_MISA 769
+#define CVM_CSR_MSCRATCH 832
+#define CVM_CSR_MSTATUS 768
+#define CVM_CSR_MTIME 4096
+#define CVM_CSR_MTIMECMP 4097
+#define CVM_CSR_MTVAL 835
+#define CVM_CSR_MTVEC 773
+#define CVM_CSR_TIME 3073
+
 #endif /* TRV_CVM_TARGETS_H */
