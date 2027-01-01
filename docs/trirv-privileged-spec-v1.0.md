@@ -58,7 +58,7 @@
 | `misa`（CSR 0x301，扩展发现） | **v1.0 必须项（D-06）** | **已实现（2027-01-01）**：只读固定值；MXL=TriRV40；扩展位按实现集合置位；写忽略；`tests/vm_misa.py` 21 PASS |
 | `mtime`/`mtimecmp` 迁出 0xB01/0xB02 | **v1.0 必须项（D-05）** | **私有过渡已实现（2027-01-01）**：mtime=0x1000、mtimecmp=0x1001（高区 `.H` 访问）；0xB02 已归还 `minstret`；ACLINT MMIO 仍待平台实现 |
 | `mcycle=0xB00` / `minstret=0xB02` 归位、`time=0xC01` | v1.0 迁移要求（D-05）；实现可分批 | **只读过渡已实现（2027-01-01）**：三者读=VM 步进钟、写忽略；完整标准计数器语义/MMIO 仍待后续 |
-| TC 12-tryte 取指/译码包（**TRV2 可选契约 opt-in**：启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然） | D-03 可选包契约；槽制不适用 | **未实现/未启用**：当前 `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte；槽制 TC 占 4 tryte 槽、无压缩收益；**D-13=A 已拍板**（保留语法兼容，编译器推荐槽制 TI/流制 TC） |
+| TC 12-tryte 取指/译码包（**TRV2 可选契约 opt-in**：启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然） | D-03 可选包契约；槽制不适用 | **部分实现**：Python `isa.pack_stream(..., require_12tryte=True)` 校验可选包（`tests/tc_pack12.py` 8 PASS）；C `write_trv2` 尚未启用；默认仍支持混合流；槽制 TC 占 4 tryte 槽、无压缩收益；**D-13=A 已拍板** |
 | 保留寄存器码（`rs1/rs2/rd` 32..80）与 TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION` | **v1.0 必须项（D-07，Bug 修复）** | **已实现（2027-01-01）**：CVM/PyVM 按格式检查 R/I/S/B 合法寄存器字段（I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段）；TC sf6..8 两 VM 均触发非法指令；`tests/vm_illegal_d07.py` 27 PASS |
 | 空洞字节/非法 tryte：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125） | **v1.0 冻结 ADR-40（D-04）** | **已实现**（默认 VM；`TRV_AUDIT_CANONICAL` 构建 exit125） |
 | `misaligned` load/store 异常 | **v1.0 维持现行：不报异常（D-08）** | **已实现现行行为**：VM 不检查对齐 |
@@ -355,7 +355,7 @@
 | **G-03** | 标准计数器/时间 | **只读过渡已实现（2027-01-01）**：mcycle=0xB00、minstret=0xB02、time=0xC01 | D-05：完整标准计数器语义/MMIO 后续批次 |
 | **G-04** | 保留寄存器码 | **已修复（2027-01-01）**：CVM/PyVM 按格式检查合法寄存器字段，`rs1/rs2/rd` 越界触发非法指令；立即数片段不误判 | D-07：已关闭；`tests/vm_illegal_d07.py` 27 PASS |
 | **G-05** | TC 子格式 6..8 | **已修复（2027-01-01）**：C/Py VM 对 sf6..8 触发非法指令陷阱 | D-07：已关闭；`tests/vm_illegal_d07.py` 27 PASS |
-| **G-06** | TC 12-tryte 包（TRV2 可选契约） | `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte，未实现/未启用可选包契约；槽制 TC 占 4-tryte 槽（20 trit，高 5 trit 零填充），与 TI 同宽 | D-03：TRV2 可选取指/译码包契约（启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然）；槽制不适用（无对齐问题、无压缩收益）；**D-13=A 已拍板**（槽制 TC 保留语法兼容、编译器推荐槽制 TI/流制 TC）；槽制 JALR 取整到 4、流制精确命中；实现待补（本轮纯 docs） |
+| **G-06** | TC 12-tryte 包（TRV2 可选契约） | **部分实现（2027-01-01）**：Python `isa.pack_stream(..., require_12tryte=True)` 校验可选包（3 TI/4 TC，混合/残余拒绝；`tests/tc_pack12.py` 8 PASS）；C `write_trv2` 尚未启用 opt-in；槽制 TC 占 4-tryte 槽 | D-03：TRV2 可选取指/译码包契约；槽制不适用；**D-13=A 已拍板**；剩余 C 编译器集成+包边界 ADR/测试 |
 | **G-07** | `mstatus` S/U/H 字段、`MPIE` 位差异 | 只有 M 的 bit3/4/11-12；MPIE=bit4 与 RISC-V bit7 不同 | D-02：v1.0 冻结现行；v2.0 位布局须 ADR 协调 |
 | **G-08** | 中断门控 | `mie` 不参与当前派发门控（以 `mstatus.MIE` 为准） | 记录为现状；v2.0 按 RISC-V `mie` 完整对齐 |
 | **G-09** | `misaligned` | 不产生异常 | D-08：v1.0 维持现行；v2.0 讨论 |
@@ -364,7 +364,7 @@
 | **G-12** | 空洞/非法 tryte | ADR-40 规范化读（不 trap）；审计构建 exit125 | D-04：v1.0 冻结 ADR-40；F9/F10 trap 要求移 v2.0 |
 | **G-13** | 完整 S/H/PMP/AIA/... | 均未实现 | D-01：规范列出完整架构；实现=v2.0 目标，不阻塞 v1.0 |
 
-**迁移/实现顺序建议（后续代码批次）**：G-04/G-05 Bug 与 G-01 `misa` 已于 2027-01-01 修复/实现；G-02/G-03 已落私有 CSR 过渡（ACLINT MMIO 待平台）→ G-06 TC 打包 → 文档/生成物同步（`isa.py`/`csr_defs.py`/`priv_defs.py` 若建立）；S/H/PMP/AIA 等按 v2.0 立项另行推进。
+**迁移/实现顺序建议（后续代码批次）**：G-04/G-05 Bug 与 G-01 `misa` 已于 2027-01-01 修复/实现；G-02/G-03 已落私有 CSR 过渡（ACLINT MMIO 待平台）→ G-06 TC 包（Python 校验已落，C write_trv2 待接） → 文档/生成物同步（`isa.py`/`csr_defs.py`/`priv_defs.py` 若建立）；S/H/PMP/AIA 等按 v2.0 立项另行推进。
 
 ---
 

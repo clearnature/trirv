@@ -401,11 +401,29 @@ def c_word_width(w):
     """指令词 → 流内宽度（TC=3 tryte，全宽=4）。判别式含预留组 23..26。"""
     return 3 if (w % 243) % 27 == 23 else 4
 
-def pack_stream(words):
-    """slot words → tryte 流（TC 取低 3 tryte，全宽取 4）。"""
+def pack_stream(words, require_12tryte=False):
+    """slot words → tryte 流（TC 取低 3 tryte，全宽取 4）。
+
+    require_12tryte=True 时启用 D-03 的 **可选 12-tryte 包契约**：流必须由
+    整包组成，每包只能 3 条 TI（4+4+4）或 4 条 TC（3+3+3+3），不混用；
+    未启用时保持原来的逐条 3/4 tryte 混合流（默认行为不变）。
+    """
+    widths = [c_word_width(w) for w in words]
+    if require_12tryte:
+        i = 0
+        while i < len(words):
+            total = 0
+            j = i
+            while j < len(words) and total < 12:
+                total += widths[j]
+                j += 1
+            if total != 12 or not (widths[i:j] == [4, 4, 4] or widths[i:j] == [3, 3, 3, 3]):
+                raise ValueError(
+                    "12-tryte 包契约违约：包必须以 3 TI(4+4+4) 或 4 TC(3+3+3+3) 构成，"
+                    f"当前 slot {i} 起宽度={widths[i:j]}")
+            i = j
     out = []
-    for w in words:
-        n = c_word_width(w)
+    for w, n in zip(words, widths):
         for i in range(n):
             out.append((w // (3 ** (5 * i))) % 243)
     return out
