@@ -356,8 +356,19 @@ static Inst decode_one(uint32_t raw) {
         in.op=OP_ILLEGAL; return in;
     }
     /* D-07：合法寄存器字段的保留码（>=NREG）同样非法。
-     * I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 是立即数片段，不在此检查。 */
-    if(((d->fmt=='R'||d->fmt=='I'||d->fmt=='S'||d->fmt=='B')&&rs1>=NREG)||
+     * I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 是立即数片段；CSR 立即数版
+     * （CSR?I）的 rs1 是 uimm；ECALL/EBREAK/FENCE/MRET/WFI 不用 rs1 寄存器。 */
+    int rs1_is_reg=(d->fmt=='R'||d->fmt=='S'||d->fmt=='B');
+    if(d->fmt=='I'){
+        switch(d->code){
+            case OP_ECALL:case OP_EBREAK:case OP_FENCE:case OP_MRET:case OP_WFI:
+            case OP_CSRRWI:case OP_CSRRSI:case OP_CSRRCI:
+            case OP_CSRRWI_H:case OP_CSRRSI_H:case OP_CSRRCI_H:
+                break;
+            default: rs1_is_reg=1; break;
+        }
+    }
+    if((rs1_is_reg&&rs1>=NREG)||
        ((d->fmt=='R'||d->fmt=='S'||d->fmt=='B')&&rs2>=NREG)){
         in.op=OP_ILLEGAL; return in;
     }

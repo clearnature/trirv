@@ -38,7 +38,7 @@
 | **CR-15** | §9.1 缺失列表包含 `mhartid`；`misa` 说必须补 | `mhartid=0xF14` 一直已实现；**2027-01-01 已补 `misa=0x301`**（双 VM 只读写忽略，`tests/vm_misa.py` 21 PASS）；`mcycle`/`minstret`/`mvendorid` 等仍缺 | `mhartid`/`misa` 已闭合；其余计数器/身份 CSR 留后续 |
 | **CR-16** | §9.1：`mtime=0xB01`、`mtimecmp=0xB02`（无冲突提示） | **2027-01-01 已按 D-05 迁移私有过渡**：mtime=0x1000、mtimecmp=0x1001；0xB00=mcycle、0xB02=minstret 可写归位、0xC01=time 只读；`tests/vm_csr_d05.py` 27 PASS；ACLINT MMIO 未实现 | 0xB02 冲突已解除；MMIO 待平台 |
 | **CR-17** | §2.4/§3.2：`rd/rs1/rs2` 32..80 必须触发非法指令 | **2027-01-01 已修（D-07）**：CVM `decode_one` 按格式检查 R/I/S/B 合法寄存器字段；PyVM `step` 同步按格式检查；I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 仍按立即数片段处理。`tests/vm_illegal_d07.py` 双 VM 27 PASS。 | 已关闭；保留跨 VM 回归锁 |
-| **CR-18** | §7：TC 子格式 6 个（0..5）；未提无效子格式；§2.4 称未定义组合必须非法指令 | **2027-01-01 已修（D-07）**：CVM `decode_one` 的 TC 路径与 PyVM `step` 的 TC 分支对 sf 6/7/8 触发 `CAUSE_ILLEGAL_INSTRUCTION`；sf 0..5 行为不变。`tests/vm_illegal_d07.py` 27 PASS。 | 已关闭 |
+| **CR-18** | §7：TC 子格式 6 个（0..5）；未提无效子格式；§2.4 称未定义组合必须非法指令 | **2027-01-01 已修（D-07）**：CVM `decode_one` 的 TC 路径与 PyVM `step` 的 TC 分支对 sf 6/7/8 触发 `CAUSE_ILLEGAL_INSTRUCTION`；sf 0..5 行为不变。`tests/vm_illegal_d07.py` 33 PASS。 | 已关闭 |
 | **CR-19** | §9.2 列 `CAUSE_ILLEGAL_TRYTE`、`CAUSE_ILLEGAL_2BT`、`CAUSE_LOAD_MISALIGNED`、`CAUSE_STORE_MISALIGNED`、`CAUSE_ECALL_M` 等 | 当前仅实现/使用：`CAUSE_ILLEGAL=2`、`CAUSE_BREAKPOINT=3`、`CAUSE_ECALL_U=11`、`CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`vm/c/vm.c:79-85`、`isa/isa.py:105-108`）；无 misalign/hole/2bt trap；M 态 ECALL 直连 `syscall_vm`，无 `CAUSE_ECALL_M` | 修订版 §9.2 只列已实现；其余标“未实现” |
 | **CR-20** | §4.5：未对齐访问触发 `LOAD/STORE_MISALIGNED`；§4.5 又写 LB/LH 可自由对齐 | 当前 `load_word_nl`/`load_tryte` 无对齐检查（`vm/c/vm.c:1214-1268` 等）；无 misaligned 异常；草稿自身前后矛盾 | 修订版 §4.5 标未实现/待拍板；不改 VM |
 | **CR-21** | §6.2：`aq/rl` 必须按 RISC-V A 扩展定义 | `isa.INST` A 指令只有 funct/funct2 编码（`LRW`/`SCW`/`AMO*`），无 aq/rl 位；VM 用共享锁/version 维护保留，无 RISC-V A 内存序位语义（`vm/c/vm.c:1447-1478`、`vm/py/vm.py:lr_valid`） | 修订版 §6.2 标未实现（D-09） |
@@ -111,7 +111,7 @@
 | **D-04** | 空洞字节/非法 tryte 策略 | 现行 ADR-40 D1/D2：写规范化、读逐 tryte `%243`（不 trap），审计构建仅诊断 exit125；草稿 F9/F10 要求 `243..255` 与 `2b=11` **必须陷阱**（`CAUSE_ILLEGAL_TRYTE` 等未实现） | 变更会破坏既有 ABI D1/ADR-40；需单独 ADR 与测试矩阵；注意 TPACK 输出包含 ≥243 值（CR-14），不能只改 trap 句而不定义分层 |
 | **D-05** | `mtime/mtimecmp` 地址 | **2027-01-01 私有过渡已实现**：mtime=0x1000、mtimecmp=0x1001；mcycle=0xB00/minstret=0xB02 可写计数器、time=0xC01 只读；`tests/vm_csr_d05.py` 27 PASS；ACLINT MMIO 未实现 | 冲突已解除；MMIO 待平台基址/设备模型 |
 | **D-06** | `misa` 与计数器/身份 CSR | **2027-01-01 已实现 `misa=0x301`**（只读扩展发现；`tests/vm_misa.py` 21 PASS）；`mcycle`/`minstret`/`mvendorid` 等仍缺；`mhartid` 已有 | `misa` 已关闭；计数器/身份 CSR 与 D-05 迁移继续后续批次 |
-| **D-07** | 非法指令完整性 | **2027-01-01 已实现**：CVM/PyVM 对 R/I/S/B 合法寄存器字段 `>=32` 与 TC sf 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段不误判；`tests/vm_illegal_d07.py` 27 PASS | 已关闭（代码+测试落盘） |
+| **D-07** | 非法指令完整性 | **2027-01-01 已实现**：CVM/PyVM 对 R/I/S/B 合法寄存器字段 `>=32` 与 TC sf 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段不误判；`tests/vm_illegal_d07.py` 33 PASS | 已关闭（代码+测试落盘） |
 | **D-08** | 草稿 §4.5 的 misaligned 异常 | 当前无对齐检查/无 `CAUSE_LOAD_MISALIGNED`/`STORE_MISALIGNED`；草稿自相矛盾 | 决定“无对齐要求”还是新增异常；若新增需 VM + 编译器 + 测试；建议先声明当前无检查，不要写成已实现 |
 | **D-09** | A 扩展 `aq/rl` | 当前无 aq/rl 位/语义；仅 LR/SC 预留与共享锁 | 要么加编码位与语义（需 A 扩展契约/测试），要么在规范中明确“不实现 aq/rl，内存序为 VM 模型”；草稿“必须按 RISC-V”目前不成立 |
 | **D-10** | `sp` 8-tryte 对齐 / 栈 ABI | 草稿要求 8 对齐；当前 framesize 含 `spill`（可为非 8 倍数），不保证；仅 VLA 8 对齐 | 要么在编译器帧对齐补齐并按 ABI 测试，要么明确无对齐要求；需与 ABI 文档统一 |
@@ -128,7 +128,7 @@
 | D-04 | v1.0 冻结 ADR-40：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0。|
 | D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；**2027-01-01 私有过渡已实现**（0x1000/0x1001），`0xB00=mcycle`、`0xB02=minstret` 可写归位、`time=0xC01` 只读；ACLINT MTIMER MMIO 仍待平台实现。`tests/vm_csr_d05.py` 27 PASS。|
 | D-06 | v1.0 **至少补 `misa=0x301`**（扩展发现唯一入口；按 §11 二进制位图）；**2027-01-01 已实现**（`tests/vm_misa.py` 21 PASS）；`mcycle/minstret/vendor id` 等后续批次。|
-| D-07 | **v1.0 修 Bug（2027-01-01 已实现）**：C VM/PyVM 对 `rs1/rs2>=32` 与 TC 子格式 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；双 VM 回归 `tests/vm_illegal_d07.py` 27 PASS。|
+| D-07 | **v1.0 修 Bug（2027-01-01 已实现）**：C VM/PyVM 对 `rs1/rs2>=32` 与 TC 子格式 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；双 VM 回归 `tests/vm_illegal_d07.py` 33 PASS。|
 | D-08 | v1.0 **维持现行**（不报 misaligned 异常）；v2.0 讨论。|
 | D-09 | v1.0 明确记录“**单核——`aq/rl` 未实现**”；多核版本再实现。|
 | D-10 | v1.0 冻结现行：栈向**高**地址生长；`sp` 不强制 8 对齐（只 VLA 显式 8 对齐；改方向会破坏栈帧代码）。|

@@ -86,6 +86,10 @@ def main():
         ("TC sf7", isa.encode_c_word(7, 0, 0)),
         ("TC sf8", isa.encode_c_word(8, 0, 0)),
     ]
+    no_trap = [
+        ("CSRRSI uimm=40", isa.encode("CSRRSI", rd=0, rs1=40, imm=isa.CSR["misa"])),
+        ("CSRRWI uimm=40", isa.encode("CSRRWI", rd=0, rs1=40, imm=isa.CSR["misa"])),
+    ]
     checks = []
     cvm_ok = os.path.isfile(CVM)
     for name, bad in cases:
@@ -98,6 +102,15 @@ def main():
             checks.append(("双 VM " + name + " 一致", pe == ce, "py=%d c=%d" % (pe, ce)))
         else:
             checks.append(("CVM 二进制存在", False, CVM))
+
+    for name, good in no_trap:
+        prog = build_prog(good)
+        pe, _ = py_exit(prog)
+        checks.append(("PyVM " + name + " 不误陷", pe == EXIT_NO_TRAP, "exit=%d" % pe))
+        if cvm_ok:
+            ce = cvm_exit(prog)
+            checks.append(("CVM " + name + " 不误陷", ce == EXIT_NO_TRAP, "exit=%d" % ce))
+            checks.append(("双 VM " + name + " 一致", pe == ce, "py=%d c=%d" % (pe, ce)))
 
     for name, ok, detail in checks:
         print("%-4s %-28s %s" % ("PASS" if ok else "FAIL", name, detail))

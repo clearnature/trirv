@@ -8,7 +8,7 @@
 >
 > - **规范一次写全、实现分批**（D-01）：本文件列出完整特权架构范围（M/U/S/H 模式、H 扩展、PMP、AIA、Smepmp、Sstc、Svnapot、Svpbmt、Smstateen、Sscofpmf、Smrnmi、Sdext、Sdtrig、SBI），但 **v1.0 实现范围 = M/U-only**（ADR-24 维持）。S/H/PMP/AIA 等一律标注为**规划中（v2.0 目标）**，不得当作已实现。
 > - **CSR 表示沿用现行二进制位布局**（D-02）：`mstatus.MIE=1<<3`、`mstatus.MPIE=1<<4`、`mstatus.MPP=bits[12:11]`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`。**纯 trit CSR 不在 v1.0**，作为 ADR-60 待议（见附录 A）。
-> - **实现状态更新（2027-01-01）**：本文件最初为纯文档轮；后续实现批次已修复 **D-07**（CVM/PyVM 保留寄存器码与 TC sf6..8 非法指令陷阱，`tests/vm_illegal_d07.py` 27 PASS）、实现 **D-06 `misa`**（0x301 只读扩展发现，`tests/vm_misa.py` 21 PASS），并完成 **D-05 迁移的私有过渡阶段**：`mtime/mtimecmp` 迁到 `0x1000/0x1001`，`mcycle=0xB00`/`minstret=0xB02` 可写归位、`time=0xC01` 只读（`tests/vm_csr_d05.py` 27 PASS）；ACLINT MTIMER MMIO 仍待平台实现。D-03 TC 打包仍待代码批次。
+> - **实现状态更新（2027-01-01）**：本文件最初为纯文档轮；后续实现批次已修复 **D-07**（CVM/PyVM 保留寄存器码与 TC sf6..8 非法指令陷阱，`tests/vm_illegal_d07.py` 33 PASS）、实现 **D-06 `misa`**（0x301 只读扩展发现，`tests/vm_misa.py` 21 PASS），并完成 **D-05 迁移的私有过渡阶段**：`mtime/mtimecmp` 迁到 `0x1000/0x1001`，`mcycle=0xB00`/`minstret=0xB02` 可写归位、`time=0xC01` 只读（`tests/vm_csr_d05.py` 27 PASS）；ACLINT MTIMER MMIO 仍待平台实现。D-03 TC 打包仍待代码批次。
 > - **ADR 编号说明**：用户判决中把“纯 trit CSR 待议”称为 ADR-26；但仓库既有 ADR-26 已是「TF40 libm」，本文件统一记作 **ADR-60**（见 [ADR-60](ADR-60-pure-trit-csr.md) 开头编号冲突说明），不改既有 ADR-26。
 > - **上一轮对话草案的纯 trit 细节**（`mstatus` trit 字段、`satp/hgatp` 28T+10T+2T、`pmpaddr NAPO3`、`CAUSE_INT_FLAG=2×3^39`、字符 2-trit priv 等）按 D-02 整体降级为 **ADR-60 的候选设计**；它们不是 v1.0 的强制规范。原草案的 7 处补钉也随 ADR-60 复核（附录 A 列出，不阻塞 v1.0）。
 
@@ -59,7 +59,7 @@
 | `mtime`/`mtimecmp` 迁出 0xB01/0xB02 | **v1.0 必须项（D-05）** | **私有过渡已实现（2027-01-01）**：mtime=0x1000、mtimecmp=0x1001（高区 `.H` 访问）；0xB02 已归还 `minstret`；ACLINT MMIO 仍待平台实现 |
 | `mcycle=0xB00` / `minstret=0xB02` 归位、`time=0xC01` | v1.0 迁移要求（D-05）；实现可分批 | **已实现（2027-01-01）**：mcycle/minstret 可写计数器（steps+偏移），time 只读；ACLINT MMIO 仍待后续 |
 | TC 12-tryte 取指/译码包（**TRV2 可选契约 opt-in**：启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然） | D-03 可选包契约；槽制不适用 | **部分实现**：Python `isa.pack_stream(..., require_12tryte=True)` 校验可选包（`tests/tc_pack12.py` 8 PASS）；C `write_trv2` 尚未启用；默认仍支持混合流；槽制 TC 占 4 tryte 槽、无压缩收益；**D-13=A 已拍板** |
-| 保留寄存器码（`rs1/rs2/rd` 32..80）与 TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION` | **v1.0 必须项（D-07，Bug 修复）** | **已实现（2027-01-01）**：CVM/PyVM 按格式检查 R/I/S/B 合法寄存器字段（I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段）；TC sf6..8 两 VM 均触发非法指令；`tests/vm_illegal_d07.py` 27 PASS |
+| 保留寄存器码（`rs1/rs2/rd` 32..80）与 TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION` | **v1.0 必须项（D-07，Bug 修复）** | **已实现（2027-01-01）**：CVM/PyVM 按格式检查 R/I/S/B 合法寄存器字段（I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段；CSR?I 的 rs1 为 uimm；ECALL/EBREAK/FENCE/MRET/WFI 不用 rs1 寄存器）；TC sf6..8 两 VM 均触发非法指令；`tests/vm_illegal_d07.py` 33 PASS |
 | 空洞字节/非法 tryte：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125） | **v1.0 冻结 ADR-40（D-04）** | **已实现**（默认 VM；`TRV_AUDIT_CANONICAL` 构建 exit125） |
 | `misaligned` load/store 异常 | **v1.0 维持现行：不报异常（D-08）** | **已实现现行行为**：VM 不检查对齐 |
 | 单核 A 扩展 `aq/rl` | **v1.0 明确记录：单核—`aq/rl` 未实现（D-09）** | **未实现**：A 指令编码无 aq/rl 位 |
@@ -353,8 +353,8 @@
 | **G-01** | `misa` | **已修复（2027-01-01）**：`0x301` 只读扩展发现，双 VM 一致 | D-06 已关闭；`tests/vm_misa.py` 21 PASS |
 | **G-02** | `mtime/mtimecmp` 迁移 | **私有过渡已实现（2027-01-01）**：0x1000/0x1001；ACLINT MMIO 未实现 | D-05：`0xB01/0xB02` 已释放；MMIO 待平台 |
 | **G-03** | 标准计数器/时间 | **已实现（2027-01-01）**：mcycle/minstret 可写、time/cycle/instret 只读；ACLINT MMIO 未实现 | D-05：MMIO 平台化后续 |
-| **G-04** | 保留寄存器码 | **已修复（2027-01-01）**：CVM/PyVM 按格式检查合法寄存器字段，`rs1/rs2/rd` 越界触发非法指令；立即数片段不误判 | D-07：已关闭；`tests/vm_illegal_d07.py` 27 PASS |
-| **G-05** | TC 子格式 6..8 | **已修复（2027-01-01）**：C/Py VM 对 sf6..8 触发非法指令陷阱 | D-07：已关闭；`tests/vm_illegal_d07.py` 27 PASS |
+| **G-04** | 保留寄存器码 | **已修复（2027-01-01）**：CVM/PyVM 按格式检查合法寄存器字段，`rs1/rs2/rd` 越界触发非法指令；立即数片段不误判 | D-07：已关闭；`tests/vm_illegal_d07.py` 33 PASS |
+| **G-05** | TC 子格式 6..8 | **已修复（2027-01-01）**：C/Py VM 对 sf6..8 触发非法指令陷阱 | D-07：已关闭；`tests/vm_illegal_d07.py` 33 PASS |
 | **G-06** | TC 12-tryte 包（TRV2 可选契约） | **部分实现（2027-01-01）**：Python `isa.pack_stream(..., require_12tryte=True)` 校验可选包（3 TI/4 TC，混合/残余拒绝；`tests/tc_pack12.py` 8 PASS）；C `write_trv2` 尚未启用 opt-in；槽制 TC 占 4-tryte 槽 | D-03：TRV2 可选取指/译码包契约；槽制不适用；**D-13=A 已拍板**；剩余 C 编译器集成+包边界 ADR/测试 |
 | **G-07** | `mstatus` S/U/H 字段、`MPIE` 位差异 | 只有 M 的 bit3/4/11-12；MPIE=bit4 与 RISC-V bit7 不同 | D-02：v1.0 冻结现行；v2.0 位布局须 ADR 协调 |
 | **G-08** | 中断门控 | `mie` 不参与当前派发门控（以 `mstatus.MIE` 为准） | 记录为现状；v2.0 按 RISC-V `mie` 完整对齐 |

@@ -804,9 +804,16 @@ class VM:
 
         # D-07（v1.0 Bug 修复）：R/I/S/B 的合法寄存器字段 >=32 必须是非法指令，
         # 不能静默钳制到 x0 或越界访问。I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 是
-        # 立即数片段，不按寄存器检查；下面仍把它们钳到 0 以免误索引。
+        # 立即数片段；CSR 立即数版（CSR?I）的 rs1 是 uimm；ECALL/EBREAK/FENCE/
+        # MRET/WFI 不使用 rs1 寄存器——这些都不按寄存器检查。
         fmt = isa.INST[name][3]
-        if ((fmt in ("R", "I", "S", "B") and rs1 >= NREG) or
+        _I_NO_RS1_REG = {
+            "ECALL", "EBREAK", "FENCE", "FENCE.I", "MRET", "WFI",
+            "CSRRWI", "CSRRSI", "CSRRCI",
+            "CSRRWI.H", "CSRRSI.H", "CSRRCI.H",
+        }
+        rs1_is_reg = fmt in ("R", "S", "B") or (fmt == "I" and name not in _I_NO_RS1_REG)
+        if ((rs1_is_reg and rs1 >= NREG) or
                 (fmt in ("R", "S", "B") and rs2 >= NREG)):
             self._take_trap(isa.CAUSE_ILLEGAL, inst, old_pc)
             self.steps += 1
