@@ -482,19 +482,48 @@
 
 ---
 
-## 12. 位宽家族路线（**规划，未实现**）
+## 12. 位宽家族与 Profile（**规划；当前仅 TriRV40 部分实现**）
 
-| Profile | XLEN | 必需模块（规划） | 现状 |
-|---|---|---|---|
-| TriRV20E（可选） | 20 | TI-E（16 寄存器）+ TM + TT | **规划** |
-| TriRV20-MCU | 20 | TI + TM + TT + T-PACK + T-LIT + TC | **规划** |
-| TriRV40G（当前主线目标） | 40 | TriRV40 全部 + TF + TA + Zicsr | **部分实现**：缺 A 的 AMOMINU/AMOMAXU、F 的 FMA/符号注入等；不能声称已满足完整 G 清单 |
-| TriRV40A | 40 | G + S 态 + 页表 + PMP + TV | **规划**；与 ADR-24（不做 S/PMP）冲突，需 ADR 修订 |
-| TriRV80 | 80 | TriRV40A 超集 + TF80 | **规划** |
-| TriRV640V | 640（16×40） | TriRV80 + 向量扩展 | **规划** |
+> 下表登记用户 2027-01-01 给出的 7 个 Profile 规划（**不是当前实现/承诺**）；状态按 `isa/isa.py`、`vm/vm.c`、`vm/vm.py`、`cc` 源码核对。当前实际实现只有 **TriRV40 的一部分**；**7 个 Profile 中 0 个完成软件+硬件验证**。
 
-- 当前实际仅 **TriRV40 的已实现子集**；`misa` 尚缺，无法通过官方 RISC-V 风格 `misa` 发现这些规划扩展（D-06）。
-- 任何 Profile 声明在实现与 ADR 未落地前不得作为当前承诺。
+| Profile | XLEN | 必需模块（规划） | 目标场景 | 当前状态（2027-01-01 源码核对） |
+|---|---|---|---|---|
+| **TriRV20E**（可选） | 20 | TI-E（16 GPR）+ TM + TT + M/U + PMP | 极小面积 MCU/协处理器 | **规划（未实现）**；当前 `NREG=32`、`XLEN=40` 硬编码，无 TI-E/PMP |
+| **TriRV20-MCU** | 20 | TI + TM + TT + T-PACK + T-LIT + TC + M/U + PMP | 32 位对标嵌入式 MCU | **规划（未实现）**；无 20-trit XLEN、无 PMP |
+| **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF + TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U + PMP | 64 位量级自举/裸机宿主 | **部分实现**；但表中 `TA(11)` 与现状不符：当前 A 只有 **9 条**（缺 `AMOMINU/AMOMAXU`）；**PMP 未实现**；TF 缺 FMA/符号注入等；**不能声称已满足 40G** |
+| **TriRV40A**（服务器/OS 主线） | 40 | TriRV40G + 6 态完整特权（HS/VS/VU/H）+ SvT26/32/38 + 64 PMP/Smepmp + ACLINT/Sstc/AIA + Smstateen + Zicntr/Zihpm/Sscofpmf + Sdext/Sdtrig + SBI + TB | 类 Unix OS/虚拟化/服务器 | **规划（未实现）**；当前 M/U-only（ADR-24），无 S/H/PMP/AIA/Sv*/TB；与 D-01 的 v1.0 实现范围不冲突（规范列出、v2.0 实现） |
+| **TriRV80** | 80 | TriRV40A 超集（80-trit satp/PTE 同构扩宽）+ 原生全 64 位覆盖 + TF80 | HPC/全 64-bit·128-bit 对标 | **规划（未实现）**；无 80-trit XLEN、无 `TF80`/`TV`/`TB`；当前 bootstrap `long long` 仅 `bin_mod(64)=2^63` 受限 |
+| **TriRV320V** | 320（8×40） | TriRV40A/80 + TV（64 B base-243） | 512-bit 宽 SIMD 对标 | **规划（未实现）**；无 TV/向量/320-trit 支持 |
+| **TriRV640V** | 640（16×40） | TriRV80 + TV（128 B base-243） | 1024-bit GPU/SIMT 对标 | **规划（未实现）**；无 TV/向量/640-trit 支持 |
+
+**核对注记（必须保留）**：
+- **7 家族均未完成“软件模拟 + 虚拟机 + 编译器”全验证**；当前唯一可用实现是 **TriRV40 的已实现子集**（不是完整 40G/40A）。上表是规划，任何 Profile 声明在实现/ADR/验证落地前不得当作承诺。
+- **TriRV40G 的模块表与现状冲突**：`TA(11)` → 当前 A=9（缺 AMOMINU/AMOMAXU）；`PMP` → 当前未实现且属于 v2.0 目标（D-01/ADR-24 的 v1.0 实现范围是 M/U-only）。若要按上表宣称 40G，需补 A 两条、实现或调整 PMP 范围，并改判/补 ADR。
+- **TriRV20E 的 16 GPR/TI-E**、**TriRV20 系列**、**TriRV80+ 的 80/320/640-trit 数据通路、TF80、TV、TB** 均无代码；现有 ISA 编码/VM/编译器/ABI 都按 40-trit 写死。
+- 本表补入原规范 §12 遗漏的 **TriRV320V**（原表仅写到 TriRV640V；现按 2027-01-01 用户规划表完整登记）。
+
+### 12.1 编译器/VM 后端对 7 家族的支持现状（源码核对）
+
+**结论：不支持 7 家族；只支持 TriRV40（部分指令/扩展）的一个固定目标。**
+
+- `isa/isa.py:8-10`：`NREG=32`、`XLEN=40`、`MOD_X=3**40`；无 family/profile 参数。
+- `vm/vm.c:40`：`#define XLEN 40`；`vm/vm.c:89-94` `POW3[46]`、`MOD_X=POW3[40]`；`vm/vm.py:23,101` `XLEN=isa.XLEN`、`WORD_TRYTES=8`。
+- 编译器后端使用 TriRV40/8-tryte 字布局（`cc/cg/be_shared.h:349`“int 与指针 = 8 tryte”）；在 `isa/`、`vm/`、`cc/` 中检索 `TriRV20/80/320V/640V/TriRV40A/TriRV40G` 无实现符号；`tests/` 无这些 family 名用例。
+- 所以当前 **编译器后端、Python VM、C VM 都不具备 7 家族参数化**；把 7 家族做进编译器后端需要独立重构/ADR：
+  1. 将 XLEN/word trytes/寄存器数/指令编码（TC、立即数、S/B 布局）与 Profile 特性做成可配置真源（`isa.py`/生成器/测试）；
+  2. VM 的算术域、访存宽度、CSR/特权/浮点/向量按 family 分档，保留 TriRV40 现有 golden 不漂移；
+  3. 编译器类型尺寸/帧布局/ABI/调用约定/指令选择按 family target 参数化（当前 `be_shared.h` 等按 8-tryte 硬编码）；
+  4. 为每个 Profile 建独立契约测试与 cross-VM 差分；未通过前不得宣称支持。
+- 即使只做 TriRV40G 目标，也需先补 A 缺项/PMP/TF 缺项/TC 可选包等（见 §1.3 与契约审查 D 表）。
+
+### 12.2 验证状态与硬件数据门槛（数据必须实测）
+
+1. **软件/VM/编译器验证（先决）**：最近一轮已记录（代码同源 `392c69c`，本轮只改文档；非本轮重跑）——`tri_tcc_e2e` rc=0、`tcc_abi_e2e` rc=0、binint 31/31、binary_char 12/12、bin_runtime 612/612、tier0 rc=0、L1/L2 rc=0；**L3 rc=1（75e9 步耗尽，`pc=516776 halted=0`，基线同败）**；Tier1 **300 PASS/3 FAIL**（既有 arena_unit/w53_hir/T6b）；`cc_itab_lock` 84 PASS/0 FAIL。**因此不能称“编译器验证完成”**：D-05/D-06/D-07、流制 TC 可选包 G-06、L3/Tier1 残余等仍未闭合。
+2. **FPGA 验证（用户指定第一步）**：当前仓库 **没有 RTL/Verilog/SystemVerilog/VHDL/FPGA 脚本/bitstream**（已检索 `*.v/*.sv/*.vhd/*.bit/*.xdc/*.qsf/*.sdc`，无实现；只有 VM/编译器软件）。需要先立项 RTL（TriRV40 可实现子集或指定 Profile）→ 综合 → 比特流 → 板上运行同一测试向量/差分结果；FPGA 通过前没有硬件性能结论。
+3. **硬件电路图与预期硬件数据（用户指定第二步）**：在 RTL/FPGA 通过后做电路/物理设计（ASIC/PCB/SoC 选型），用综合/布局布线/板测得到 **面积、频率、功耗、吞吐、代码密度、能效** 等数据；当前**没有任何逼真的硬件实测数据，禁止用软件 VM 的 MIPS/步数/估算代替**。
+4. **数据报告门槛**：报告收益时必须给：目标 Profile、RTL/FPGA 版本、测试向量、对比基线（RI/RISC-V 或 TriRV 前版）、实测指标与测量口径；没有 FPGA/板测数据前，只能写“软件模拟通过/待硬件验证”，不能写硬件收益成立。
+
+> 结论：**7 家族中当前只有 TriRV40 部分实现；编译器后端不支持 7 家族；没有 FPGA/硬件数据；必须先完成软件闭环，再做 RTL/FPGA 验证，再做电路/硬件数据。**
 
 ---
 
