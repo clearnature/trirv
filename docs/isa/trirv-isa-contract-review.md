@@ -93,16 +93,15 @@
 
 ---
 
-## 3. 本轮明确未做的事
+## 3. 本轮明确未做的事（2027-01-01 核对轮） + 判决后落盘
 
-- 未改 `isa/`、`vm/`、`cc/`、`cpp/` 源码；未重构建 VM/编译器；未运行完整门禁套件（本轮是文档核对/落盘）。
-- 未把粘贴草稿的“纯 trit CSR 切换（选项 A）”当作已拍板；未改 `mstatus`/`CAUSE`/`priv` 编码。
-- 未给 `misa`、`mcycle`、`minstret`、`mtime` 迁移、TC/JALR 方案 A 等新增实现；未改 ADR-24 / ADR-40 的既有裁决。
-- 未创建 `docs/trirv-privileged-spec-v1.0.md`（正文不存在，不能伪造）。
+- 核对轮只做核对/登记；未改 `isa/`、`vm/`、`cc/`、`cpp/` 源码；未重构建 VM/编译器；未运行完整门禁套件。
+- 核对轮未改 `mstatus`/`CAUSE`/`priv` 编码，未新增 `misa`/`mcycle`/`minstret`/`mtime` 迁移实现（本轮仍是纯 docs）。
+- **2027-01-01 判决后已落盘**：按用户 D-01..D-12 编写 [`trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)（完整特权架构 + 逐条实现状态），并新增 [`ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（纯 trit CSR 待议；原判决称 ADR-60，编号冲突说明见该文件）；同步 ADR-24 补充、DECISIONS 索引、ISA 规范 D 判决状态。**仍纯 docs，未改源码/生成器**；`isa.py`/`csr_defs.py`/`priv_defs.py` 的同步属后续实现批次（后两者当前不存在）。
 
 ---
 
-## 4. 待拍板决策登记（D 表）
+## 4. 待拍板决策登记（D 表；2027-01-01 已判决，结果见 §4.1）
 
 | ID | 议题 | 选项/现状 | 建议/影响 |
 |---|---|---|---|
@@ -119,9 +118,30 @@
 | **D-11** | 特权审核 7 补钉 + 2 建议 | 正文缺失；M/S/U/H/PMP/Sv* 与 ADR-24/当前代码冲突 | 请提供 `trirv-privileged-spec-v1.0` 正文（或路径）；待范围裁决后逐条补钉、落盘、再同步 `isa.py/csr_defs.py/priv_defs.py`（按审核意见顺序；本版未做） |
 | **D-12** | Profile/TB/TV/长指令/TriRV80 路线 | 均为规划/建议；无代码 | 保留在 §12 路线图中，不写入现行 v1.0 契约；需要时单列 ADR |
 
+### 4.1 D-01..D-12 判决结果（2027-01-01 用户裁决；本表为准）
+
+| ID | 判决 |
+|---|---|
+| D-01 | v1.0 规范**完整列出**特权架构（M/U/S/H + H + PMP + AIA + Smepmp + Sstc + Svnapot + Svpbmt + Smstateen + Sscofpmf + Smrnmi + Sdext + Sdtrig + SBI），逐条标注实现状态：M/U + Zicsr + PRIV + 基础异常 = 已实现；S/H/PMP/AIA 等 = **规划中（v2.0 目标）**。ADR-24 是实现范围决策，维持 M/U-only；S/H/PMP/AIA 不阻塞 v1.0。|
+| D-02 | v1.0 **维持现行二进制位布局**（`mstatus.MIE=1<<3`、`MPIE=1<<4`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`）；**纯 trit CSR 移 ADR-60**（原判决称 ADR-60，编号冲突）待议（v2.0 或后续）。|
+| D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**TC 必须打包成 12-tryte（4×15-trit = 3×20-trit）对齐包**；方案 A（IALIGN=1 tryte、不取整）作为 v2.0 讨论。当前 `pack_stream`/`write_trv2` 未强制包对齐（实现缺口）。|
+| D-04 | v1.0 冻结 ADR-40：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0。|
+| D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；推荐 ACLINT MTIMER MMIO，过渡可私有 CSR `0x1000..0x1115`；`0xB00=mcycle`、`0xB02=minstret` 归位；补 `time=0xC01`。当前代码未迁（实现缺口）。|
+| D-06 | v1.0 **至少补 `misa=0x301`**（扩展发现唯一入口；按 §11 二进制位图）；`mcycle/minstret/vendor id` 等后续批次；当前 `misa` 缺失。|
+| D-07 | **v1.0 修 Bug**：C VM `rs1/rs2>=32` 与 TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`（当前 C VM/PyVM 未达/不一致；代码待修）。|
+| D-08 | v1.0 **维持现行**（不报 misaligned 异常）；v2.0 讨论。|
+| D-09 | v1.0 明确记录“**单核——`aq/rl` 未实现**”；多核版本再实现。|
+| D-10 | v1.0 冻结现行：栈向**高**地址生长；`sp` 不强制 8 对齐（只 VLA 显式 8 对齐；改方向会破坏栈帧代码）。|
+| D-11 | 特权审核 7 补钉 + 2 建议 v1.0 **冻结现行、v2.0 讨论**；原纯 trit 版本按 D-02 移 ADR-60（附录 A），不写入 v1.0 强制条款。|
+| D-12 | Profile/TB/TV/长指令/TriRV80 路线保留为规划（不写入现行 v1.0 契约）；需要时单列 ADR。|
+
+> 判决后的新落盘：`docs/trirv-privileged-spec-v1.0.md`、`docs/ADR-60-pure-trit-csr.md`；本轮未改源码。
+
 ---
 
-## 5. 建议的下一步（按风险顺序）
+## 5. 下一步（2027-01-01 已判决后；原“待拍板”建议保留为历史）
+
+> D-01..D-12 已判决（§4.1），本节原条目保留作历史。当前下一步是**代码实现批次**（本轮硬边界仍为纯 docs）：优先 D-07 Bug → D-06 `misa` → D-05 定时器迁移 → D-03 TC 12-tryte 打包 → 生成器/文档同步；S/H/PMP/AIA 等留 v2.0。
 
 1. 用户先拍板 **D-01（特权范围）** 与 **D-02（纯 trit CSR 是否切换）**；同时决定 **D-03（TC/JALR）**、**D-04（空洞 trap vs 归一化）**、**D-05（mtime 迁移）**。
 2. 提供 `/docs/trirv-privileged-spec-v1.0.md` 正文（或所在路径/分支）；我按审核意见的 7 处补钉 + 2 建议在新裁决下生成修订版并落盘，再核对 `misa` 的 0x301/编码。

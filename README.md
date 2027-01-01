@@ -126,6 +126,7 @@ RISC-V 的 `AND/OR/XOR` 是**二进制**按位；三进制寄存器里没有二�
 | 文档 | 内容 |
 | --- | --- |
 | `docs/isa/trirv-isa-spec-v1.0.md` | 当前 ISA 规范核对版（与 `isa/isa.py` 对齐；`trirv-isa-contract-review.md` 为契约审查） |
+| `docs/trirv-privileged-spec-v1.0.md` | 特权架构规范 v1.0（完整架构范围 + 逐条实现状态；v1.0 实现 M/U-only） |
 | `docs/isa/ternary-isa-design.md` | ISA 设计记录：格式、opcode、编码、§9 五项设计决策 D1–D5 |
 | `docs/archive/abi/ternary-abi-minimal.md` | 早期 ABI 设计（已归档；现行采用 `docs/isa/trirv-unified-memory-abi.md`） |
 | `docs/isa/trirv-unified-memory-abi.md` | 统一内存模型、栈帧、编译器 C 子集能力矩阵 |

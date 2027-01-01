@@ -28,7 +28,9 @@
 ## 关联但不在此目录的权威文件
 
 - **冻结参数**：[`../ADR-01-v2-trit40.md`](../ADR-01-v2-trit40.md)（ADR 仍保留在 `docs/` 根；本目录文档中的相对链接指向它）。
-- **决策索引**：[`../DECISIONS.md`](../DECISIONS.md)（ADR-01..59 的登记与状态）。
+- **特权架构规范 v1.0**：[`../trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)（按 2027-01-01 指定路径在根；完整架构范围 + 逐条实现状态；v1.0 实现 M/U-only）。
+- **纯 trit CSR 待议 ADR**：[`../ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（D-02；原判决称 ADR-26，编号冲突说明见文内）。
+- **决策索引**：[`../DECISIONS.md`](../DECISIONS.md)（ADR-01..59 的登记与状态；ADR-60 为独立待议文件，见上）。
 - **架构/流水线/ABI 边界图**：[`../arch/README.md`](../arch/README.md)。
 - **契约变更 RFC**：[`../rfc/README.md`](../rfc/README.md)。
 - **已完成/被取代的历史 ISA ABI**：[`../archive/abi/ternary-abi-minimal.md`](../archive/abi/ternary-abi-minimal.md)、[`../archive/abi/GUEST-ABI-PHASE-S-V.md`](../archive/abi/GUEST-ABI-PHASE-S-V.md)（只作历史查阅；不作现行契约）。
@@ -41,9 +43,12 @@
 4. **新增文档**：放进本目录后必须在上表登记；跨目录引用用 Markdown 相对链接（不要写失效的旧路径）；若文档被取代或任务结束，移到 [`../archive/`](../archive/README.md) 并在总索引记录。
 5. **契约审查**：涉及 ISA/特权范围的提案（如纯 trit CSR、TC+JALR IALIGN、空洞字节 trap）必须先有 ADR/用户裁决；审查记录进 `trirv-isa-contract-review.md` 的 D 表，不得直接改 `vm.c` 或把提案写成现行规范。
 
-## 当前已知待决（摘要）
+## D-01..D-12 判决摘要（2027-01-01；已判决，非待决）
 
-- D-01 特权范围（M/U-only 的 ADR-24 vs 审核意见的 M/S/U/H/PMP 多扩展）；
-- D-02 纯 trit CSR 切换 vs 现行二进制位布局；
-- D-03 TC+JALR IALIGN 方案 A/B；D-04 空洞字节 trap vs ADR-40 归一化；D-05 `mtime/mtimecmp` 与 `minstret` 冲突迁移；D-06 `misa` 缺失。
-完整列表见 [trirv-isa-contract-review.md](trirv-isa-contract-review.md) §4。
+- **D-01**：v1.0 特权规范列出完整架构（M/U/S/H + H + PMP + AIA + ...）；v1.0 实现仍 M/U-only（ADR-24 维持）。完整见 [`../trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)。
+- **D-02**：v1.0 维持二进制位布局；纯 trit CSR 待议 → [`../ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（原称 ADR-26，编号冲突见文内）。
+- **D-03**：TC/JALR 冻结现行；TC 必须 12-tryte 对齐包（实现缺口 G-06）。
+- **D-04**：冻结 ADR-40（无 trap；审计 exit125）；F9/F10 移 v2.0。
+- **D-05/D-06/D-07**：`mtime/mtimecmp` 必须迁、`misa=0x301` 必须补、保留码/TC sf6..8 非法陷阱为 v1.0 必须修复——均属代码待实现缺口（本轮纯 docs）。
+- **D-08/D-09/D-10**：无 misaligned 异常、单核 `aq/rl` 未实现、栈向高地址且不强制 8 对齐——均冻结现行。
+- 完整判决表：[trirv-isa-contract-review.md](trirv-isa-contract-review.md) §4.1；实现缺口清单：[../trirv-privileged-spec-v1.0.md](../trirv-privileged-spec-v1.0.md) §12。

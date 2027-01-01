@@ -10,6 +10,7 @@
 > [`ADR-57-DEFENSIVE-CODING-RAILS.md`](ADR-57-DEFENSIVE-CODING-RAILS.md)、[`ADR-58-GATE-SCALE-STRATEGY.md`](ADR-58-GATE-SCALE-STRATEGY.md)、
 > [`ADR-59-MILESTONE-AND-WORKSTREAMS.md`](ADR-59-MILESTONE-AND-WORKSTREAMS.md)
 > （里程碑与工作线两套命名空间：里程碑语义不改写；Rust 只预留接口；LLVM 改列为工作线）。
+> [`ADR-60-pure-trit-csr.md`](ADR-60-pure-trit-csr.md)（待议：纯 trit CSR 表示；**编号冲突说明**：用户 2027-01-01 判决原称 ADR-26，但既有 ADR-26 已为「TF40 libm」，本仓库暂编 ADR-60，不改既有 ADR-26）。
 > 本文件收录到 ADR-49。
 
 > 格式沿用开源通行的 Architecture Decision Record：一条记录 = 一个不轻易回退的决定
@@ -291,6 +292,14 @@
   修复=六标签改传 in->op；mtime/mtimecmp 拦截即因此暴露。教训入册：
   「期望值恰为故障输出重合」的契约对引擎分支不设防——CSR 高区此前只有
   AMP 路径真验证过。
+- **2027-01-01 补充（D-01/D-05 判决）**：ADR-24 的“特权态止于 M/U、不做 S/PMP”是**实现范围**决策，**不是**规范范围。
+  v1.0 特权架构规范（[`trirv-privileged-spec-v1.0.md`](trirv-privileged-spec-v1.0.md)）列出**完整**特权架构
+  （M/U/S/H + H 扩展、PMP、AIA、Smepmp、Sstc、Svnapot、Svpbmt、Smstateen、Sscofpmf、Smrnmi、Sdext、Sdtrig、SBI），
+  逐条标注实现状态：**v1.0 实现范围保持 M/U-only**；S/H/PMP/AIA 等为 **v2.0 实现目标**，不阻塞 v1.0。
+  D-05 另判决：`mtime/mtimecmp` 必须从 0xB01/0xB02 迁走（推荐 ACLINT MMIO；过渡可私有 CSR 0x1000..0x1115），
+  0xB00=`mcycle`、0xB02=`minstret` 归位，补 `time=0xC01`；`misa=0x301` 为 v1.0 必须项（D-06）；
+  `rs1/rs2>=32` 与 TC sf6..8 的非法指令陷阱为 v1.0 Bug 修复项（D-07）；纯 trit CSR 移到 ADR-60（原拟 ADR-26，编号冲突）待议（D-02）。
+  本轮只落规范/决策文档，代码未改（实现批次待排）。
 
 ### ADR-25 musl 覆盖顺序 ✅
 - **决策**：stdio → multibyte → time → legacy 与 locale。linux、network、process、signal
