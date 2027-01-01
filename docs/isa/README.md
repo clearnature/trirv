@@ -24,6 +24,7 @@
 | [TERNARY_COMPAT_PLAN.md](TERNARY_COMPAT_PLAN.md) | 多进制兼容设计与 TDD 计划 | 历史/设计计划 |
 | [C-TERNARY-PITFALLS.md](C-TERNARY-PITFALLS.md) | 三值 C 方言位运算警示录 | 技术警示录 |
 | [HW-TERNARY-NOTES.md](HW-TERNARY-NOTES.md) | 三值硬件底层边界研究备忘（含 2b/trit 物理层） | 研究备忘（不约束当前批次） |
+| [trirv-multitarget-schedule.md](trirv-multitarget-schedule.md) | 多硬件家族/Profile 的任务分解与排期（软件矩阵 + FPGA/硬件线） | 排期提案（待用户确认人力/首目标/硬件资源） |
 
 ## 关联但不在此目录的权威文件
 

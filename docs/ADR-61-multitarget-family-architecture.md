@@ -2,7 +2,7 @@
 
 状态：**提案（待用户批准实施顺序）**；2027-01-01 用户明确原则：**编译器后端必须从架构上支持多硬件家族/Profile，不能先做 40-only 实现再返工**。
 日期：2027-01-01
-关联：[ISA 规范 v1.0](isa/trirv-isa-spec-v1.0.md) §12、[特权架构规范 v1.0](trirv-privileged-spec-v1.0.md)、[DECISIONS.md](DECISIONS.md)、[ADR-01 v2](ADR-01-v2-trit40.md)、[ADR-24](DECISIONS.md)（实现范围）。
+关联：[任务分解与排期](isa/trirv-multitarget-schedule.md)、[ISA 规范 v1.0](isa/trirv-isa-spec-v1.0.md) §12、[特权架构规范 v1.0](trirv-privileged-spec-v1.0.md)、[DECISIONS.md](DECISIONS.md)、[ADR-01 v2](ADR-01-v2-trit40.md)、[ADR-24](DECISIONS.md)（实现范围）。
 
 > 教训（本 ADR 的直接原因）：当前实现把 **TriRV40** 硬编码在 `isa/isa.py`、`vm/vm.c`、`vm/vm.py`、`cc/cg/*` 与 ABI/帧布局中；7 个 Profile 只有 TriRV40 的部分子集，其他家族没有参数化通道。若继续按“先做 40、以后再说”推进，编译器/VM/ABI/RTL 会在多硬件阶段返工。软件模拟便宜（可先完成全家族/Profile 的目标矩阵验证），但**软件便宜不是架构延迟的理由**；相反，先在软件里把多目标语义与编译器后端矩阵打通，才能避免硬件阶段返工。
 
@@ -61,6 +61,8 @@
 | **P4** | 7 Profile（或首批选定 family）软件矩阵全通过 + 性能/堆/回归数据 | 目标矩阵 0 FAIL；没有静默降级；提供可复现命令与 SHA |
 | **P5** | 首个目标 RTL + FPGA 功能验证（同一 ISA 测试向量对拍 PyVM/CVM） | bitstream + 板测记录；功能/结果一致；无硬件数据前不宣称收益 |
 | **P6** | 硬件电路图/SoC/ASIC 设计、综合/布局布线/板测；产出面积/Fmax/功耗/吞吐/代码密度/能效 | 可复核的 FPGA/板级实测数据；与基线对比，报告口径齐全后宣传收益（**按用户 2027-01-01 顺序：FPGA 先通过，再电路图/硬件数据**） |
+
+> 详细 WBS、双线排期（软件/架构线 + 硬件/FPGA 线）、里程碑与首周动作见 [`isa/trirv-multitarget-schedule.md`](isa/trirv-multitarget-schedule.md)。
 
 ## 3. 明确拒绝的替代方案
 
