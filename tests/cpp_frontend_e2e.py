@@ -52,7 +52,7 @@ def check(name, got, want):
         print(f"FAIL {name}: got={got!r} want={want!r}")
 
 
-# (文件, 期望 exit)——exit 通道 8 位 POSIX 截断（vm/vm.py:515），期望值 <256
+# (文件, 期望 exit)——exit 通道 8 位 POSIX 截断（vm/py/vm.py:515），期望值 <256
 BEHAVIOR = [
     ("test01_counter.cpp", 2),
     ("test02_vector.cpp", 11),

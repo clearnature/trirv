@@ -11,7 +11,7 @@
 
 ## 说明
 
-- 本目录以 TriRV40 的既有 `vm/core/vm.py`（兼容 `vm/vm.py`）/ `vm/vm.c` 为蓝本建立统一入口；**不复制**执行引擎。
+- 本目录以 TriRV40 的既有 `vm/py/vm.py`（兼容 `vm/vm.py`）/ `vm/c/vm.c` 为蓝本建立统一入口；**不复制**执行引擎。
 - 当前只有 `tri_rv40g` 绑定现有 TriRV40 子集（`implementation_status=partial`）；其余 6 个 Profile 仅为目录/目标描述骨架，调用 `VM(...)` 会明确抛出 `ProfileNotImplementedError`。
 - 未冻结字段：TV 向量寄存器/指令格式、640-trit 数据通路、GPU/SIMT ABI
 - 规范表为 TriRV80 + TV（128 B base-243）1024-bit GPU/SIMT 对标；当前无 TV/向量实现。

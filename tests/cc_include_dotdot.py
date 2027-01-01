@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DEF-INCDOT-01：带 `..` 的 include 路径在自举（VM 沙箱）下必须解析得了——宿主与 guest 同构。
 
-背景（2026-12-13，B4.5-0′ 自举探针实测）：VM 沙箱拒绝带 ".." 的路径（vm/vm.c 6.3b，ADR-39/6.1 拍板：
+背景（2026-12-13，B4.5-0′ 自举探针实测）：VM 沙箱拒绝带 ".." 的路径（vm/c/vm.c 6.3b，ADR-39/6.1 拍板：
 宿主沙箱目录透传，拒绝绝对形态与 ".." 穿越）。宿主构建的 trirv_cc 把「目录/include 名」原样 fopen，`..` 交给
 操作系统解析，能成；自举到 VM 之后同一路径被沙箱拒掉——`libc-musl/musl/strtod.c` 的
 `#include "../../cc/declit.c"` 在 VM 上报 file not found（134 万步即退），自举编译器因此重建不了自己的 libc。

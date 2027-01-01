@@ -177,7 +177,7 @@
 - `isa/test_isa_completeness.py:148` 写死 `CVM = "/tmp/trirv_vm_test"`，§C「Python VM vs C VM
   差分对照」仅在该文件存在时运行，E5 段回退到同一路径（`:237-239`）。仓库里没有任何脚本
   构建它【亲核】。本机该文件日期 11-18 21:24、51,696 字节；当前的 `vm/bin/trirv_vm` 是
-  118,456 字节，`vm/vm.c` 自 11-19 起有 10 个提交【亲核】。也就是说这一段的
+  118,456 字节，`vm/c/vm.c` 自 11-19 起有 10 个提交【亲核】。也就是说这一段的
   「C VM 一致」是对着六天前的 VM 验的，换机器则整段不跑。
   **已处置（2026-11-24）**：三处路径解析合并为 `vm/bin/trirv_vm`，缺失或比源码旧时按需构建，
   构建失败判 FAIL 而不是跳过。隔离副本实测：无二进制 → 自建后 86/86；无编译器 → `[FAIL]`、
@@ -231,10 +231,10 @@
 
 | 角落 | PyVM | CVM | 锚点 |
 |---|---|---|---|
-| 译不出的 20-trit 指令字 | `_take_trap(isa.CAUSE_ILLEGAL, …)` | 译成 `OP_NOP`，两条引擎都当空操作执行；`CAUSE_ILLEGAL` 在 C 文件里只有定义、没有使用 | `vm/trirv_vm.py:538-541`；`vm/vm.c:57, 188, 269, 1079` |
-| TC 词的寄存器号 ≥ 8（字段 3 trit，窗口 8 个，27 个取值里 19 个未定义） | 落到 x0 | `cregs[rd & 7]` 回绕到窗口内某个真实寄存器 | `vm/trirv_vm.py:233, 235`；`vm/vm.c:983-985, 1212-1214` |
-| `read(0, buf, 负数)` | `n` 取负值后 `mem[a1:a1+n] = chunk` 成了插入：在 `a1` 处插入数据并使 `mem` 变长，其上地址整体后移；同时返回负数、消耗 stdin（Python 切片赋值语义已单独验证，VM 未执行） | `a2` 转成 `size_t` 后读满剩余，返回非负 | `vm/trirv_vm.py:324-331`；`vm/vm.c:717-722` |
-| 停机后仍有挂起的定时器中断 | — | `step()` 先查 `!v->halted`，`NEXT()` 宏不查；两条 C 引擎在 exit 之后的 CSR 终态可能不同（可观测性未验证） | `vm/vm.c:1016, 1094-1097` |
+| 译不出的 20-trit 指令字 | `_take_trap(isa.CAUSE_ILLEGAL, …)` | 译成 `OP_NOP`，两条引擎都当空操作执行；`CAUSE_ILLEGAL` 在 C 文件里只有定义、没有使用 | `vm/trirv_vm.py:538-541`；`vm/c/vm.c:57, 188, 269, 1079` |
+| TC 词的寄存器号 ≥ 8（字段 3 trit，窗口 8 个，27 个取值里 19 个未定义） | 落到 x0 | `cregs[rd & 7]` 回绕到窗口内某个真实寄存器 | `vm/trirv_vm.py:233, 235`；`vm/c/vm.c:983-985, 1212-1214` |
+| `read(0, buf, 负数)` | `n` 取负值后 `mem[a1:a1+n] = chunk` 成了插入：在 `a1` 处插入数据并使 `mem` 变长，其上地址整体后移；同时返回负数、消耗 stdin（Python 切片赋值语义已单独验证，VM 未执行） | `a2` 转成 `size_t` 后读满剩余，返回非负 | `vm/trirv_vm.py:324-331`；`vm/c/vm.c:717-722` |
+| 停机后仍有挂起的定时器中断 | — | `step()` 先查 `!v->halted`，`NEXT()` 宏不查；两条 C 引擎在 exit 之后的 CSR 终态可能不同（可观测性未验证） | `vm/c/vm.c:1016, 1094-1097` |
 
 现有测试没有一处触达这些角落：随机生成器只用 `isa.encode` 产生的合法编码，TC 寄存器号只取
 0–7。`tests/csr_diff.py` 的非法指令用例两 VM 退出码相同，因为只比退出码【取证】。
@@ -255,7 +255,7 @@ ADR-01 要求扩展落地四件套里有「规范条目」，TC 的这一条不�
 | `docs/archive/abi/ternary-abi-minimal.md`（状态「✅ 已收官（校准）」）`:47` 对 `:129` | `int` 4 tryte / 20 trit | `int / long / pointer` 9 tryte |
 | 同上 `:134-141` 对 `:129` | §7「内存对齐」按 byte：char 1、int 4、long 9 byte | §6.1 按 tryte |
 | 同上 `:72-74, 83-87` 对 `:112-118` | §3–§5：16 个寄存器、r3–r7 传参、栈向下增长 | §6：a7 调用号、a0–a5 参数 |
-| 同上 `:121` 对 `vm/vm.c:690-694` | 「现状 29 个 Linux 号」 | 枚举 27 个 |
+| 同上 `:121` 对 `vm/c/vm.c:690-694` | 「现状 29 个 Linux 号」 | 枚举 27 个 |
 | `docs/isa/ternary-isa-design.md:667` 对 `:659` | TC「16-trit 短格式」 | TC「15-trit/3-tryte」 |
 | 同上 `:596, 701, 870-872` | 「T-LIT…未实现」「74 条指令」「方案 A：精确 72 位视图…`<< >>` 仍硬报错」 | 均为 11-22、11-23 之前的状态 |
 | 同上 `:912-913` 对 `docs/isa/TC_COMPRESSION_DESIGN.md:20` | 「立即数单位保持『槽』而非改为『tryte』」 | TRV2 流制：跳转目标是 tryte 偏移 |
@@ -319,7 +319,7 @@ C 方言限制的诚实清单。
 - ADR-28② 写「PyVM 用 Python 大整数写成的算术是规范定义。形式化模型列为 LLVM 立项的前置」
   （`docs/DECISIONS.md:268-269`）：规范就是一份实现，形式化模型排在批次 10。
 - 同一套语义现在有这些份：PyVM `step`/`_exec_c`、CVM switch 引擎、CVM computed-goto 引擎
-  （后两者各自手写语义，`vm/vm.c` 内 `IDEFS[]` 手维护，注释说它镜像 `INST`）；
+  （后两者各自手写语义，`vm/c/vm.c` 内 `IDEFS[]` 手维护，注释说它镜像 `INST`）；
   `cc/cc.c` 另有手维护的 `ITAB[]`（77 项，含 2 个非 ISA 占位），没有任何测试或生成器
   引用它【取证】。
 - 项目自己记录过的同类盲区：CVM 解码器字段宽度停在 3 trit，「只有 x27..x31 才会解错」
@@ -400,9 +400,9 @@ oracle 给 F 指令补独立参照（TF20 的尾数域只有 242 个值，可以
   没有一条以 RISC-V 实现为参照。`README.md:115-119` 的「四个层面全部对齐」与
   `docs/isa/ternary-isa-design.md:648-659` 的八项实质差异并存。
 - §7.1 差异表之外，至少还有四项实质差异未登记【亲核】：
-  - 除零：商与余数均返回 0（`vm/vm.c:110`）；RISC-V 的 DIV 除零返回 −1、REM 返回被除数。
-  - 访存越界静默：越界读返回 0、写被丢弃（`vm/vm.c:451, 495-497`）。
-  - M 态 ECALL 直连 syscall、不陷入（`vm/vm.c:1197`；`docs/trirv-firmware-architecture.md:334`）。
+  - 除零：商与余数均返回 0（`vm/c/vm.c:110`）；RISC-V 的 DIV 除零返回 −1、REM 返回被除数。
+  - 访存越界静默：越界读返回 0、写被丢弃（`vm/c/vm.c:451, 495-497`）。
+  - M 态 ECALL 直连 syscall、不陷入（`vm/c/vm.c:1197`；`docs/trirv-firmware-architecture.md:334`）。
   - A 扩展 9 条对 20 条（`docs/trirv-firmware-architecture.md:290`）。
 
 **建议** 四项补进 §7.1；`README.md` 的「靠差分测试判」改成实际存在的三条轴。若要保留
@@ -417,14 +417,14 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
 
 **事实**
 - CVM：代码在预译码数组 `Inst *prog`，数据在 `uint8_t mem[1<<20]`；取指读 `v->prog[si]`，
-  访存走 `mem_ref`（`vm/vm.c:28, 333-334, 837`；加载时译码 `:1277`）。PyVM 同构：
+  访存走 `mem_ref`（`vm/c/vm.c:28, 333-334, 837`；加载时译码 `:1277`）。PyVM 同构：
   `VM(program, mem_init=…)`，`self.mem = bytearray(1 << 20)`（`vm/trirv_vm.py:79, 94`）【亲核】。
 - 文档标题是「统一内存」，正文列的都是数据：`docs/isa/trirv-unified-memory-abi.md:4, :41`；
   `:7` 称「语义等价于真实硬件」。检索 docs 与 README，没有一处说明代码空间与数据空间的关系【亲核】。
 - 链接布局：代码从 0 起，全局从 200 起（`cc/cc.c:1037`），栈基址 4096（`:1419`）；
   链接期检查只管数据（`:4059`）。它能工作的前提就是两个空间分离——代码超过 50 条指令后，
   「地址 200」在代码空间和数据空间指向不同的东西。
-- FENCE.I 是空操作（`vm/vm.c:214`）；ADR-05 的理由是「WASM/JIT 路线和自修改代码需要它」
+- FENCE.I 是空操作（`vm/c/vm.c:214`）；ADR-05 的理由是「WASM/JIT 路线和自修改代码需要它」
   （`docs/DECISIONS.md:51-52`），而 store 写不到取指空间，JIT 与动态加载在现有模型里没有入口。
 
 **后果** 真硬件通常是统一编址；届时当前布局在代码超过 50 条指令时就与数据重叠【推断：布局
@@ -443,10 +443,10 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
 
 **事实**
 - B0 把 syscall 表定为「虚拟设备接口」（`docs/TASKS.md` B0 节），但它手维护在 4 处：
-  `vm/vm.c:690-700`、`vm/trirv_vm.py:22-73`、`cc/cc.c:1769-1771`、
+  `vm/c/vm.c:690-700`、`vm/trirv_vm.py:22-73`、`cc/cc.c:1769-1771`、
   `libc-musl/musl/arch/syscall.h`，另有 3 份文档。记忆里两次踩到「白名单双点」
   就是这种结构的症状。
-- 容器的版本字段读入后从不比较（`vm/vm.c:1243-1244, 1275`）【亲核】。
+- 容器的版本字段读入后从不比较（`vm/c/vm.c:1243-1244, 1275`）【亲核】。
 - 没有任何特性发现机制：ADR-06 规定身份类 CSR 读 0 即合规（`docs/DECISIONS.md:59`），
   guest 查不到 VM 支持哪些扩展、有几个核。CVM 的 CSR 数组只到 900，高区一律读 0【取证】。
 - 内存布局只存在于链接器常量和文档散表里：数据 ≤ 4095、栈 4096、堆 1<<19、mmap 自顶向下、
@@ -472,7 +472,7 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
 
 ### C3 [P1] 已知号但未实现的 syscall 返回 0
 
-`vm/vm.c:816-821`：MUNMAP、MPROTECT、FUTEX、YIELD、FSTAT、FSTATAT、LSEEK、SIGACTION、
+`vm/c/vm.c:816-821`：MUNMAP、MPROTECT、FUTEX、YIELD、FSTAT、FSTATAT、LSEEK、SIGACTION、
 SIGPROCMASK、SIGRETURN、GETCWD、READV、WRITEV 一律 `ret=0`；OPENAT 返回一个自增的假 fd，
 不打开任何文件；CLOSE 返回 0【亲核】。文档只标了「文件（stub）」
 （`docs/isa/trirv-unified-memory-abi.md:100`）。ADR-09 对未知号规定 −ENOSYS（`docs/DECISIONS.md:90`）。
@@ -664,7 +664,7 @@ STRICT，运行器默认设置（`tests/run_all_tests.py:220`）；`tools/export
 
 1. **string + stdlib 过预处理的 49 个上游文件：二进制敏感惯用法 0 命中。** 筛查对已知含位运算的
    `strspn.c`、`qsort.c` 能报出命中（负向控制通过）。现有 65/66 这一批没有 D3 所述的问题。
-2. **CVM 的 syscall 面没有宿主文件系统或网络直通。** OPENAT 返回假 fd（`vm/vm.c:820`），
+2. **CVM 的 syscall 面没有宿主文件系统或网络直通。** OPENAT 返回假 fd（`vm/c/vm.c:820`），
    READ/WRITE 只认 fd 0/1/2 且走预载的 stdin 缓冲（`:711-722`）。PyVM 的 openat 同构
    （`vm/trirv_vm.py:463-464`；其余未逐项核）。
 3. **musl 批量管线直接调用 C 二进制**（`libc-musl/batch_musl_compile.py:49, 70`），
@@ -763,8 +763,8 @@ git -C tinycc rev-list --left-right --count HEAD...origin/trirv   # A1：20 0
 git -C tinycc status --short                          # A2：M tri-isa.h
 python3 tests/tri_musl_e2e.py; echo $?           # A3：0 PASS / exit 0
 ls -la /tmp/trirv_vm_test                              # A3：11-18 的旧二进制
-grep -n "cregs\[rd&7\]" vm/vm.c                  # A5
-grep -n "CAUSE_ILLEGAL" vm/vm.c                  # A5：只有定义
+grep -n "cregs\[rd&7\]" vm/c/vm.c                  # A5
+grep -n "CAUSE_ILLEGAL" vm/c/vm.c                  # A5：只有定义
 grep -l "统一补标——该文档未逐份定稿" docs/*.md | wc -l        # A4：12（11 份模板 + 本文的引文）
 grep -L "^状态：" docs/*.md README.md cc/CC_寄存器式编译器说明.md  # A4：无状态行的 3 份
 ```

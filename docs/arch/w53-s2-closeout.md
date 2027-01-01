@@ -61,7 +61,7 @@ S1.1 悬崖（`asm_line` `rr[32]` hoist 使 RELAX 标记 +4 → `assemble_all` �
 
 | 文件 | 改动 |
 |---|---|
-| `vm/vm.c` | host-only telemetry（默认关；`TRV_VM_TELEMETRY=<path>`）：只读 `v->brk_ptr`/`SYS_BRK`，跟踪 `peak`，负相位哨兵 `brk(-1/-2/-3)` 记录 parsed/lowered/compiled；默认路径零语义变化；重建 `vm/bin/trirv_vm` |
+| `vm/c/vm.c` | host-only telemetry（默认关；`TRV_VM_TELEMETRY=<path>`）：只读 `v->brk_ptr`/`SYS_BRK`，跟踪 `peak`，负相位哨兵 `brk(-1/-2/-3)` 记录 parsed/lowered/compiled；默认路径零语义变化；重建 `vm/bin/trirv_vm` |
 | `tests/_selfhost_master.py`（新） | 一次 `stage1`/`stage2` + 宿侧 telemetry 的内容寻址共享 master（`tmp/selfhost_master/<key>/result.json`，flock 串行、进程并行复用）；变体 `lazy`/`eager`；锚点/哨兵/telemetry/固定点校验与 `--red` 可用纯函数 |
 | `tests/selfhost_l3.py` | stage0/stage1/stage2/libs 改取共享 master；保留样例/拒绝/电池/探针 oracle/固定点/hermetic 全部语义 |
 | `tests/selfhost_heap.py` | 改吃共享 master telemetry；保留 17 项断言与 `stage_sources` 落位自检；峰值改读 host `peak` |
@@ -109,7 +109,7 @@ S1.1 悬崖（`asm_line` `rr[32]` hoist 使 RELAX 标记 +4 → `assemble_all` �
 ### 4.4 D3 缓存键与哨兵边界确认（只读）
 
 - **缓存键**（`tests/_selfhost_master.py::key_of`）覆盖：`INSTRUMENT_VERSION`、`variant`（`TRV_W41_EAGER` 经 `variant_from_env` 映射，默认 lazy、`=1` eager）、`STEPS`（`TRV_L3_STAGE2_STEPS`）、入口相对路径、`_bc.unity_deps(entry)` 全部依赖的路径+内容（含 `cc/cc.c` 与头/arena/type/hir/lex/diag）、三个运行库源与 extra flags 内容、宿主 `_bc.build_host_cc()` 二进制字节（含 `TRV_CC_HOST_FLAGS` 构建结果）、`vm/bin/trirv_vm` 二进制字节（VM 源码/构建变化即换键）。确认：VM 二进制 / cc 源及依赖 / 编译旗标 / `TRV_W41_EAGER` 均在键内。
-- **哨兵边界**：`brk(-1/-2/-3)` 仅由 `_selfhost_master.instrument_source` 插入 scratch stage 源码（`tmp/selfhost_master/<key>/src/cc.c`）；仓库 `cc/`、`cpp/`、`vm/` 无哨兵调用。`vm/vm.c` 只在宿主环境 `TRV_VM_TELEMETRY` 非空（`trv_tele_on=1`）时识别负 `a0` 相位哨兵；默认 VM 下负 `a0` 仍走原 `else ret=brk_ptr` 语义。宿主机 `trirv_cc`/libc/`cc_host` 从不执行 guest 代码，故绝不触达该路径。确认通过。
+- **哨兵边界**：`brk(-1/-2/-3)` 仅由 `_selfhost_master.instrument_source` 插入 scratch stage 源码（`tmp/selfhost_master/<key>/src/cc.c`）；仓库 `cc/`、`cpp/`、`vm/` 无哨兵调用。`vm/c/vm.c` 只在宿主环境 `TRV_VM_TELEMETRY` 非空（`trv_tele_on=1`）时识别负 `a0` 相位哨兵；默认 VM 下负 `a0` 仍走原 `else ret=brk_ptr` 语义。宿主机 `trirv_cc`/libc/`cc_host` 从不执行 guest 代码，故绝不触达该路径。确认通过。
 
 ## 五、S2.1 验收读数
 

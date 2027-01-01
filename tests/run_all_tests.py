@@ -84,7 +84,7 @@ def _build_binaries():
     重建判据 = 内容键（源+头+宿主编译器+flags），mtime 完全不参与——双向坑：
     头文件改后不触发/拷来旧产物 mtime 可更新（假绿）与 touch 无谓重编都堵死）。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    vm_src = os.path.join(root, "vm", "vm.c")
+    vm_src = os.path.join(root, "vm", "c", "vm.c")
     vm_bin = os.path.join(root, "vm", "bin", "trirv_vm")
     notes = []
     # trirv_cc：内容绑定（蓝图 §4.3-1）——规范路径产物必须与当前源码的规范构建逐字节一致。
@@ -132,7 +132,7 @@ def _build_binaries():
 
 def _build_forced(cc_src, cc_bin, flags):
     """强制重建（不看 mtime）——--san 跑完恢复 O2 用。
-    cwd=源码目录：vm.c 的 #include "../float/float.h" 相对 vm/，
+    cwd=源码目录：vm/c/vm.c 的 #include "../../float/float.h" 相对 vm/c/，
     引号 include 搜索源目录+cwd，缺 cwd 是历史坑（常规构建因 mtime
     检查从不触发，强制重建首次暴露）。"""
     inc = os.path.dirname(os.path.dirname(cc_src))     # 仓库根（float.h 所在）
@@ -155,7 +155,7 @@ def _build_san():
     notes.append("trirv_cc ASan/UBSan 构建✓")
     r = subprocess.run(["clang"] + flags + ["-I", root, "-o",
                                             os.path.join(root, "vm", "bin", "trirv_vm"),
-                                            os.path.join(root, "vm", "vm.c"), "-lm"],
+                                            os.path.join(root, "vm", "c", "vm.c"), "-lm"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         # 审计实证：静默退化=门禁假绿——san 版构建失败必须硬失败
@@ -170,7 +170,7 @@ def _restore_o2():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     notes = [f"trirv_cc 恢复 O2：{sync_cc_bin('o2')[0]}（内容绑定）"]
     notes.append("trirv_vm 恢复 O2：" + _build_forced(
-        os.path.join(root, "vm", "vm.c"), os.path.join(root, "vm", "bin", "trirv_vm"),
+        os.path.join(root, "vm", "c", "vm.c"), os.path.join(root, "vm", "bin", "trirv_vm"),
         ['-std=gnu11', '-O2']))
     return notes
 

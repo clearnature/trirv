@@ -1,7 +1,7 @@
 # G2 只读盘点：重套件重复度与共享自编译/宿侧 telemetry 接口设计
 
 日期：2026-12-25｜范围：只读盘点 + 设计草案，不改源码、不提交。
-依据：S0/S1.7 全量日志 `tmp/push-full-20261225-093158.log`（312/0，1576.1s）、`tests/selfhost_l3.py`、`tests/selfhost_heap.py`、`tests/w41_streaming_memory.py`、`tests/w41d_phase_arena.py`、`tests/cc_deep_heavy.py`、`tests/run_all_tests.py`、`vm/vm.c`、`cc/arena.c`。
+依据：S0/S1.7 全量日志 `tmp/push-full-20261225-093158.log`（312/0，1576.1s）、`tests/selfhost_l3.py`、`tests/selfhost_heap.py`、`tests/w41_streaming_memory.py`、`tests/w41d_phase_arena.py`、`tests/cc_deep_heavy.py`、`tests/run_all_tests.py`、`vm/c/vm.c`、`cc/arena.c`。
 
 ## 1. 全量实测时间账
 
@@ -18,7 +18,7 @@
 
 ## 2. 各套输入/flag/产物/VM 调用逐项对照
 
-宿主 VM：`vm/bin/trirv_vm` 为原生 C Mach-O arm64（2026-12-14 12:34 构建；`tests/run_all_tests.py` 的常规构建命令 `clang/gcc/cc -O2 -I <root> -o vm/bin/trirv_vm vm/vm.c -lm`；本次全量未触发重建）。`vm/vm.c` 默认执行引擎为 **computed goto**（`TRIRV_SWITCH` 未定义时启用 `goto *dispatch[in->op]`，行 2035–2117）；`TRIRV_LOADFAST/ARITHFAST/NOPRUN` 只在 `tmp/probe/trirv_vm_fast` 构建开启，重套件用 `vm/bin/trirv_vm`。Python VM（`vm.py`）仍被若干轻量 e2e/差分套件使用（如 `e2e.py`、`three_way.py`、`fuzz.py` 等），但四个重套件与自编译链全部是原生 `trirv_vm`。宿主 VM 已在 `v->brk_ptr`（行 2350 初始化；行 1678–1680 的 `SYS_brk` 处理）跟踪 guest `brk`，`heap_base` / `mmap_ptr` 为常量。
+宿主 VM：`vm/bin/trirv_vm` 为原生 C Mach-O arm64（2026-12-14 12:34 构建；`tests/run_all_tests.py` 的常规构建命令 `clang/gcc/cc -O2 -I <root> -o vm/bin/trirv_vm vm/c/vm.c -lm`；本次全量未触发重建）。`vm/c/vm.c` 默认执行引擎为 **computed goto**（`TRIRV_SWITCH` 未定义时启用 `goto *dispatch[in->op]`，行 2035–2117）；`TRIRV_LOADFAST/ARITHFAST/NOPRUN` 只在 `tmp/probe/trirv_vm_fast` 构建开启，重套件用 `vm/bin/trirv_vm`。Python VM（`vm.py`）仍被若干轻量 e2e/差分套件使用（如 `e2e.py`、`three_way.py`、`fuzz.py` 等），但四个重套件与自编译链全部是原生 `trirv_vm`。宿主 VM 已在 `v->brk_ptr`（行 2350 初始化；行 1678–1680 的 `SYS_brk` 处理）跟踪 guest `brk`，`heap_base` / `mmap_ptr` 为常量。
 
 | 套件 | 全量耗时 | 独立 VM 自编译 cc/cc.c 次数 | stage/输入/命令 | 探针与断言 | 独立开关 |
 |---|---:|---:|---|---|---|
@@ -63,7 +63,7 @@
 
 ### 4.2 宿侧 VM telemetry 接口
 
-现有 `vm/vm.c` 已经：
+现有 `vm/c/vm.c` 已经：
 - 初始化 `v->heap_base=1<<24; v->brk_ptr=v->heap_base; v->mmap_ptr=MEMSZ-(1<<16);`（2350）；
 - 在 `SYS_brk`（1678–1680）区分 `a0==0`（查询）/有效范围（设置 `brk_ptr`）/其他（返回当前 `brk_ptr`）。
 

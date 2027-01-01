@@ -11,7 +11,7 @@
 
 ## 说明
 
-- 本目录以 TriRV40 的既有 `vm/core/vm.py`（兼容 `vm/vm.py`）/ `vm/vm.c` 为蓝本建立统一入口；**不复制**执行引擎。
+- 本目录以 TriRV40 的既有 `vm/py/vm.py`（兼容 `vm/vm.py`）/ `vm/c/vm.c` 为蓝本建立统一入口；**不复制**执行引擎。
 - 当前只有 `tri_rv40g` 绑定现有 TriRV40 子集（`implementation_status=partial`）；其余 6 个 Profile 仅为目录/目标描述骨架，调用 `VM(...)` 会明确抛出 `ProfileNotImplementedError`。
 - 未冻结字段：A 缺 AMOMINU/AMOMAXU（当前 9 条 vs 规范表 TA(11)）、PMP 未实现、TF 缺项
 - 现有 VM 仅覆盖 TriRV40 子集；A 缺 AMOMINU/AMOMAXU、PMP 未实现、TF 缺项；不能声称完整 40G。

@@ -18,7 +18,7 @@
 2. **字段映射**：`mstatus`（含 UXL/SXL、XS/FS）、`misa`、`satp`/`hgatp`（28T/10T/2T 或替代）、`pmpaddr` NAPO3、`pmpcfg.L` 三态、`priv`/`V` 编码、`CAUSE` 中断位（`2×3^39`）的完整布局与保留位/WARL 规则。
 3. **迁移清单**：旧二进制位 → 新 trit 字段的逐字段对应；旧→新 `priv`/`V`、`mstatus`、`CAUSE`、`satp/hgatp`、PMP 等迁移；所有 CSR 测试/固件/ABI/文档的迁移批次与回滚方案。
 4. **7 处补钉**（原草案）：UXL/SXL 拆分、XS 4 态 vs 3 态、pmpcfg.L 自定义、NAPO3 base 低位 0、`satp.MODE=4`（SvB39）、`misa` 位置/编码、`hgatp.PPN` 3 页对齐与不对齐行为。
-5. **生成的代码定义**：若采纳，需同步建立/更新 `isa/isa.py`、`csr_defs.py`（当前不存在）、`priv_defs.py`（当前不存在）、`isa/gen_isa_h.py`、`vm/vm.c`/`vm/vm.py` 与测试（本轮纯 docs，均未改）。
+5. **生成的代码定义**：若采纳，需同步建立/更新 `isa/isa.py`、`csr_defs.py`（当前不存在）、`priv_defs.py`（当前不存在）、`isa/gen_isa_h.py`、`vm/c/vm.c`/`vm/vm.py` 与测试（本轮纯 docs，均未改）。
 
 ## 现状与下一步
 

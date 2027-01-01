@@ -71,6 +71,19 @@ def main():
         unknown_ok = True
     check("未知目标拒绝", unknown_ok, "tri_rv9999x")
 
+    # 语言实现目录隔离：CVM 在 vm/c/，PyVM 在 vm/py/，vm/core 只做目标运行时。
+    cvm_src = os.path.join(ROOT, "vm", "c", "vm.c")
+    cvm_readme = os.path.join(ROOT, "vm", "c", "README.md")
+    pyvm_src = os.path.join(ROOT, "vm", "py", "vm.py")
+    pyvm_readme = os.path.join(ROOT, "vm", "py", "README.md")
+    check("CVM 独立目录 vm/c", os.path.isfile(cvm_src) and os.path.isfile(cvm_readme), cvm_src)
+    check("CVM 旧根路径已清空", not os.path.exists(os.path.join(ROOT, "vm", "vm.c")), "vm/vm.c")
+    check("PyVM 独立目录 vm/py", os.path.isfile(pyvm_src) and os.path.isfile(pyvm_readme), pyvm_src)
+    check("vm/core 无语言引擎", not os.path.exists(os.path.join(ROOT, "vm", "core", "vm.py")),
+          "vm/core/vm.py")
+    check("CVM include 相对路径", "../../float/float.h" in open(cvm_src, encoding="utf-8").read(),
+          "vm/c → ../../float/float.h")
+
     for p in profiles:
         should = p.id == "tri_rv40g"
         check(f"{p.id}.available", vm.target_available(p) is should, str(vm.target_available(p)))

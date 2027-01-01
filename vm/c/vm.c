@@ -1,6 +1,6 @@
 /* host-only, binary shift: 本文件在宿主上构建/运行，<< >> 与 & | ^ 是宿主二进制语义，不进入 guest 自举路径。 */
 /*
- * TriRV VM —— C 高性能实现（语义对齐 trirv_vm.py / isa.py）
+ * TriRV VM —— C 高性能实现（独立 CVM 目录；语义对齐 vm/py/vm.py / isa.py）
  *
  * 数据模型：20-trit 指令字，40-trit 寄存器字（平衡三补码），tryte 编址内存。
  * 优化：
@@ -10,9 +10,9 @@
  *   3) 查表 trit 展开 + AVX2 向量化逐 trit min/max（TMAX/TMIN/TAND/TOR/TNOT）。
  *   4) OpenMP 多程序批量并行。
  *
- * 编译：
- *   gcc -O3 -march=native -fopenmp -o trirv_vm vm.c
- *   gcc -O3 -fopenmp -o trirv_vm_portable vm.c   # 无 SIMD 可移植版
+ * 编译（在仓库根目录）：
+ *   gcc -O3 -march=native -fopenmp -o vm/bin/trirv_vm vm/c/vm.c -lm
+ *   gcc -O3 -fopenmp -o vm/bin/trirv_vm_portable vm/c/vm.c -lm   # 无 SIMD 可移植版
  */
 #define _GNU_SOURCE
 #pragma GCC diagnostic ignored "-Wunused-result"
@@ -26,7 +26,7 @@
 #include <time.h>
 #include <math.h>
 #include <signal.h>
-#include "../float/float.h"  /* F 扩展：TF 三进制浮点（P2） */
+#include "../../float/float.h"  /* F 扩展：TF 三进制浮点（P2）；vm/c/vm.c → 仓库根/float/float.h */
 
 /* S2.1 宿侧 out-of-band telemetry（默认关；env TRV_VM_TELEMETRY=<path> 时启用）。
  * 只读 v->brk_ptr / SYS_BRK；负 a0 相位哨兵 -1/-2/-3 不改变 guest 状态

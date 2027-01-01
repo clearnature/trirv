@@ -43,9 +43,9 @@
 
 | 锚 | 文件 | 内容 |
 |---|---|---|
-| XLEN=45 | isa/isa.py:9 / vm/vm.c:39 | 寄存器字长 + POW3 表 |
-| MOD45 | vm/vm.c:1356 / vm.py MOD / cc 常数折叠 | 3^40 = 0xa8b8b452291fe821 |
-| mul90_lo/mulmod45 | vm/vm.c | 8 tryte 卷积 / mulmod40_fast（4 乘+c40 分解重推） |
+| XLEN=45 | isa/isa.py:9 / vm/c/vm.c:39 | 寄存器字长 + POW3 表 |
+| MOD45 | vm/c/vm.c:1356 / vm.py MOD / cc 常数折叠 | 3^40 = 0xa8b8b452291fe821 |
+| mul90_lo/mulmod45 | vm/c/vm.c | 8 tryte 卷积 / mulmod40_fast（4 乘+c40 分解重推） |
 | WORD_TRYTES=9 | cc/cc_backend.py:43 | 8 |
 | 成员 9-对齐 | cc/type.c 结构体布局 | **默认槽 8**（tint2 4-档复核） |
 | TF45 | float/ 19 文件 | **TF40 重推**（biased exp/mantissa 常数——53 例浮点契约逐 tryte 重算） |

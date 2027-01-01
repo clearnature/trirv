@@ -43,7 +43,7 @@ python3 export_trv.py "$TRAIN" tmp/trirv_train.trv >/dev/null
 echo "  训练程序就绪"
 
 echo "=== [2/5] 编译插桩版 ==="
-$CC $OPT $CFLAGS -fprofile-instr-generate -o tmp/trirv_train_bin "$ROOT/vm/vm.c" -lm
+$CC $OPT $CFLAGS -fprofile-instr-generate -o tmp/trirv_train_bin "$ROOT/vm/c/vm.c" -lm
 echo "  插桩版就绪"
 
 echo "=== [3/5] 运行训练，收集 profile ==="
@@ -60,14 +60,14 @@ echo "  profile 阶段完成 (USE_PGO=$USE_PGO)"
 
 echo "=== [4/5] 用 profile 重编译最终二进制 ==="
 if [ "$USE_PGO" = "1" ]; then
-  $CC $OPT $CFLAGS -fprofile-instr-use="$PROFDATA" -o trirv_vm "$ROOT/vm/vm.c" -lm
+  $CC $OPT $CFLAGS -fprofile-instr-use="$PROFDATA" -o trirv_vm "$ROOT/vm/c/vm.c" -lm
 else
-  $CC $OPT $CFLAGS -o trirv_vm "$ROOT/vm/vm.c" -lm
+  $CC $OPT $CFLAGS -o trirv_vm "$ROOT/vm/c/vm.c" -lm
 fi
 echo "  trirv_vm 就绪"
 
 echo "=== [5/5] 编译可移植兜底 ==="
-$CC $OPT_PORTABLE $CFLAGS -o trirv_vm_portable "$ROOT/vm/vm.c" -lm
+$CC $OPT_PORTABLE $CFLAGS -o trirv_vm_portable "$ROOT/vm/c/vm.c" -lm
 echo "  trirv_vm_portable 就绪"
 
 echo ""

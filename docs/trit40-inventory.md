@@ -16,7 +16,7 @@ isa/test_isa_completeness.py
 tools/audit_const_context.py
 tools/tritref.py
 vm/div_verify.c
-vm/vm.c
+vm/c/vm.c
 vm/vm.py
 
 ## 锚: XLEN
@@ -24,15 +24,15 @@ isa/isa.py
 isa/test_isa_completeness.py
 tools/tritref.py
 vm/trit_bench.c
-vm/vm.c
+vm/c/vm.c
 vm/vm.py
 
-## 锚: MOD45\|MOD 
+## 锚: MOD45\|MOD
 cc/lex_kernel.h
 tools/adiff.py
 tools/tritref.py
 tools/type_coverage.py
-vm/vm.c
+vm/c/vm.c
 vm/vm.py
 
 ## 锚: TF45
@@ -53,12 +53,12 @@ cc/lex/lex_pp.c
 float/float.h
 float/float.py
 isa/isa.py
-vm/vm.c
+vm/c/vm.c
 vm/vm.py
 
 ## 锚: mul90\|mul45\|mulmod45
 tools/tritref.py
-vm/vm.c
+vm/c/vm.c
 
 ## 锚: 9 tryte\|9-tryte
 cc/arena.h
@@ -83,7 +83,7 @@ tools/ir_heap_probe.py
 tools/three_way_c.py
 tools/tritref.py
 vm/ternary_pack_test.c
-vm/vm.c
+vm/c/vm.c
 vm/vm.py
 
 ## 锚: 90-bit\|90b\|90h
@@ -101,7 +101,7 @@ tools/tritref.py
 vm/div_verify.c
 vm/trit_bench.c
 vm/verify_trit.c
-vm/vm.c
+vm/c/vm.c
 
 ## 锚: 45-trit\|45 trit
 cc/arena.c
@@ -128,7 +128,7 @@ isa/test_isa_completeness.py
 tools/audit_const_context.py
 tools/tritref.py
 vm/ternary_pack_test.c
-vm/vm.c
+vm/c/vm.c
 vm/vm.py
 
 ## B 档（需上下文判断）

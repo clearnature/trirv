@@ -17,7 +17,7 @@
 | 字长口径 | **trit-40**：XLEN=40、MOD=3^40=0xa8b8b452291fe821、HALF=6078832729528464400、word=8 tryte、TF40=1+10+29 bias 29524 | isa/isa.py:9-11（逐位断言）；ADR-01-v2-trit40.md |
 | 不变量 | 20-trit 定长指令 / 32 GPR / 102 opcode 不变 | ADR-01 v2 |
 | EH 口径 | `-fno-exceptions` 默认拒绝已冻结（EH_ARCHIVED 锁 17 条，hir_fallback 439/0 实测）；`-fexceptions`（Itanium .eh_frame）为未来 [默认开关] 反向 | docs/M6-pending.md:12 |
-| DIV/0 退出码 | 136 | vm/vm.c:1812-1821 |
+| DIV/0 退出码 | 136 | vm/c/vm.c:1812-1821 |
 | 联调口径 | base-243 word **8B**、2b/t **10B**、乘法器 8×19b；监视帧 12B→10B 为跨仓 R2 独立批（未完成） | ADR-01-v2-trit40.md:14-15,54 |
 
 ## 1. 表 1：合入门禁层（Gate Tier 0 / 1 / 2）实况表

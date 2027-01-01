@@ -10,7 +10,7 @@
 cd /Users/zesheng/ai-lab/trirv
 python3 tests/run_all_tests.py          # 全量回归（~115s，期望 PASS 58 / FAIL 0）
 git log --oneline | wc -l               # 161 次提交
-wc -l cc/cc.c vm/vm.c isa/isa.py   # 核心代码
+wc -l cc/cc.c vm/c/vm.c isa/isa.py   # 核心代码
 TRV_COMPACT=1 cc/bin/trirv_cc demo.c demo.trv2       # TRV2 压缩发射
 vm/bin/trirv_vm -a 2 amp_demo.trv -                  # AMP 双核
 ```
@@ -57,7 +57,7 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 - ISA 真相源：`isa/isa.py`（编码/解码/TC/ISA_DECISIONS D1-D5）
 - C 编译器（自研）：`cc/cc.c`（~4200 行，单文件）
 - 参考后端：`cc/cc.py`（~1500 行）
-- VM×2：`vm/trirv_vm.py`（~1000 行）/ `vm/vm.c`（~1450 行）
+- VM×2：`vm/trirv_vm.py`（~1000 行）/ `vm/c/vm.c`（~1450 行）
 - 独立汇编器：`isa/asm.py`
 - tri-tcc 增量：`trirv/tinycc/tri-gen.c`+`tri-link.c`+`tri-isa.h`（~1.4K 行）
 - libc：`libc-musl/musl/`（20 单元）；批量管线 `libc-musl/batch_musl_compile.py`

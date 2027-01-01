@@ -2,7 +2,7 @@
 
 状态：**v1.0 成文（2027-01-01）**；架构范围完整列出，实现状态逐条标注。
 定位：TriRV 三进制 ISA 的特权架构规范。与 [ISA 规范 v1.0](isa/trirv-isa-spec-v1.0.md)、[契约审查](isa/trirv-isa-contract-review.md)、[ADR-01 v2 字长参数](ADR-01-v2-trit40.md)配套。
-编制依据：2027-01-01 用户对契约审查 D-01..D-12 的判决；现行 `isa/isa.py`、`vm/vm.c`、`vm/vm.py`；RISC-V Privileged Architecture 1.13（仅作标准语义/参考，不表示 TriRV 二进制兼容）。
+编制依据：2027-01-01 用户对契约审查 D-01..D-12 的判决；现行 `isa/isa.py`、`vm/c/vm.c`、`vm/vm.py`；RISC-V Privileged Architecture 1.13（仅作标准语义/参考，不表示 TriRV 二进制兼容）。
 
 > **先读这段（v1.0 的边界）**
 >
@@ -36,7 +36,7 @@
 
 1. **用户裁决 / ADR**：`docs/DECISIONS.md` 与本轮 D-01..D-12；`docs/ADR-01-v2-trit40.md`（XLEN=40 等参数）；ADR-24（实现范围）。
 2. **规范文档**：本文件 + `docs/isa/trirv-isa-spec-v1.0.md` + `docs/isa/trirv-isa-contract-review.md`。
-3. **实现真源**：`isa/isa.py`、`vm/vm.c`、`vm/vm.py`；ISA 测试/锁。
+3. **实现真源**：`isa/isa.py`、`vm/c/vm.c`、`vm/vm.py`；ISA 测试/锁。
 4. **标准参考**：RISC-V Privileged Architecture 1.13、H/AIA 等扩展规范——用于标准语义和 CSR 名称/地址的对照；**不表示 TriRV 与 RISC-V 二进制兼容**。
 
 冲突处理：规范与实现冲突时，先核对用户裁决/ADR，再修实现或修规范；不得静默改变已验证行为（见根 `AGENTS.md` 与 `docs/README.md` 文档规则）。
@@ -313,7 +313,7 @@
    - `mcycle = 0xB00`、`minstret = 0xB02`：地址归位；实现可分批；
    - `cycle = 0xC00`、`time = 0xC01`（只读）、`instret = 0xC02`：`time` 为 v1.0 要求补（D-05）；其余按后续批次；
    - `misa = 0x301`（D-06，另见 §11）。
-4. 迁移后必须更新：`isa/isa.py`、`vm/vm.c`、`vm/vm.py`、固件/BSP、所有固件/中断测试、`docs/isa` 规范与 ABI 文档、`docs/progress-ledger.json`（若涉及）。**本轮未改代码**。
+4. 迁移后必须更新：`isa/isa.py`、`vm/c/vm.c`、`vm/vm.py`、固件/BSP、所有固件/中断测试、`docs/isa` 规范与 ABI 文档、`docs/progress-ledger.json`（若涉及）。**本轮未改代码**。
 
 ### 10.3 迁移清单（ADR-24 补充/实现批次用）
 
@@ -342,7 +342,7 @@
   - 规划扩展发现位（bits 32..42；实现后置 1，当前读 0）：`bit32`=AIA、`bit33`=Smepmp、`bit34`=Sstc、`bit35`=Svnapot、`bit36`=Svpbmt、`bit37`=Smstateen、`bit38`=Sscofpmf、`bit39`=Smrnmi、`bit40`=Sdext、`bit41`=Sdtrig、`bit42`=SBI。
   - 其余 bits 读 0；不设置未实现位。`MXL` 与扩展位必须反映实现支持的静态集合。
 - **边界**：`TriRV40` 的 CSR 值是 40-trit 整数（模 3^40）；上述位组合均在 3^40 内。纯 trit `misa` 方案（原草案 `t[39:28]=MXL` + `t[27:0]=扩展位`）按 D-02 **不采用**（见附录 A）。
-- **实现清单**：`isa/isa.py` 的 CSR 定义/编码校验；`vm/vm.c`/`vm/vm.py` 的 `csr_valid`/读写；`misa` 值计算（随 XLEN/扩展配置）；测试；`tri-isa.h` 生成物；任何 `csr_defs.py`/`priv_defs.py` 若建立则同步。**本轮未改代码**。
+- **实现清单**：`isa/isa.py` 的 CSR 定义/编码校验；`vm/c/vm.c`/`vm/vm.py` 的 `csr_valid`/读写；`misa` 值计算（随 XLEN/扩展配置）；测试；`tri-isa.h` 生成物；任何 `csr_defs.py`/`priv_defs.py` 若建立则同步。**本轮未改代码**。
 
 ---
 
@@ -383,7 +383,7 @@
 - TriRV [ISA 规范 v1.0](isa/trirv-isa-spec-v1.0.md)、[契约审查](isa/trirv-isa-contract-review.md)、[对外 RISC-V 参考](isa/RISCV-ISA-BINARY-REFERENCE.md)。
 - [ADR-01 v2 字长参数](ADR-01-v2-trit40.md)、[决策记录](DECISIONS.md)（ADR-24 及其 2027-01-01 补充、ADR-60）、[ADR-40 空洞/取指契约](ADR-40-ternary-hole-fetch-contract.md)。
 - RISC-V Privileged Architecture 1.13 / RISC-V Control and Status Registers v20260120（[CSR 清单](https://docs.riscv.org/reference/isa/v20260120/priv/priv-csrs.html)）；H/AIA/Smepmp/Sstc/Sv* 等对应官方规范（语义参考，非二进制兼容承诺）。
-- 现行实现证据：`isa/isa.py`、`vm/vm.c`、`vm/vm.py`；`tests/amp_e2e.py`、`tests/` 相关。
+- 现行实现证据：`isa/isa.py`、`vm/c/vm.c`、`vm/vm.py`；`tests/amp_e2e.py`、`tests/` 相关。
 
 ---
 

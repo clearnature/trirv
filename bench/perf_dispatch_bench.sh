@@ -8,9 +8,9 @@ cd "$(dirname "$0")"
 export PYTHONPATH=/workspace
 
 echo "========== 1. 编译三版 =========="
-gcc -O3 -march=native -fopenmp -o trirv_vm          ../vm/vm.c                 # computed goto
-gcc -O3 -march=native -fopenmp -DTRIRV_SWITCH -o trirv_vm_switch ../vm/vm.c    # switch 对照
-gcc -O3 -fopenmp -o trirv_vm_portable                 ../vm/vm.c                 # 可移植
+gcc -O3 -march=native -fopenmp -o trirv_vm          ../vm/c/vm.c                 # computed goto
+gcc -O3 -march=native -fopenmp -DTRIRV_SWITCH -o trirv_vm_switch ../vm/c/vm.c    # switch 对照
+gcc -O3 -fopenmp -o trirv_vm_portable                 ../vm/c/vm.c                 # 可移植
 echo "  computed goto / switch 对照 / 可移植 三版编译完成"
 
 echo ""

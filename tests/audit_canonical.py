@@ -26,7 +26,7 @@ def build_vm():
     os.makedirs(os.path.dirname(CVM), exist_ok=True)
     cmd = ["clang", "-O2", "-I", ROOT, "-DTRV_AUDIT_CANONICAL",
            "-DTRIRV_LOADFAST", "-DTRIRV_NOPRUN", "-DTRIRV_ARITHFAST",
-           "-o", CVM, os.path.join(ROOT, "vm/vm.c"), "-lm"]
+           "-o", CVM, os.path.join(ROOT, "vm/c/vm.c"), "-lm"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         print("FAIL audit VM build: " + r.stderr[-300:])

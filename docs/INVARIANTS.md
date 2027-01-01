@@ -390,7 +390,7 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 **陈述**：imm13 越界是 TRV2 后端架构瓶颈，不是任何单一功能笔的困境——TRV2 有 JAL+imm13 而无 trampoline 是后端缺失基础设施。JAL 目标槽距越出 `TRV_TRAMPO_SLOTWIN`（797161÷4=199290，密度保守：4×199290=796160 确定装得下）必须在汇编层原位展开跳板，**不得**用整数口径绕过任何浮点语义，也**不得**改 eval/emit_* 调用面。
 
-**验真订正**（`docs/ARCH-TRAMPO-PREFLIGHT.md`）：裁决书原案 "AUIPC+JALR" 不可行——AUIPC 的 exec 语义是 `rd = PC + immraw*3^7`（vm/vm.c:1939），无符号、2187-tryte 粒度、不可负向；跳目标常在调用点前方且几乎不在 2187 边界。改 LUI/ADDI 绝对装载 + JALR（op=6，VM packed 流制严格命中指令起点）。`JALR ra` 链接=JALR 下一条 = 原单槽 JAL ra 返回地址（Python VM 逐条实验 + 端到端 printf 对拍双重实证）；t3=28 是 caller-clobbered，调用点活跃临时在 JAL 前已压 CSAVE 槽。
+**验真订正**（`docs/ARCH-TRAMPO-PREFLIGHT.md`）：裁决书原案 "AUIPC+JALR" 不可行——AUIPC 的 exec 语义是 `rd = PC + immraw*3^7`（vm/c/vm.c:1939），无符号、2187-tryte 粒度、不可负向；跳目标常在调用点前方且几乎不在 2187 边界。改 LUI/ADDI 绝对装载 + JALR（op=6，VM packed 流制严格命中指令起点）。`JALR ra` 链接=JALR 下一条 = 原单槽 JAL ra 返回地址（Python VM 逐条实验 + 端到端 printf 对拍双重实证）；t3=28 是 caller-clobbered，调用点活跃临时在 JAL 前已压 CSAVE 槽。
 
 **实现坑实录**（全部实证修复，防复发）：① 编码轮前向引用 lt=-1 需 prev_label fallback（rec_label_slot 原只在 RELAX_MODE 下回退）；② SYMRAW 表复位必须在每轮外层开头——放外层循环外会跨轮累积陈旧记录把正确 LUI 覆盖回旧值；③ write_trv2 的 off[] 已是 tryte 偏移，`*4` 多乘使跳板落点偏 4 tryte、跳过 FP 建立指令（栈溢出 exit=135 实证）；④ 计数轮前向标签 lt=-1 使 _start 的 JAL main 永不标记（漏标→main 头部指令被踩烂），JAL 块计数轮补 prev fallback。
 

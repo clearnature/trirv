@@ -4,7 +4,7 @@
   - 目标事实单一真源：isa/targets/<id>；
   - 共享入口：vm/core；
   - Profile 入口：vm/targets/<id>/vm.py；
-  - TriRV40G 复用 vm/core/vm.py（TriRV40 子集；vm/vm.py 是兼容入口），其余 Profile 明确拒绝，
+  - TriRV40G 复用 vm/py/vm.py（TriRV40 子集；vm/vm.py 是兼容入口），其余 Profile 明确拒绝，
     不把尚未实现的目标伪装成可运行。
 """
 from __future__ import annotations
@@ -71,7 +71,7 @@ def create_vm(target, *args, **kwargs):
         raise ProfileNotImplementedError(
             f"{profile.name} 绑定了未知 VM 后端 {backend!r}")
     # 延迟导入：避免 vm 包初始化时 legacy 模块与 core 的循环导入。
-    legacy = importlib.import_module("vm.core.vm")
+    legacy = importlib.import_module("vm.py.vm")
     cpu = legacy.VM(*args, **kwargs)
     # 给实例挂上目标身份，便于测试/诊断；不改变 legacy 执行语义。
     cpu.profile = profile

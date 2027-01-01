@@ -10,7 +10,7 @@
 
 ## 判据（与 docs/arch/isa-port-audit.md §2 的豁免表逐条对应）
 
-1. **正向**：`vm/vm.c` 的 `IDEFS[]` 三元组集 ⊆ `ITAB` 三元组集 ∪ 豁免集；差一条即红。
+1. **正向**：`vm/c/vm.c` 的 `IDEFS[]` 三元组集 ⊆ `ITAB` 三元组集 ∪ 豁免集；差一条即红。
 2. **豁免不得陈旧**：豁免集里每一条都必须真的在 VM 解码表里、且真的不在 ITAB 里
    ——补上之后忘了从豁免表删，也是红（「清单只减不增」，不是「清单可以睡着」）。
 3. **反向**：`ITAB` 每个条目都必须在 VM 解码表里（`fmt=5` 的 TC 压缩除外，它走 15-trit 独立格式）。
@@ -39,7 +39,7 @@ ROOT = _bootstrap._R
 CC_ISA = os.path.join(ROOT, "cc", "cg", "trirv_isa.h")
 CC_ASM = os.path.join(ROOT, "cc", "cg", "be_asm.c")
 CC_MAIN = os.path.join(ROOT, "cc", "cc.c")
-VM_SRC = os.path.join(ROOT, "vm", "vm.c")
+VM_SRC = os.path.join(ROOT, "vm", "c", "vm.c")
 
 
 def read_cc_all():
@@ -70,7 +70,7 @@ EXEMPT += [(17, 0, 0, "P-1"), (17, 1, 0, "P-1")]
 #   ① ISA 设计文档 `docs/isa/ternary-isa-design.md`（规范上该不该有）
 #   ② Python 汇编器 `isa/isa.py` INST 表（参考实现的规范清单）
 #   ③ tri-tcc 后端 `tinycc/tri-isa.h`（另一条前端认不认）
-#   ④ VM 解码表 `vm/vm.c` IDEFS（能不能执行）
+#   ④ VM 解码表 `vm/c/vm.c` IDEFS（能不能执行）
 # 判据：任一层认这个名 → 「规范有、实现缺」→ 补实现（VM 缺就补 VM，前端缺就补前端），**不许删**。
 #       四层全不认 → ITAB 单方面多出 → 删 ITAB，并在本表登记证据（本表就是审计留档）。
 # 结构：(助记符, 原三元组, 结论, 证据)

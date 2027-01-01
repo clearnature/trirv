@@ -161,7 +161,7 @@ A-1 在 B 前合 / 整体删 473/165 / 无限磨 3,132 tryte / `git add -A`。
 | # | 上文原表述 | 对码 / 实测 | 证据 |
 |---|---|---|---|
 | 1 | `BASE-A2` 140/353 | 现值 `raw_ptr_cast` 138、合计 **351**；锁上限 140/353 | `tests/unsafe_block_lock.py`（31 PASS） |
-| 2 | `TRV_ARENA_POISON=1` | **guest 无环境变量**（`vm/vm.c:2379` `envp=NULL`；`port_rt.c:553` `getenv` 恒 NULL）→ 开关 = `arena.c` 的 `arena_poison_enable` setter + 编译器 `--arena-poison`；宿主列另认 env | `tests/arena_unit.py`（21/0，`--red` 3 红）、`tests/w41d_phase_arena.py` |
+| 2 | `TRV_ARENA_POISON=1` | **guest 无环境变量**（`vm/c/vm.c:2379` `envp=NULL`；`port_rt.c:553` `getenv` 恒 NULL）→ 开关 = `arena.c` 的 `arena_poison_enable` setter + 编译器 `--arena-poison`；宿主列另认 env | `tests/arena_unit.py`（21/0，`--red` 3 红）、`tests/w41d_phase_arena.py` |
 | 3 | A-2 修 `cpp/c` | 修复点在 `cc/cc.c:5014`（`is_vla_decl_ahead`）；what-if 6/6 翻转、`cc.c` 自身 1,034 函数 HIRFN 分布逐行不变、恰 2 个 diffid 输入变化 | A 轨 `docs/arch/w41d-legacy-plan.md` §2 |
 | 4 | （未登记） | **DEF-ENUM-SHADOW-01**：枚举常量被局部变量/形参遮蔽时静默错编（两轨皆错），与 S28 同根因（`parse_primary:3405` / `named_const:2748`）；what-if 修复对 59 个可编单元 0 波及 | 同上 §2 |
 | 5 | A-6 是 ≤28% 的主杠杆（−0.963 点） | 调用图分类：legacy-only 仅 **5 函数 / 406 行**，`eval_*` 8 个全部共享；−0.963 点未实测 → **≤28.00% 目前没有已证实的杠杆** | 同上 §0 #2/#4、§1 |

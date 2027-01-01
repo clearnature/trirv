@@ -118,7 +118,7 @@ def _copy_deps(entry, srcdir):
 
 
 def _vm_heap_base():
-    s = open(os.path.join(ROOT, "vm", "vm.c"), encoding="utf-8", errors="replace").read()
+    s = open(os.path.join(ROOT, "vm", "c", "vm.c"), encoding="utf-8", errors="replace").read()
     m = re.search(r"v->heap_base=([^;]+);", s)
     if not m:
         raise RuntimeError("vm.c 找不到 heap_base 初始化")

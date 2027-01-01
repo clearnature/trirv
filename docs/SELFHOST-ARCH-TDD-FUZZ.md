@@ -291,7 +291,7 @@ NOPRUN 是运行时优化，不改变编译器输出，因此不改变固定点�
 - Host JAL 变体：`zero + JAL` 与默认 host 都产出 `2648b2c4…`，
   说明 q 失败是 guest 侧确定性 codegen 分歧，不是 host seed 随机。
 
-### 7.6 Guest 级调试器（vm/vm.c）
+### 7.6 Guest 级调试器（vm/c/vm.c）
 
 默认零开销（`NEXT` 只多一个 predictable 分支）；按环境变量激活：
 

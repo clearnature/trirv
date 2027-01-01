@@ -3,7 +3,7 @@
 状态：现行整理入口（2027-01-01 建立）
 职责：放置 **ISA 规范、编码/字段、ABI、浮点/压缩等 ISA 扩展设计、算术/数学对齐、硬件边界、对外 RISC-V 对标参考**。
 
-实现真相源仍是 [`isa/isa.py`](../../isa/isa.py)、[`vm/vm.c`](../../vm/vm.c)、[`vm/core/vm.py`](../../vm/core/vm.py)（Python 引擎；兼容入口 [`vm/vm.py`](../../vm/vm.py)）、[`float/float.h`](../../float/float.h)；参数裁决仍以 [`../ADR-01-v2-trit40.md`](../ADR-01-v2-trit40.md) 与 [`../DECISIONS.md`](../DECISIONS.md) 为准。本目录的文档不得覆盖实现或已批准裁决；冲突按 `docs/README.md` 的更新规则处理。
+实现真相源仍是 [`isa/isa.py`](../../isa/isa.py)、[`vm/c/vm.c`](../../vm/c/vm.c)、[`vm/py/vm.py`](../../vm/py/vm.py)（Python 引擎；兼容入口 [`vm/vm.py`](../../vm/vm.py)）、[`float/float.h`](../../float/float.h)；参数裁决仍以 [`../ADR-01-v2-trit40.md`](../ADR-01-v2-trit40.md) 与 [`../DECISIONS.md`](../DECISIONS.md) 为准。本目录的文档不得覆盖实现或已批准裁决；冲突按 `docs/README.md` 的更新规则处理。
 
 ## 当前权威与入口
 

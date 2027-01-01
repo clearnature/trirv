@@ -705,7 +705,7 @@ static int pp_lexnorm(char *dst,int cap,const char *src){
     return strcmp(dst,src)!=0;
 }
 /* 打开 include：原始路径优先（宿主上原本打得开的路径一字不动）；打不开且能词法规范化时，用规范化后的
- * 路径重试，成功就把 full 换成实际打开的路径。VM 沙箱拒绝带 ".." 的路径（vm/vm.c 6.3b）：自举之后
+ * 路径重试，成功就把 full 换成实际打开的路径。VM 沙箱拒绝带 ".." 的路径（vm/c/vm.c 6.3b）：自举之后
  * "../../x" 这类 include 只有这样才解析得了——同一个编译器源码，宿主靠操作系统解析 `..`，guest 被沙箱
  * 拒（DEF-INCDOT-01，锁 tests/cc_include_dotdot.py）。开头的 ".." 规范化消不掉，仍被沙箱拒。 */
 static FILE *pp_open_inc(char *full,int cap){

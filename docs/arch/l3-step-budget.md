@@ -20,7 +20,7 @@
 
 ## 二、VM 步数上限（实测口径）
 
-- **VM 本身没有固定「300e9」之类硬上限常量**：`vm/vm.c` 的 `-m` 解析为 `long max_steps`
+- **VM 本身没有固定「300e9」之类硬上限常量**：`vm/c/vm.c` 的 `-m` 解析为 `long max_steps`
   （`atol`；本机 macOS/Linux LP64 下为 64-bit，理论值约 9.22e18），`vm_run` 在
   `v->steps >= max_steps` 时停止并报 `halted=0`；这是预算停止，不是崩溃/溢出。
 - **实际约束是墙钟与测试超时**：L3 `STAGE2_TIMEOUT` 默认 900 s，当前吞吐约 123 MIPS；

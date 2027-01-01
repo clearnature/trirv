@@ -1506,7 +1506,7 @@ static void rec_from_line(const char*line){
  * fmt/操作数/寄存器或立即数范围不符时回退到同形规整文本走 rec_from_line
  * ——回退只在异常/非规范输入发生，不进入热点。 */
 /* M6 第一刀 a3（2026-12-29）：原子标量 RMW 的 AMO 发射（typed record 主路径）。
- * ISA op=18：rs1=地址、rs2=源值、rd=旧值（isa/isa.py:156-160 与 vm/vm.c 对齐）。
+ * ISA op=18：rs1=地址、rs2=源值、rd=旧值（isa/isa.py:156-160 与 vm/c/vm.c 对齐）。
  * 记录层按指令语义打包：rec_bpack(rd, rs1=地址)、rec_cpack(rs2=源值)——与 emit_rr
  * 的 fmt==0 打包同构，但收 O_ATOMIC 守卫（非 AMO 名一律拒绝，绝不错位打包；
  * be_asm.c:237 判例：编得出来但读写错地址比编不出危险）。
@@ -1535,7 +1535,7 @@ static void emit_rr(const char*op,int rd,int rs1,int rs2){
 /* B3-1（M3.5 解封 F 后端地基）：freg 专用 R 型发射原语。
  * 与 emit_rr 的差别不是「多一个名字」，而是**编号空间与失败纪律**：
  *   - emit_rr 收整数 TPOOL 编号，异常回退用 regname(x0..x31)；
- *   - emit_frr 收 freg 编号（VM 独立寄存器文件 vm/vm.c:365 的 freg[32]），
+ *   - emit_frr 收 freg 编号（VM 独立寄存器文件 vm/c/vm.c:365 的 freg[32]），
  *     opcode/字段/编号任一不合法就返回 -1 且**不产出任何记录**——绝不静默编出
  *     「按整数编号解释的 F 指令」。
  * 本原语只接 F 算术族（ITAB op=19：FADD/FSUB/FMUL/FDIV/FSQRT 及 .S 档）；

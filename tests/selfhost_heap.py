@@ -9,7 +9,7 @@
   compiled  TRV2 写出之后（brk(-3) 相位哨兵）
   peak      VM 侧跟踪的 brk 高水位；final 退出时的 brk
 guest libc 的 brk 只增不减：free 不把内存还给系统，所以终点的 brk 就是峰值。
-占用 = peak − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/vm.c 的常量现读。
+占用 = peak − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/c/vm.c 的常量现读。
 注意「67.0M」是最高的 brk 地址，不是容量——堆起点在 1<<24，容量是 50,266,112 tryte。
 
 用法：python3 tests/selfhost_heap.py [--src-root DIR] [--tag NAME]
@@ -59,7 +59,7 @@ def run(cmd, timeout=900):
 
 
 def _c_int(expr):
-    """算 vm/vm.c 里的整数字面量表达式（只允许数字、括号、左移、减号）。"""
+    """算 vm/c/vm.c 里的整数字面量表达式（只允许数字、括号、左移、减号）。"""
     e = re.sub(r"(?<=\d)[uUlL]+\b", "", expr)
     if not re.fullmatch(r"[0-9\s()<<-]+", e):
         raise SystemExit("不认识的常量表达式: %r" % expr)
@@ -67,12 +67,12 @@ def _c_int(expr):
 
 
 def vm_heap_constants():
-    src = open(os.path.join(ROOT, "vm", "vm.c"), encoding="utf-8", errors="replace").read()
+    src = open(os.path.join(ROOT, "vm", "c", "vm.c"), encoding="utf-8", errors="replace").read()
     memsz = _c_int(re.search(r"#define\s+MEMSZ\s+\(([^)]*)\)", src).group(1))
     # 初始化语句（heap_base / mmap_ptr 另有运行期读写点，锚定到这一整句）
     m = re.search(r"v->heap_base=([^;]+);v->brk_ptr=v->heap_base;v->mmap_ptr=([^;]+);", src)
     if not m:
-        raise SystemExit("vm/vm.c 里没找到堆常量的初始化语句（锚点失效=测量失效）")
+        raise SystemExit("vm/c/vm.c 里没找到堆常量的初始化语句（锚点失效=测量失效）")
     base = _c_int(m.group(1))
     top = _c_int(m.group(2).replace("MEMSZ", str(memsz)))
     return base, top

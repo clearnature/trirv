@@ -13,7 +13,7 @@
 
 ### 0.1 VM 侧是真浮点比较，无需改 VM
 
-- `vm/vm.c:2186-2188` 的 `L_FEQ/L_FLT/L_FLE` 调 `tf_cmp(f, freg[rs1], freg[rs2], opn, max_exp)`。
+- `vm/c/vm.c:2186-2188` 的 `L_FEQ/L_FLT/L_FLE` 调 `tf_cmp(f, freg[rs1], freg[rs2], opn, max_exp)`。
 - `float.h:460` 的 `tf_cmp` 是符号/指数/尾数全序比较（`tf_dec` → 全序键 zero=0、
   num=±2、inf=±3；正规数先比 E 再比 M、负数取反），不是 raw 整数位比较。
 - 有实测回归证据：`float.h:465-471` 注释记载曾把 TF_NUM 误映射成 0 导致

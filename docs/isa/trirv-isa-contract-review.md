@@ -3,7 +3,7 @@
 **审查范围**
 - 输入 1：`TriRV 三进制 ISA 规范 v1.0`（粘贴草稿）
 - 输入 2：`审核：特权架构规范 v1.0`（审核意见；**特权架构规范正文未在本仓库/本工作区检出**）
-- 实现基线：`isa/isa.py`（INST 109 条编码 + TC 6 子格式，`W=20`、`XLEN=40`、`NREG=32`）、`vm/vm.c`、`vm/core/vm.py`、`float/float.h`、`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`
+- 实现基线：`isa/isa.py`（INST 109 条编码 + TC 6 子格式，`W=20`、`XLEN=40`、`NREG=32`）、`vm/c/vm.c`、`vm/py/vm.py`、`float/float.h`、`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`
 - 操作边界：**只核对与改文档，不改 `isa/`、`vm/`、`cc/`、`cpp/` 源码**；遵守审核意见“成文前不改 `vm.c` / 先文档后代码”。
 
 **结论摘要**
@@ -25,28 +25,28 @@
 | **CR-02** | S/B 型布局 `imm_lo(2)+funct3(2)+rs1(4)+rs2(4)+imm_hi(5)` | `isa.py:enc_S`：低段 `imm % 3^4 -> t3..t6`（**4 trit**），高段 `imm // 3^4 -> t17..t19`（**3 trit**）；`decode_one` 用 `hi*81+lo`；B/S 同布局，B 没有 RISC-V 式打乱 | 修订版 §2.2 改正，删去草稿的 2/5 分法 |
 | **CR-03** | B/J 立即数“以 tryte 为单位”；J 行又写“指令槽偏移（tryte 数）” | `vm.py:step` 非 packed `sc=4`、`pc=old_pc+sc*imm`（槽偏移）；packed `sc=1`、`imm` 为 tryte delta（`from_stream` 注释）；`isa.migrate_*` 做 slot→tryte delta 换算 | 修订版 §2.3 按两种载体分开写；不把 B/J 一律写成 tryte |
 | **CR-04** | §2.1/§7：TC 15 trit=3 tryte、PC 步长 3 tryte（无条件） | `isa.encode_c_word`：槽制 TRV1 把 TC 放 20-trit 槽（高 5 trit 零填充、仍 4 tryte）；`vm.py:step` 非 packed 恒 `pc+=4`；packed 才 `3/4`；`isa.py` TRV2 流注释明确 `c_word_width` 3/4 | 修订版 §2.1 分槽制/流制；TC 的 3 tryte 步长仅流制 |
-| **CR-05** | §2.3/F6：`IALIGN=1 tryte`；支持 TC 时 JALR 不取整到 4（方案 A） | 当前槽制 `align_down4`（`vm/vm.c:2061`、`vm/core/vm.py:1042`）；流制 `cvm_align_target` 要求精确命中指令起点，否则停机；**没有** IALIGN=1 或“不取整”的方案 A | 修订版标为**待拍板/未实现**（F6、D-03），不冒充现行 |
+| **CR-05** | §2.3/F6：`IALIGN=1 tryte`；支持 TC 时 JALR 不取整到 4（方案 A） | 当前槽制 `align_down4`（`vm/c/vm.c:2061`、`vm/py/vm.py:1042`）；流制 `cvm_align_target` 要求精确命中指令起点，否则停机；**没有** IALIGN=1 或“不取整”的方案 A | 修订版标为**待拍板/未实现**（F6、D-03），不冒充现行 |
 | **CR-06** | §2.4：opcode `17` 待核查/保留；§6.4：`PRIV` 写“opcode 9 funct 0–1 MRET/WFI” | `isa.py`：`MRET/WFI` = opcode **17** funct 0/1；opcode 9 funct 0/1 = `ECALL/EBREAK`；`PRIV` 已实现 | 修订版 §6.4/§11 改正；删除“17 待核查” |
 | **CR-07** | §4.5/§5.2：`LWU`（40-trit 无符号装载） | `isa.INST` **无 `LWU`**（LOAD 只有 LB/LH/LW/LBU/LHU/LW4；funct 0..5） | 修订版删除 LWU，标注“不存在；未来加入需另立实现” |
-| **CR-08** | §4.5：`LW` 列了符号扩展阈值 6078…；load 表把 `LW` 当需扩展的窄装载 | `vm/vm.c:1972` `LW = load_word(...)`（完整 8 tryte，raw，无扩展）；`LB` 用 `tsext`（5 trit）、`LH` 用 `sx10`（10 trit）、`LW4` 用 `sx20`（20 trit）、`LBU/LHU` 零扩展；`vm/core/vm.py:933-970` 同步 | 修订版 §4.5 改为 LB/LH/LW4 扩展、LW 全字无扩展；符号阈值只标给子字装载 |
-| **CR-09** | §4.2 表：`TNEG = (3 - a) mod 3`（逐 trit，0→0, 1↔2） | `vm/vm.c:1985` `TNEG: reg[rd]=u(-s(reg[rs1]))`（**词级 3 补码取负**）；`vm/core/vm.py:981-982` 同；逐 trit `2-a` 是 `TNOT` | 修订版 §4.2 明确 `TNEG` 是词级取负；`TNOT=2-a` |
+| **CR-08** | §4.5：`LW` 列了符号扩展阈值 6078…；load 表把 `LW` 当需扩展的窄装载 | `vm/c/vm.c:1972` `LW = load_word(...)`（完整 8 tryte，raw，无扩展）；`LB` 用 `tsext`（5 trit）、`LH` 用 `sx10`（10 trit）、`LW4` 用 `sx20`（20 trit）、`LBU/LHU` 零扩展；`vm/py/vm.py:933-970` 同步 | 修订版 §4.5 改为 LB/LH/LW4 扩展、LW 全字无扩展；符号阈值只标给子字装载 |
+| **CR-09** | §4.2 表：`TNEG = (3 - a) mod 3`（逐 trit，0→0, 1↔2） | `vm/c/vm.c:1985` `TNEG: reg[rd]=u(-s(reg[rs1]))`（**词级 3 补码取负**）；`vm/py/vm.py:981-982` 同；逐 trit `2-a` 是 `TNOT` | 修订版 §4.2 明确 `TNEG` 是词级取负；`TNOT=2-a` |
 | **CR-10** | §4.2 出现 `TXOR`，像是一条三值逻辑指令 | `isa.INST` 无 `TXOR`；逐 trit 和由基指令 `XOR/XORI` 承担（`OP_XOR`）；`TAND/TOR/TMIN/TMAX` 在 TT 编码 | 修订版 §4.2/§6.5 说明 `TXOR` 不是独立助记符 |
-| **CR-11** | §4.3/F5：`SRA` = 有符号 `floor(x/3^k)`；`sh>=XLEN` 时 SRA 结果符号填充 | `vm/vm.c:1323-1331` `sar3`：`sh>=XLEN` 返回 0，否则 `divmod_word` 取商（**向零截断**）；`vm/core/vm.py:843-852` 同；`SLL/SRL` `sh>=XLEN`→0 | 修订版 §4.3/F5 改正：SRA 向零截断、≥XLEN 为 0 |
-| **CR-12** | §4.4/F8：除零对齐 RISC-V，`DIV=3^n-1`、`REM=被除数`，不抛异常 | `vm/vm.c:1860-1875` 与 `vm/core/vm.py:814-832`：所有 DIV/DIVU/REM/REMU 除零 → `[div0]` 诊断、`exit_code=136`、停机（注释 0.1.1b 拍板） | 修订版 §4.4/F8 改为当前 halt 136；RISC-V 语义若需要列为待拍板契约 |
+| **CR-11** | §4.3/F5：`SRA` = 有符号 `floor(x/3^k)`；`sh>=XLEN` 时 SRA 结果符号填充 | `vm/c/vm.c:1323-1331` `sar3`：`sh>=XLEN` 返回 0，否则 `divmod_word` 取商（**向零截断**）；`vm/py/vm.py:843-852` 同；`SLL/SRL` `sh>=XLEN`→0 | 修订版 §4.3/F5 改正：SRA 向零截断、≥XLEN 为 0 |
+| **CR-12** | §4.4/F8：除零对齐 RISC-V，`DIV=3^n-1`、`REM=被除数`，不抛异常 | `vm/c/vm.c:1860-1875` 与 `vm/py/vm.py:814-832`：所有 DIV/DIVU/REM/REMU 除零 → `[div0]` 诊断、`exit_code=136`、停机（注释 0.1.1b 拍板） | 修订版 §4.4/F8 改为当前 halt 136；RISC-V 语义若需要列为待拍板契约 |
 | **CR-13** | §6.3：TF 符号 `0` 正 / `2` 负 / `1` 保留（用于 ±0、±Inf、NaN）；尾数隐含信息 | `float/float.h`：`tf_dec` `v.sign = p.s ? -1 : 1`；`tf_compose`/`tf_from_i128` 只写 `sign<0 ? 1 : 0` × `P_SIGN`；`ZERO_NEG=P_SIGN`、`INF_NEG=P_SIGN+INF_POS`；`NaN` 由 `E=max_exp,M!=0` / `QNAN=INF_POS+1` 编码。即 **0 正、1 负**；s=2 不解码为合法来源（任何非 0 都按负处理） | 修订版 §6.3 改正符号与特殊值编码；标 s=2 非规范 |
-| **CR-14** | §6.6/F9/F10：T-PACK 5-trit↔1 byte；“非法字节 243..255 必须触发陷阱” | `vm/vm.c:1988-1989` TPACK/TUNPACK 按方案 C 的算术实现；默认 VM **不 trap**；`ADR-40` D1/D2：写规范化、读逐 tryte `%243`（243→0…255→12）；`TRV_AUDIT_CANONICAL` 审计构建命中 243..255 才 exit125（`tests/audit_canonical.py`）；`ternary-abi-minimal.md` D1 亦选择归一化。**另：按 TPACK 公式，其 243 个输出中 13 个落在 ≥243（243..255），补集 13 个空洞字节为 `1,20,40,60,79,99,119,138,158,178,197,217,237`；TUNPACK 对 0..255 全部有定义、不 trap** | 修订版 §6.6 改写为现行/ADR-40；trap 提案标待拍板（D-04），并指出 TPACK 输出与“非法字节”的冲突 |
-| **CR-15** | §9.1 缺失列表包含 `mhartid`；`misa` 说必须补 | `vm/vm.c:1132`：CSR `0xF14` 只读返回 `core_id`（ADR-23②），`tests/amp_e2e.py` 有覆盖；`misa` 确实无；`mcycle`/`minstret`/`mvendorid`/`marchid`/`mimpid` 等也无（`csr_valid` 仅 8 个 CSR + 特判 mtime/mtimecmp/mhartid） | 修订版 §9.1 把 `mhartid` 移出缺失；`misa` 标未实现/待补（F13、D-06） |
+| **CR-14** | §6.6/F9/F10：T-PACK 5-trit↔1 byte；“非法字节 243..255 必须触发陷阱” | `vm/c/vm.c:1988-1989` TPACK/TUNPACK 按方案 C 的算术实现；默认 VM **不 trap**；`ADR-40` D1/D2：写规范化、读逐 tryte `%243`（243→0…255→12）；`TRV_AUDIT_CANONICAL` 审计构建命中 243..255 才 exit125（`tests/audit_canonical.py`）；`ternary-abi-minimal.md` D1 亦选择归一化。**另：按 TPACK 公式，其 243 个输出中 13 个落在 ≥243（243..255），补集 13 个空洞字节为 `1,20,40,60,79,99,119,138,158,178,197,217,237`；TUNPACK 对 0..255 全部有定义、不 trap** | 修订版 §6.6 改写为现行/ADR-40；trap 提案标待拍板（D-04），并指出 TPACK 输出与“非法字节”的冲突 |
+| **CR-15** | §9.1 缺失列表包含 `mhartid`；`misa` 说必须补 | `vm/c/vm.c:1132`：CSR `0xF14` 只读返回 `core_id`（ADR-23②），`tests/amp_e2e.py` 有覆盖；`misa` 确实无；`mcycle`/`minstret`/`mvendorid`/`marchid`/`mimpid` 等也无（`csr_valid` 仅 8 个 CSR + 特判 mtime/mtimecmp/mhartid） | 修订版 §9.1 把 `mhartid` 移出缺失；`misa` 标未实现/待补（F13、D-06） |
 | **CR-16** | §9.1：`mtime=0xB01`、`mtimecmp=0xB02`（无冲突提示） | 代码/isa.CSR 确实用 2817/2818；但 RISC-V 标准 `minstret=0xB02`（`mcycle=0xB00`），`mtime` 在 CLINT MMIO、`time` CSR 是 `0xC01`；`docs/DECISIONS.md` ADR-24 自述“取相邻空号” | 修订版 §9.1 标注冲突，待迁 MMIO/私有区（D-05）；不改代码 |
-| **CR-17** | §2.4/§3.2：`rd/rs1/rs2` 32..80 必须触发非法指令 | 规范目标；实现：C VM 仅 `rd>31` 且仅 R/I/U/J 检查（`vm/vm.c:338-342`）；`rs1/rs2` 多数路径直接 `v->reg[rs]`（如 1857 起）未见校验；PyVM `rd>=32` 检查（豁免 S/B）但 `rs1/rs2>=32` 钳制为 0（`vm/core/vm.py:771-784`），不 trap | 修订版 §2.4 标为实现缺口；契约审查 D-07 |
-| **CR-18** | §7：TC 子格式 6 个（0..5）；未提无效子格式；§2.4 称未定义组合必须非法指令 | `vm/vm.c` `OP_TC` 只处理 sf=0..5，sf 6/7/8 无动作（不是 trap）；`vm/core/vm.py:_exec_c` 仅 0..5（同样无 trap） | 修订版 §7 标为缺口（D-07） |
-| **CR-19** | §9.2 列 `CAUSE_ILLEGAL_TRYTE`、`CAUSE_ILLEGAL_2BT`、`CAUSE_LOAD_MISALIGNED`、`CAUSE_STORE_MISALIGNED`、`CAUSE_ECALL_M` 等 | 当前仅实现/使用：`CAUSE_ILLEGAL=2`、`CAUSE_BREAKPOINT=3`、`CAUSE_ECALL_U=11`、`CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`vm/vm.c:79-85`、`isa/isa.py:105-108`）；无 misalign/hole/2bt trap；M 态 ECALL 直连 `syscall_vm`，无 `CAUSE_ECALL_M` | 修订版 §9.2 只列已实现；其余标“未实现” |
-| **CR-20** | §4.5：未对齐访问触发 `LOAD/STORE_MISALIGNED`；§4.5 又写 LB/LH 可自由对齐 | 当前 `load_word_nl`/`load_tryte` 无对齐检查（`vm/vm.c:1214-1268` 等）；无 misaligned 异常；草稿自身前后矛盾 | 修订版 §4.5 标未实现/待拍板；不改 VM |
-| **CR-21** | §6.2：`aq/rl` 必须按 RISC-V A 扩展定义 | `isa.INST` A 指令只有 funct/funct2 编码（`LRW`/`SCW`/`AMO*`），无 aq/rl 位；VM 用共享锁/version 维护保留，无 RISC-V A 内存序位语义（`vm/vm.c:1447-1478`、`vm/core/vm.py:lr_valid`） | 修订版 §6.2 标未实现（D-09） |
-| **CR-22** | §8.1：“syscall = 普通函数调用（blob 在地址 20，JAL 进入）——不是特权切换” | ISA 层：`ECALL` 在 M 态调用 `syscall_vm`（VM 直连 syscall ABI，不改 priv；`vm/vm.c:2010,2273`），U 态 trap cause 11；`ternary-abi-minimal.md` §6 也记 ECALL/a7 约定。“blob@20/JAL”是 `P0-1-binary-c-model` 的二进制 C 自举保留符号（`__tri_syscall`）特例（`docs/P0-1...:331-338`），不是 ISA syscall 定义 | 修订版 §8.2 改正；该 ABI 特例留给 P0-1/ABI 文档 |
+| **CR-17** | §2.4/§3.2：`rd/rs1/rs2` 32..80 必须触发非法指令 | 规范目标；实现：C VM 仅 `rd>31` 且仅 R/I/U/J 检查（`vm/c/vm.c:338-342`）；`rs1/rs2` 多数路径直接 `v->reg[rs]`（如 1857 起）未见校验；PyVM `rd>=32` 检查（豁免 S/B）但 `rs1/rs2>=32` 钳制为 0（`vm/py/vm.py:771-784`），不 trap | 修订版 §2.4 标为实现缺口；契约审查 D-07 |
+| **CR-18** | §7：TC 子格式 6 个（0..5）；未提无效子格式；§2.4 称未定义组合必须非法指令 | `vm/c/vm.c` `OP_TC` 只处理 sf=0..5，sf 6/7/8 无动作（不是 trap）；`vm/py/vm.py:_exec_c` 仅 0..5（同样无 trap） | 修订版 §7 标为缺口（D-07） |
+| **CR-19** | §9.2 列 `CAUSE_ILLEGAL_TRYTE`、`CAUSE_ILLEGAL_2BT`、`CAUSE_LOAD_MISALIGNED`、`CAUSE_STORE_MISALIGNED`、`CAUSE_ECALL_M` 等 | 当前仅实现/使用：`CAUSE_ILLEGAL=2`、`CAUSE_BREAKPOINT=3`、`CAUSE_ECALL_U=11`、`CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`vm/c/vm.c:79-85`、`isa/isa.py:105-108`）；无 misalign/hole/2bt trap；M 态 ECALL 直连 `syscall_vm`，无 `CAUSE_ECALL_M` | 修订版 §9.2 只列已实现；其余标“未实现” |
+| **CR-20** | §4.5：未对齐访问触发 `LOAD/STORE_MISALIGNED`；§4.5 又写 LB/LH 可自由对齐 | 当前 `load_word_nl`/`load_tryte` 无对齐检查（`vm/c/vm.c:1214-1268` 等）；无 misaligned 异常；草稿自身前后矛盾 | 修订版 §4.5 标未实现/待拍板；不改 VM |
+| **CR-21** | §6.2：`aq/rl` 必须按 RISC-V A 扩展定义 | `isa.INST` A 指令只有 funct/funct2 编码（`LRW`/`SCW`/`AMO*`），无 aq/rl 位；VM 用共享锁/version 维护保留，无 RISC-V A 内存序位语义（`vm/c/vm.c:1447-1478`、`vm/py/vm.py:lr_valid`） | 修订版 §6.2 标未实现（D-09） |
+| **CR-22** | §8.1：“syscall = 普通函数调用（blob 在地址 20，JAL 进入）——不是特权切换” | ISA 层：`ECALL` 在 M 态调用 `syscall_vm`（VM 直连 syscall ABI，不改 priv；`vm/c/vm.c:2010,2273`），U 态 trap cause 11；`ternary-abi-minimal.md` §6 也记 ECALL/a7 约定。“blob@20/JAL”是 `P0-1-binary-c-model` 的二进制 C 自举保留符号（`__tri_syscall`）特例（`docs/P0-1...:331-338`），不是 ISA syscall 定义 | 修订版 §8.2 改正；该 ABI 特例留给 P0-1/ABI 文档 |
 | **CR-23** | §10：“栈帧向下生长，`sp` 必须 8 tryte 对齐” | 当前编译器栈向**高地址**生长：prologue `s0=旧sp+16`、`sp += framesize`（`cc/cg/be_cg_hir.c:4109-4142`；设计文档 §? 亦述栈向上）；`framesize=16+ns*8+spill+fspill+call_bytes`，`spill` 是 `type_size` 之和（可为 1 等非 8 倍数，`be_cg_hir.c:4074-4081`），故 **不保证 sp 8 对齐**；只有 VLA 分配显式 8 对齐（`be_cg_eval.c:2693`） | 修订版 §10 改正方向；对齐问题列为 ABI 实现缺口（D-10） |
 | **CR-24** | §12：TriRV20/TriRV80/TriRV320V/TriRV640V 与 TriRV40G/TriRV40A 等 profile 写成规范表 | 仓库只有 TriRV40 实现（且仅已实现子集：缺 A 的 AMOMINU/AMOMAXU、F 的 FMA 等）；TriRV80 完整 64 位是 ADR-01 v2 S2 立项；无 multi-profile 代码 | 修订版 §12 全部标**规划（未实现）**，并注 TriRV40G 未完整达标 |
 | **CR-25** | §9.1：`mstatus` 直接列 `MIE=1<<3`（与草案 §13 的“纯 trit”方向/审核意见 A 冲突） | 现行 `isa.py`：`MSTATUS_MIE=1<<3`、`MPIE=1<<4`、`MPP_SHIFT=11`、`MIP_MTIP=1<<7`；`CAUSE_MTIMER=(1<<63)|7`、MSI=`(1<<63)|3`；`priv` 0/3；这是当前实现 | 修订版 §8/§9 如实写现行；纯 trit 切换标 D-02 待拍板 |
-| **CR-26** | §5.1“相对 RV32I 缺 FENCE.TSO/PAUSE” | 正确：`isa.INST` 无 `FENCE.TSO`/`PAUSE`；`FENCE`/`FENCE.I` 在 VM 均 NOP（`vm/vm.c:2020-2021`、`vm/core/vm.py:1072-1073`） | 修订版保留此缺项说明（无改动） |
+| **CR-26** | §5.1“相对 RV32I 缺 FENCE.TSO/PAUSE” | 正确：`isa.INST` 无 `FENCE.TSO`/`PAUSE`；`FENCE`/`FENCE.I` 在 VM 均 NOP（`vm/c/vm.c:2020-2021`、`vm/py/vm.py:1072-1073`） | 修订版保留此缺项说明（无改动） |
 | **CR-27** | §11：opcode 24–26“建议冻结给 TB/TV/长指令前缀”；F12 说成冻结 | `isa.py` 24–26 未分配；无 TB/TV/长指令实现 | 修订版 §11/§13 标为“未实现建议”，不得写成既成 |
 | **CR-28** | §2.1/F13：“必须写进 `misa` 的 `I` 位”作为 IALIGN 开关 | `misa` 无实现；RISC-V `misa` 的位是扩展存在位，不是 IALIGN 字段；TriRV 也无该设计 | 修订版 §2.1/§13 将 IALIGN 与 misa 分开列为待设计（D-03/D-06） |
 | **CR-29** | §6.4：Zicsr 操作数序“与 RISC-V 相反” | 正确（`isa/asm.py` 解析 `CSRRW rd, rs1, csr`；设计文档 §11.2/ADR-08 既有决定）；`MRET/WFI` 编码已改正 | 修订版保留 F7 现行语义 |
@@ -70,10 +70,10 @@
 
 | 审核要点 | 核实结果 | 结论/待决 |
 |---|---|---|
-| **`0xB02` 与 RISC-V `minstret` 冲突** | 代码 `CSR_MTIMECMP=2818=0xB02`（`isa/isa.py:96-97`、`vm/vm.c:74-75`）；RISC-V 标准 Machine Counter/Timers：`mcycle=0xB00`、`minstret=0xB02`；`mtime`/`mtimecmp` 本来是 CLINT MMIO，`time` CSR 是 `0xC01` | **真实冲突**，审核发现有效；需迁移方案（MMIO 或私有区），D-05；本版未改代码 |
-| **现行 `mstatus.MIE=1<<3`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`** | 已核实：`isa/isa.py:102-108`；`vm/vm.c:76-85`；`priv` 注释 `0=U,3=M`（`vm/vm.c:393`），`take_trap` 写 M、`mret` 从 MPP 恢复 | 与审核建议的“纯 trit CSR / `CAUSE_INT_FLAG=2×3^39` / priv 2-trit”冲突；**D-02 待用户拍板**；当前按二进制位布局 |
+| **`0xB02` 与 RISC-V `minstret` 冲突** | 代码 `CSR_MTIMECMP=2818=0xB02`（`isa/isa.py:96-97`、`vm/c/vm.c:74-75`）；RISC-V 标准 Machine Counter/Timers：`mcycle=0xB00`、`minstret=0xB02`；`mtime`/`mtimecmp` 本来是 CLINT MMIO，`time` CSR 是 `0xC01` | **真实冲突**，审核发现有效；需迁移方案（MMIO 或私有区），D-05；本版未改代码 |
+| **现行 `mstatus.MIE=1<<3`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`** | 已核实：`isa/isa.py:102-108`；`vm/c/vm.c:76-85`；`priv` 注释 `0=U,3=M`（`vm/c/vm.c:393`），`take_trap` 写 M、`mret` 从 MPP 恢复 | 与审核建议的“纯 trit CSR / `CAUSE_INT_FLAG=2×3^39` / priv 2-trit”冲突；**D-02 待用户拍板**；当前按二进制位布局 |
 | **`CAUSE_INT_FLAG = 2×3^39` 的数字** | `3^39=4052555153018976267`；`2×3^39=8105110306037952534`；`HALF=(3^40−1)/2=6078832729528464400`；前者 > HALF（按有符号为负） | 算术成立（审核所说“负域”方向一致）；**代码未实现**，不冲突于数学但冲突于现行编码 |
-| **`mhartid` 缺失** | 审核意见（及 ISA 草稿 §9.1）将 `mhartid` 列入缺失；实际 **`0xF14` 只读核号已实现**（`vm/vm.c:1132-1134`；`tests/amp_e2e.py:217-218,361-366`）；`misa` 等确实缺 | **`mhartid` 缺项说法错误**；审核意见若指正文则需修正；D-06 只需补 `misa` 等 |
+| **`mhartid` 缺失** | 审核意见（及 ISA 草稿 §9.1）将 `mhartid` 列入缺失；实际 **`0xF14` 只读核号已实现**（`vm/c/vm.c:1132-1134`；`tests/amp_e2e.py:217-218,361-366`）；`misa` 等确实缺 | **`mhartid` 缺项说法错误**；审核意见若指正文则需修正；D-06 只需补 `misa` 等 |
 | **`misa=0x301`** | RISC-V 标准 `misa` CSR 地址 0x301；当前 `isa.CSR`/`csr_valid` 无 `misa` | 地址标准合理；**未实现**，需设计扩展位编码（D-06） |
 | **`satp = 28T PPN + 10T ASID + 2T MODE = 40T`** | 28+10+2=40 算术成立；当前代码无 `satp`/S 态；正文不在仓库 | **无法对照**；且 S 态/页表与 ADR-24 冲突（D-01） |
 | **`hgatp` 3 页根表 / `729×8+729×1=6561`** | 729×9=6561=3^8 算术成立；无 H 扩展实现，正文缺失 | **无法对照**；D-01 |
@@ -167,7 +167,7 @@
 
 **本轮实际运行/核对的命令口径（文档证据）**
 - `python3 - <<'PY'` 导入 `isa` 统计：`len(INST)=109`、`C_SUBFORMATS=6`、各 opcode 计数（0:10, 1:9, 2:6, 3:4, 4:6, 5/6/7/8:1, 9:8, 10:2, 11:7, 12:2, 13:4, 14:2, 15:2, 16:6, 17:2, 18:9, 19:10, 20:7, 21:6, 22:3）。
-- `grep`/`sed` 核对 `vm/vm.c`、`vm/core/vm.py`、`float/float.h`、`cc/cg/be_cg_hir.c`、`cc/cg/be_cg_eval.c`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`、`docs/archive/abi/ternary-abi-minimal.md`、`docs/P0-1-binary-c-model.md` 的相关行（见 §1、§2 表内行号）。
+- `grep`/`sed` 核对 `vm/c/vm.c`、`vm/py/vm.py`、`float/float.h`、`cc/cg/be_cg_hir.c`、`cc/cg/be_cg_eval.c`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`、`docs/archive/abi/ternary-abi-minimal.md`、`docs/P0-1-binary-c-model.md` 的相关行（见 §1、§2 表内行号）。
 - 用 `isa.py` 的 TPACK/TUNPACK 公式复算：TPACK 像集 243 个字节（13 个 ≥243），补集空洞 `[1,20,40,60,79,99,119,138,158,178,197,217,237]`；TUNPACK 对 0..255 均有定义、无 trap。
 - `CAUSE_INT_FLAG` 算术核对：`2×3^39=8105110306037952534` > `HALF=6078832729528464400`。
 - **未运行**完整测试套件/VM 编译；未改代码，`git diff` 仅文档（见提交/差异统计）。

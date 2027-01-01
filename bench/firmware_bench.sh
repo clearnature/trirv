@@ -33,7 +33,7 @@ echo "  动态分配调用点总数=$n（仅初始化/CLI，调度循环内为 0
 echo ""
 echo "========== B. VM store/load 无除法化 =========="
 echo "--- B1. 编译新 VM ---"
-gcc -O3 -march=native -fopenmp -o trirv_vm ../vm/vm.c
+gcc -O3 -march=native -fopenmp -o trirv_vm ../vm/c/vm.c
 echo "--- B2. 正数回归 ---"
 ./trirv_vm /tmp/bench_sum.trv 2>&1 | tail -1
 echo "--- B3. 128 位除法调用点（本轮已归零）---"

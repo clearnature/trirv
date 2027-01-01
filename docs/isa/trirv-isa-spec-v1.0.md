@@ -1,6 +1,6 @@
 # TriRV 三进制 ISA 规范 v1.0（核对修订版）
 
-状态：草案 v1.0（2027-01-01 对照 `isa/isa.py` / `vm/vm.c` / `vm/core/vm.py` / `float/float.h` 核对后的修订版）
+状态：草案 v1.0（2027-01-01 对照 `isa/isa.py` / `vm/c/vm.c` / `vm/py/vm.py` / `float/float.h` 核对后的修订版）
 定位：自定义三进制 ISA，**非 RISC-V 二进制兼容实现**；基础整数语义参考 RV32I v2.1.0，扩展语义按三进制重定义。
 单一真源：实现以 [isa.py](../../isa/isa.py) 为准（`W=20`、`XLEN=40`、`NREG=32`、`INST` 109 条编码、TC 6 子格式）；参数以 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md) 为准。
 核对方式与偏差证据见 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。本次只改文档，不改 `vm/`、`isa/`、`cc/` 源码。
@@ -61,7 +61,7 @@
 
 | 层 | 内容 | 现状 |
 |---|---|---|
-| **ISA 语义层** | trit/tryte 定义、3 补码算术域、指令语义、异常/陷阱 | `vm/vm.c`、`vm/core/vm.py` 已实现 40-trit 域 |
+| **ISA 语义层** | trit/tryte 定义、3 补码算术域、指令语义、异常/陷阱 | `vm/c/vm.c`、`vm/py/vm.py` 已实现 40-trit 域 |
 | **容器层（base-243）** | 1 tryte = 1 字节（0..242 合法）；`243..255` 非法空洞 | VM 当前按 ADR-40：**写路径规范化**；**读路径逐 tryte `%243` 归一化**（不 trap；审计构建 `TRV_AUDIT_CANONICAL` 命中时 exit 125）；见 §6.6、§9.2 |
 | **物理层（2b/trit）** | 每 trit 2 bit（`00/01/10` 合法，`11` 非法） | **规划/RTL 层**；VM 不建模，无对应陷阱实现 |
 
@@ -78,7 +78,7 @@
 | TI / TM / TA / TF / TT / T-LIT / Zicsr / PRIV | 20 trit | 4 tryte | 全宽定长 |
 | TC（压缩） | 15 trit | 3 tryte | 仅 TRV2 流制变长；见 §7 |
 
-**PC 按 tryte 编址**。实现有**两种执行载体**（`isa.py` 的 TRV2 注释、`vm/vm.c` 的 packed 分支、`vm/core/vm.py` 的 `step()`）：
+**PC 按 tryte 编址**。实现有**两种执行载体**（`isa.py` 的 TRV2 注释、`vm/c/vm.c` 的 packed 分支、`vm/py/vm.py` 的 `step()`）：
 
 | 载体 | 指令槽宽 | PC 步长 | B/J 立即数单位 | TC 步长 | JALR 目标 |
 |---|---|---|---|---|---|
@@ -126,21 +126,21 @@
 
 - **I/S 型**：符号扩展到 XLEN（3 补码）；负载/存储地址 = `rs1 + imm`（tryte 地址，按模 3^40 存回寄存器）。
 - **B/J 型**：在槽制中立即数是**指令槽数**（`pc = old_pc + 4 × sign_extend(imm)`），不是 tryte 数；TRV2 流制因指令宽度可变，立即数已经改写为 **tryte delta**（`pc = old_pc + sign_extend(imm)`）。迁移函数 `isa.migrate_*` 负责 slot delta → tryte delta 换算。草稿把 B/J 一概写成“以 tryte 为单位”与本实现不符。
-- **U 型**：`LUI rd = (imm_raw × 3^7) mod 3^40`；`AUIPC rd = (old_pc + imm_raw × 3^7) mod 3^40`（`imm_raw` 是 13-trit 无符号位模式，不先做符号扩展；见 `vm/vm.c:2007-2008`、`vm/core/vm.py` LUI/AUIPC 分支）。
+- **U 型**：`LUI rd = (imm_raw × 3^7) mod 3^40`；`AUIPC rd = (old_pc + imm_raw × 3^7) mod 3^40`（`imm_raw` 是 13-trit 无符号位模式，不先做符号扩展；见 `vm/c/vm.c:2007-2008`、`vm/py/vm.py` LUI/AUIPC 分支）。
 - **JALR**：目标 = `(rs1 + imm)`（tryte 地址）。槽制向下取整到 4 tryte；流制要求目标为指令起点，未命中则停机。汇编器/VM 当前无“IALIGN=1 tryte 完全不取整”的方案 A（见 §2.1、F6）。
 - 立即数越界：编码/汇编器（`isa._imm_bits`、`isa.py` 的 `imm7ok/imm13ok`）按 3 补码范围校验并报错，不静默取模（实现口径见设计文档 §11.2）。
 
 ### 2.4 非法指令、保留与 x0
 
 **已实现（源码实证）**：
-- 未定义 `(opcode, funct[, funct2])` 组合：`decode_one` 返回 `OP_ILLEGAL`，执行时 `take_trap(CAUSE_ILLEGAL=2)`（`vm/vm.c:335, 2022`；PyVM 同样 `_take_trap(isa.CAUSE_ILLEGAL)`）。
+- 未定义 `(opcode, funct[, funct2])` 组合：`decode_one` 返回 `OP_ILLEGAL`，执行时 `take_trap(CAUSE_ILLEGAL=2)`（`vm/c/vm.c:335, 2022`；PyVM 同样 `_take_trap(isa.CAUSE_ILLEGAL)`）。
 - opcode 24–26 当前未分配：解码无匹配 → 非法指令。
-- `rd` 作为寄存器的 R/I/U/J 型：`rd > 31` → `OP_ILLEGAL`（`vm/vm.c:338-342`，ADR-35 补口）；PyVM 同样以 `_RD_NONREG` 豁免 S/B 后检查 `rd >= 32`（`vm/core/vm.py:771-779`）。
-- `x0` 硬连 0：C VM 每步末 `v->reg[0]=0`（`vm/vm.c:2025`）；PyVM 每步末 `self.regs[0]=0`（`vm/core/vm.py:1135-1136`）。
+- `rd` 作为寄存器的 R/I/U/J 型：`rd > 31` → `OP_ILLEGAL`（`vm/c/vm.c:338-342`，ADR-35 补口）；PyVM 同样以 `_RD_NONREG` 豁免 S/B 后检查 `rd >= 32`（`vm/py/vm.py:771-779`）。
+- `x0` 硬连 0：C VM 每步末 `v->reg[0]=0`（`vm/c/vm.c:2025`）；PyVM 每步末 `self.regs[0]=0`（`vm/py/vm.py:1135-1136`）。
 
 **与草稿的偏差/缺口（待补实现或待裁决）**：
-- 草稿写“`rd/rs1/rs2` 32..80 必须触发非法指令”。**C VM 目前只检查 `rd`（且仅 R/I/U/J 格式）；`rs1/rs2` 未见越界校验**，多数执行路径直接 `v->reg[rs1]` 索引（如 `vm/vm.c:1857` 起）；PyVM 则把 `rs1/rs2>=32` 钳制为 0，而不是陷阱（`vm/core/vm.py:782-783`）。两台 VM 行为不一致；D-07 裁定这是 Bug，v1.0 必须修：`rd/rs1/rs2` 落在 32..80 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`（当前 C VM/PyVM 均未达；代码待修）。
-- **TC 无效子格式 6/7/8**：C VM 的 `OP_TC` 分支只处理 sf=0..5，其余无动作（不是陷阱）；PyVM 同样无对应陷阱（`vm/core/vm.py:_exec_c` 仅 if/elif 0..5）。草稿“未定义 funct 必须陷阱”对 TC 子格式**未实现**；D-07 裁定这是 Bug，v1.0 必须修（TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`；代码待修）。
+- 草稿写“`rd/rs1/rs2` 32..80 必须触发非法指令”。**C VM 目前只检查 `rd`（且仅 R/I/U/J 格式）；`rs1/rs2` 未见越界校验**，多数执行路径直接 `v->reg[rs1]` 索引（如 `vm/c/vm.c:1857` 起）；PyVM 则把 `rs1/rs2>=32` 钳制为 0，而不是陷阱（`vm/py/vm.py:782-783`）。两台 VM 行为不一致；D-07 裁定这是 Bug，v1.0 必须修：`rd/rs1/rs2` 落在 32..80 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`（当前 C VM/PyVM 均未达；代码待修）。
+- **TC 无效子格式 6/7/8**：C VM 的 `OP_TC` 分支只处理 sf=0..5，其余无动作（不是陷阱）；PyVM 同样无对应陷阱（`vm/py/vm.py:_exec_c` 仅 if/elif 0..5）。草稿“未定义 funct 必须陷阱”对 TC 子格式**未实现**；D-07 裁定这是 Bug，v1.0 必须修（TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION`；代码待修）。
 - 草稿写“opcode 17 待核查（保留）”：实际 opcode 17 = **PRIV**（`MRET/WFI`，`isa.py` INST 表）；已实现。
 
 ---
@@ -163,7 +163,7 @@
 | `x18`–`x27` | `s2`–`s11` | 保存 | Callee |
 | `x28`–`x31` | `t3`–`t6` | 临时 | Caller |
 
-- 编号与别名对齐 RISC-V x0–x31（`isa/isa.py`、`vm/core/vm.py` 头注）。
+- 编号与别名对齐 RISC-V x0–x31（`isa/isa.py`、`vm/py/vm.py` 头注）。
 - 寄存器宽度 = XLEN = **40 trit**；`x0` 写忽略已实现（见 §2.4）。
 - `rd/rs1/rs2` 的 32..80 保留：规范目标为非法指令；D-07 裁定为 v1.0 必须修复的 Bug，但**实现未完整覆盖**（见 §2.4）。
 - 另有浮点寄存器文件 `f0..f31`（`v->freg[32]`，存 TF40/TF20 raw）；浮点指令的 rd/rs 字段解释为 freg（见 §6.3）。`NREG=32` 对 GPR；浮点寄存器边界检查现状与 GPR 同样未在 C VM 完整覆盖（待契约审查补）。
@@ -195,7 +195,7 @@
 | `TNEG` | **词级算术取负**：`-x mod 3^40` | **不是**逐 trit `(3-a) mod 3`；见下 |
 | `TSEXT` | 取 rs1 低 5 trit 按 3 补码符号扩展到 XLEN | 便利指令 |
 
-**勘误**：草稿 §4.2 把 `TNEG` 写成 `(3-a) mod 3` 逐 trit；源码是 `u(-s(reg[rs1]))`（`vm/vm.c:1985`），PyVM 同样。逐 trit `2-a` 的是 `TNOT`；草稿里列出的 `TXOR` 不是独立助记符，逐 trit 三值“异或/和”由基指令 `XOR/XORI` 承担。
+**勘误**：草稿 §4.2 把 `TNEG` 写成 `(3-a) mod 3` 逐 trit；源码是 `u(-s(reg[rs1]))`（`vm/c/vm.c:1985`），PyVM 同样。逐 trit `2-a` 的是 `TNOT`；草稿里列出的 `TXOR` 不是独立助记符，逐 trit 三值“异或/和”由基指令 `XOR/XORI` 承担。
 `AND/OR/XOR` 与 RISC-V 二进制按位语义不同：例如 `5 & 3`（三进制逐 trit min）为 `3`，不是 1。
 
 ### 4.3 移位
@@ -207,7 +207,7 @@
 | `SRA` / `SRAI` | 有符号值 `÷ 3^k`，**向零截断** | `sh>=XLEN` → 0；**不是** floor，也**不是**符号填充 |
 
 - 移位量：R 型取 `rs2 % 3^7 (=2187)`（即低 7 trit）；I 型取 7-trit 无符号立即数。
-- 草稿把 `SRA` 写成 floor、`sh>=XLEN` 写“符号填充”，与实现不符（`vm/vm.c:sar3` 与 `vm/core/vm.py` 均向零截断、≥XLEN 返回 0）。`shift` 语义仍是“乘/除 3 的幂”，不是二进制 bit shift。
+- 草稿把 `SRA` 写成 floor、`sh>=XLEN` 写“符号填充”，与实现不符（`vm/c/vm.c:sar3` 与 `vm/py/vm.py` 均向零截断、≥XLEN 返回 0）。`shift` 语义仍是“乘/除 3 的幂”，不是二进制 bit shift。
 - 注意 `sar3` 与 `div` 使用同一套向零取整语义；`SRL` 对 raw word 做整数除法（floor）。
 
 ### 4.4 算术域（mod 3^n）
@@ -221,7 +221,7 @@
 | `REM` / `REMU` | 对应余数（与被除数同号口径） |
 
 - 算术指令**无溢出标志**；`ADD/SUB` 按模 3^n 回绕（无 OF）。
-- **除零（重要）**：当前 C/Py VM 在 `DIV/DIVU/REM/REMU` 除数为 0 时**不按 RISC-V 返回 `-1`/被除数**，而是打印 `[div0]` 诊断、置 `exit_code=136`（POSIX 128+SIGFPE 惯例）并停机（`vm/vm.c:1860-1875`、`vm/core/vm.py:814-832`，注释 0.1.1b 拍板）。草稿 §4.4/F8 的 RISC-V 对齐规则**未实现**；是否改为 RISC-V 语义是契约变更，需拍板（当前以 halt 136 为准）。
+- **除零（重要）**：当前 C/Py VM 在 `DIV/DIVU/REM/REMU` 除数为 0 时**不按 RISC-V 返回 `-1`/被除数**，而是打印 `[div0]` 诊断、置 `exit_code=136`（POSIX 128+SIGFPE 惯例）并停机（`vm/c/vm.c:1860-1875`、`vm/py/vm.py:814-832`，注释 0.1.1b 拍板）。草稿 §4.4/F8 的 RISC-V 对齐规则**未实现**；是否改为 RISC-V 语义是契约变更，需拍板（当前以 halt 136 为准）。
 
 ### 4.5 访存宽度（与二进制不同）
 
@@ -237,7 +237,7 @@
 | `SB`/`SH`/`SW4`/`SW` | 1/2/4/8 tryte | 写低对应宽度 | store |
 
 - 宽度单位是 tryte/trit，**不是 8/16/32/64 bit**；`LW4` 是 TriRV 私有的 20-trit 窄访存，`LW` 是完整 XLEN 字。
-- **对齐**：当前 VM **不检查** load/store 对齐；`load_word_nl` 直接按 tryte 组装（`vm/vm.c:1214` 起），无 `LOAD/STORE_MISALIGNED` 陷阱。草稿把“未对齐 → `CAUSE_LOAD_MISALIGNED/STORE_MISALIGNED`”写成现行规范，**未实现**；`LB/LH` 的对齐约束草案本身也前后矛盾（先列 1/2 B 对齐、后又写可自由对齐）。D-08 裁定：v1.0 维持现行（不报 misaligned 异常）；新增异常作为 v2.0 讨论。
+- **对齐**：当前 VM **不检查** load/store 对齐；`load_word_nl` 直接按 tryte 组装（`vm/c/vm.c:1214` 起），无 `LOAD/STORE_MISALIGNED` 陷阱。草稿把“未对齐 → `CAUSE_LOAD_MISALIGNED/STORE_MISALIGNED`”写成现行规范，**未实现**；`LB/LH` 的对齐约束草案本身也前后矛盾（先列 1/2 B 对齐、后又写可自由对齐）。D-08 裁定：v1.0 维持现行（不报 misaligned 异常）；新增异常作为 v2.0 讨论。
 - 内存地址按 tryte 编址；容器层每 tryte 占 1 字节（合法 0..242）；空洞读归一化见 §6.6/§9.2。
 
 ---
@@ -266,7 +266,7 @@
 
 - 43 计数 = 10+9+6+4+6+1+1+1+1+2+2（不含 6 条高区 Zicsr 别名，后者计入 Zicsr）。
 - **草稿的 opcode 表错误**：把 LOAD 写到 0、MISC-MEM 写到 1……实际 opcode 0 是 OP、1 是 OP-IMM、2 是 LOAD、3 是 STORE、4 是 BRANCH、5 JAL、6 JALR、7 LUI、8 AUIPC、9 SYSTEM、10 FENCE。本表以 `isa.py` 为准。
-- 相对 RV32I 的缺项：`FENCE.TSO`、`PAUSE`（草稿称“缺项”正确；当前 `isa.INST` 无这两个名字）。`FENCE`/`FENCE.I` 在统一内存 VM 中均为 NOP（`vm/vm.c:2020-2021`、`vm/core/vm.py:1072-1073`）。
+- 相对 RV32I 的缺项：`FENCE.TSO`、`PAUSE`（草稿称“缺项”正确；当前 `isa.INST` 无这两个名字）。`FENCE`/`FENCE.I` 在统一内存 VM 中均为 NOP（`vm/c/vm.c:2020-2021`、`vm/py/vm.py:1072-1073`）。
 - 草稿列表中的 `LWU` 不存在，已删；`LWU` 若未来加入需占 LOAD funct 空位并另行实现，不属于 v1.0 当前契约。
 
 ---
@@ -284,11 +284,11 @@
 
 - 当前实现为单 40-trit 字宽，无 `.W/.D` 区分；`LRW/SCW` 是 RISC-V `LR.W/SC.W` 角色的三进制命名。
 - **缺** `AMOMINU/AMOMAXU`（`isa.INST` 无）；草稿已标注，但保密。
-- **`aq/rl` 内存序位**：`isa.INST` 的 A 指令只用 `funct/funct2` 选操作（`LRW` funct2=0、`SCW` funct2=1、AMO funct2=0..6），**没有 aq/rl 字段实现**；VM 用共享内存锁/版本号实现单核/AMP 保留语义（`vm/vm.c:1447`、`vm/core/vm.py` `lr_valid`），没有 RISC-V A 的 aq/rl 内存序语义。D-09 裁定：v1.0 明确记录“单核——`aq/rl` 未实现”；多核版本再实现（草稿 §6.2 的“必须按 RISC-V A 定义”不作为 v1.0 要求）。
+- **`aq/rl` 内存序位**：`isa.INST` 的 A 指令只用 `funct/funct2` 选操作（`LRW` funct2=0、`SCW` funct2=1、AMO funct2=0..6），**没有 aq/rl 字段实现**；VM 用共享内存锁/版本号实现单核/AMP 保留语义（`vm/c/vm.c:1447`、`vm/py/vm.py` `lr_valid`），没有 RISC-V A 的 aq/rl 内存序语义。D-09 裁定：v1.0 明确记录“单核——`aq/rl` 未实现”；多核版本再实现（草稿 §6.2 的“必须按 RISC-V A 定义”不作为 v1.0 要求）。
 
 ### 6.3 TF（三进制浮点，23 条编码，opcode 19/20/21）
 
-格式（**非 IEEE 754**；取自 `float/float.h` 与 `vm/vm.c`）：
+格式（**非 IEEE 754**；取自 `float/float.h` 与 `vm/c/vm.c`）：
 
 | 格式 | `s + e + m` | 指数偏置 | 最大指数域 | 备注 |
 |---|---|---|---|---|
@@ -298,7 +298,7 @@
 - **符号 trit（勘误）**：实现为 `s = 0` 正、`s = 1` 负（`tf_dec`: `v.sign = p.s ? -1 : 1`，`tf_compose`/`tf_from_i128` 只产生 0/1）。`s=2` 不会被写编码产生，但解码按负处理（非规范/未定义行为）；**不是**草稿写的“0 正 / 2 负 / 1 保留用于 ±0, ±Inf, NaN”。
 - **特殊值**：`±0` 用 `E=0, M=0`（sign 区分正负）；`±Inf` 用 `E=max_exp, M=0`；`NaN` 用 `E=max_exp, M≠0`（`QNAN=INF_POS+1`）。见 `tf40_init/tf20_init/tf_dec`。
 - **尾数**：规格化尾数 M ∈ `[3^(m-1), 3^m)`，首位（1 或 2）**显式存储**（无隐藏位）。这符合草稿这一点。
-- 浮点指令：`FADD/FSUB/FMUL/FDIV/FSQRT`（19；无后缀为 TF40，`.S` 为 TF20）、`FLW/FSW`（20；存在 `.S` 编码，但 VM 只做 raw 搬运、两档共用 `load_word`/`store_word` 40-trit 路径，档位由后续算术指令解释；`vm/core/vm.py:1074-1076` 注释）、`FCVT.W`、`FCVT.F`、`FCVT.W.T`（RTZ）、`FEQ/FLT/FLE`（21；`.S` 为 TF20 档）。共 23 条编码。
+- 浮点指令：`FADD/FSUB/FMUL/FDIV/FSQRT`（19；无后缀为 TF40，`.S` 为 TF20）、`FLW/FSW`（20；存在 `.S` 编码，但 VM 只做 raw 搬运、两档共用 `load_word`/`store_word` 40-trit 路径，档位由后续算术指令解释；`vm/py/vm.py:1074-1076` 注释）、`FCVT.W`、`FCVT.F`、`FCVT.W.T`（RTZ）、`FEQ/FLT/FLE`（21；`.S` 为 TF20 档）。共 23 条编码。
 - **缺失（未实现/排期）**：FMA（`FMADD/FMSUB/FNMSUB/FNMADD`）、`FMIN/FMAX`、`FSGNJ*`、`FCLASS`、`FMV*`、无符号 `FCVT`、`fcsr/fflags/frm` 舍入模式与异常标志。
 - 草稿中的 `1+7+32` 是候选 ADR-03（提高尾数精度、缩短指数），**不是当前实现**；现行冻结参数为 `1+10+29`（ADR-01 v2）。
 
@@ -313,7 +313,7 @@
 
 - **勘误**：草稿 §6.4 把 `MRET/WFI` 写在“opcode 9 funct 0–1”；实际 opcode 9 funct 0/1 是 `ECALL/EBREAK`，`MRET/WFI` 是 **opcode 17**（`isa.py:154`）。草稿 §2.4 的“17 待核查”已由此解决。
 - **操作数序**：当前汇编器/VM 为 `CSRRW rd, rs1, csr`（CSR 号在第三个操作数），与 RISC-V `CSRRW rd, csr, rs1` **相反**（`isa/asm.py` CSR 分支、设计文档 §11.2/ADR-08 既有拍板）。F7 保留现状；a v2 若统一需另立 ADR。
-- **CSR 地址空间**：低区 0..2186（opcode 16 imm7）；高区 2187..4373（opcode 9 funct 2..7，imm = addr − 2187），合计 4374 个可编码地址（> RISC-V 12-bit 的 4096）。当前实现 `csr_op` 对高区做归一化（`vm/vm.c:1130` 起）。
+- **CSR 地址空间**：低区 0..2186（opcode 16 imm7）；高区 2187..4373（opcode 9 funct 2..7，imm = addr − 2187），合计 4374 个可编码地址（> RISC-V 12-bit 的 4096）。当前实现 `csr_op` 对高区做归一化（`vm/c/vm.c:1130` 起）。
 - 当前实现的 CSR 清单见 §9.1；草稿“misa 必须 v1.0 补齐”是**未实现要求**，且本版不把它写成已实现。
 
 ### 6.5 TT（三值逻辑，7 条，opcode 11）
@@ -325,12 +325,12 @@
 
 ### 6.6 T-PACK（2 条，opcode 12）与 T-LIT（3 条，opcode 22）
 
-- `TPACK, TUNPACK`：方案 C 的 5-trit ↔ 1-byte 编码。精确语义（`vm/vm.c:1988-1989`，与 [ternary-abi-minimal.md](../archive/abi/ternary-abi-minimal.md) §2 一致）：
+- `TPACK, TUNPACK`：方案 C 的 5-trit ↔ 1-byte 编码。精确语义（`vm/c/vm.c:1988-1989`，与 [ternary-abi-minimal.md](../archive/abi/ternary-abi-minimal.md) §2 一致）：
   - `TPACK`：取 `rs1` 的低 5 trit 组成 `bn ∈ [0,242]`，输出 `byte = ((bn*256 + 242) / 243) mod 256`（整数除法）。
   - `TUNPACK`：取 `rs1` 的低 8 bit，循环 `b*=3; t_i = b>>8; b&=0xFF` 得 5 个三进制数字并合成 5-trit 值。
   - **值与空洞**：TPACK 的像集有 243 个字节，其中包含 13 个 **≥243** 的字节；补集 13 个空洞字节为 `[1,20,40,60,79,99,119,138,158,178,197,217,237]`（与文档 D1 记录一致）。TUNPACK 对 0..255 全部有定义（256 输入压到 243 值，空洞字节产生重复值），**当前不 trap**。
   - **草稿“非法字节 243..255 必须触发陷阱”与现行实现/ADR-40 冲突**：现行 ADR-40 D1/D2 规定写路径规范化、读路径逐 tryte `%243`（不 trap）；`TRV_AUDIT_CANONICAL` 审计构建才在读到 243..255 时 exit 125。D-04 裁定：v1.0 冻结 ADR-40（写规范化、读逐 tryte `%243`、不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0 讨论。
-- `LIT0/LIT1/LIT2`：Post 文字运算 `x^a`（a=0,1,2；逐 trit 循环），opcode 22，funct=a；实现见 `vm/vm.c`/`vm/core/vm.py`。
+- `LIT0/LIT1/LIT2`：Post 文字运算 `x^a`（a=0,1,2；逐 trit 循环），opcode 22，funct=a；实现见 `vm/c/vm.c`/`vm/py/vm.py`。
 - 草稿的 `T-PACK` 条目还须明确：`TPACK` 输出可落到 243..255 而内存 tryte 仅允许 0..242——**两层的边界关系需要额外定义**，不可用一句“非法字节 trap”掩盖（见契约审查 CR-17）。
 
 ---
@@ -346,7 +346,7 @@
 | 子格式 | `C-ADDI(0), C-LWs(1), C-SWs(2), C-BEQ(3), C-BNE(4), C-J(5)`（6 个） |
 | 寄存器窗口 | `t0,t1,t2,s0,s1,a0,a1,a2`（`isa.C_REGS=(5,6,7,8,9,10,11,12)`） |
 
-- 语义（按 `isa.py` / `vm/core/vm.py:_exec_c` / `vm/vm.c` OP_TC）：
+- 语义（按 `isa.py` / `vm/py/vm.py:_exec_c` / `vm/c/vm.c` OP_TC）：
   - `C-ADDI`：窗口内双寄存器 ADDI，imm4 为 4-trit 3 补码（±40）。
   - `C-LWs`/`C-SWs`：以 `s0` 为基址的帧相对装载/存储（off7）。
   - `C-BEQ`/`C-BNE`：窗口寄存器与零比较，imm7 分支。
@@ -376,7 +376,7 @@
 | U | 0 | 用户态 |
 | M | 3 | 机器态（复位为 M） |
 
-- 当前实现仅 **M + U**；**没有** S 态、H 虚拟化、页表、PMP、异常委托（`vm/vm.c:393` 注释 `0=U, 3=M；复位为 M`；`take_trap` 写入 M，`MRET` 从 `mstatus.MPP` 返回）。ADR-24（`docs/DECISIONS.md`）明确“特权态止于 M 态与 U 态，不做 S 态与 PMP；RVV 向量不立项”。
+- 当前实现仅 **M + U**；**没有** S 态、H 虚拟化、页表、PMP、异常委托（`vm/c/vm.c:393` 注释 `0=U, 3=M；复位为 M`；`take_trap` 写入 M，`MRET` 从 `mstatus.MPP` 返回）。ADR-24（`docs/DECISIONS.md`）明确“特权态止于 M 态与 U 态，不做 S 态与 PMP；RVV 向量不立项”。
 - 特权架构规范 v1.0 已按 D-01 成文：[`trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)。D-01 裁定：规范列出完整特权架构（M/U/S/H、H 扩展、PMP、AIA、Smepmp、Sstc、Svnapot、Svpbmt、Smstateen、Sscofpmf、Smrnmi、Sdext、Sdtrig、SBI），但 **v1.0 实现范围仍为 M/U-only（ADR-24 维持）**；S/H/PMP/AIA 等为 v2.0 目标，当前代码未实现，**不得**写成已实现。
 
 ### 8.2 异常、中断与 syscall
@@ -385,10 +385,10 @@
   - M 态：直接进入 VM 的 `syscall_vm`（视为宿主的 syscall ABI，**不改变特权级/不写 mepc/mcause**），返回值写 a0；syscall 号按 `ternary-abi-minimal.md` §6 为 `a7`、参数 `a0–a5`、返回值 `a0`。
   - U 态：`take_trap(CAUSE_ECALL_U=11)`，进入 M 态。
 - `EBREAK`（opcode 9 funct=1）：`take_trap(CAUSE_BREAKPOINT=3)`。
-- `MRET`（opcode 17 funct=0）：按 `mstatus.MPP` 恢复特权级、`MIE<-MPIE`、`MPIE<-1`、`MPP<-U`，`pc<-mepc`（`vm/vm.c:mret`）。
+- `MRET`（opcode 17 funct=0）：按 `mstatus.MPP` 恢复特权级、`MIE<-MPIE`、`MPIE<-1`、`MPP<-U`，`pc<-mepc`（`vm/c/vm.c:mret`）。
 - `WFI`（opcode 17 funct=1）：提示/空操作（中断在步末检查）。
-- 中断：`mtimer` 与 `mipi/MSI` 通过“机器态中断顶位”表示：当前 `CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`isa/isa.py:107-108`、`vm/vm.c:79-85`）。这是**二进制位布局**，不是纯 trit 表示；D-02 冻结现行位布局（`CAUSE_INT_FLAG=2×3^39` 等纯 trit 方案移 ADR-60/原称 ADR-26 待议）。
-- `take_trap`：保存 `mepc`、`mcause`、`mtval`，`mstatus.MPP` 存旧特权级并进入 M（`vm/vm.c:1097` 起）；`mtvec` 支持 direct/vectored（见 `docs/DECISIONS.md` ADR-24 批次 5；以当前代码为准）。
+- 中断：`mtimer` 与 `mipi/MSI` 通过“机器态中断顶位”表示：当前 `CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`isa/isa.py:107-108`、`vm/c/vm.c:79-85`）。这是**二进制位布局**，不是纯 trit 表示；D-02 冻结现行位布局（`CAUSE_INT_FLAG=2×3^39` 等纯 trit 方案移 ADR-60/原称 ADR-26 待议）。
+- `take_trap`：保存 `mepc`、`mcause`、`mtval`，`mstatus.MPP` 存旧特权级并进入 M（`vm/c/vm.c:1097` 起）；`mtvec` 支持 direct/vectored（见 `docs/DECISIONS.md` ADR-24 批次 5；以当前代码为准）。
 - **无** S 态/委托；无 `CAUSE_ECALL_M`（M 态 ECALL 不进 trap）；无 misaligned 异常；无 illegal-tryte/illegal-2bt 异常；无 `misa`。
 - **对草稿的纠正**：草稿 §8.1 把 syscall 说成“普通函数调用（blob 在地址 20，JAL 进入）——不是特权切换”。这混淆了 ISA 的 ECALL 与特定自举 ABI：`P0-1-binary-c-model` 中“JAL → 20（blob）/ECALL pc=48”是 **tri-tcc 二进制 C 自举的保留符号/存根约定**（`__tri_syscall` 经保留符号优先解析），不是通用 ISA 的 syscall 定义。ISA 的合法入口是 `ECALL`（M 态直连 VM syscall，U 态 trap）。见契约审查 CR-23。
 
@@ -400,7 +400,7 @@
 
 | CSR | 地址 | 状态/说明 |
 |---|---|---|
-| `mstatus` | `0x300` | 已实现；**二进制位布局**：`MIE=1<<3`、`MPIE=1<<4`、`MPP` 在 bits 11–12（`isa.py:102-104`、`vm/vm.c:76-78`） |
+| `mstatus` | `0x300` | 已实现；**二进制位布局**：`MIE=1<<3`、`MPIE=1<<4`、`MPP` 在 bits 11–12（`isa.py:102-104`、`vm/c/vm.c:76-78`） |
 | `mie` | `0x304` | 已实现 |
 | `mtvec` | `0x305` | 已实现 |
 | `mscratch` | `0x340` | 已实现 |
@@ -419,7 +419,7 @@
 
 ### 9.2 异常码（`mcause`）
 
-当前已实现/使用的值（`vm/vm.c:79-85`、`isa/isa.py:105-108`）：
+当前已实现/使用的值（`vm/c/vm.c:79-85`、`isa/isa.py:105-108`）：
 
 | 值 | 含义 | 说明 |
 |---|---|---|
@@ -484,7 +484,7 @@
 
 ## 12. 位宽家族与 Profile（**规划；当前仅 TriRV40 部分实现**）
 
-> 下表登记用户 2027-01-01 给出的 7 个 Profile 规划（**不是当前实现/承诺**）；状态按 `isa/isa.py`、`vm/vm.c`、`vm/core/vm.py`、`cc` 源码核对。当前实际实现只有 **TriRV40 的一部分**；**7 个 Profile 中 0 个完成软件+硬件验证**。
+> 下表登记用户 2027-01-01 给出的 7 个 Profile 规划（**不是当前实现/承诺**）；状态按 `isa/isa.py`、`vm/c/vm.c`、`vm/py/vm.py`、`cc` 源码核对。当前实际实现只有 **TriRV40 的一部分**；**7 个 Profile 中 0 个完成软件+硬件验证**。
 > **全局架构规划**：多硬件家族/Profile 的统一目标架构、编译器/VM/ISA/ABI 参数化与分阶段实施门见 [ADR-61](../ADR-61-multitarget-family-architecture.md)（提案/待批准）；本节现状表是 ADR-61 P0 的盘点输入。
 
 | Profile | XLEN | 必需模块（规划） | 目标场景 | 当前状态（2027-01-01 源码核对） |
@@ -505,10 +505,10 @@
 
 ### 12.1 编译器/VM 后端对 7 家族的支持现状（源码核对）
 
-**结论：不支持 7 家族；只支持 TriRV40（部分指令/扩展）的一个固定目标。** 2027-01-01 P1-6 第一批已按 [ADR-61](../ADR-61-multitarget-family-architecture.md) D-61-F 建立 `isa/targets/`、`vm/core/`、`vm/targets/` 与 `tests/targets/` 目录；Python 共享引擎在 `vm/core/vm.py`（`vm/vm.py` 兼容入口）。当前仅 `tri_rv40g` 可绑定 TriRV40 子集，其余 6 Profile 明确 `planned`；**引擎按 XLEN/NREG 的参数化与 CVM 目标化尚未完成**。这不是 7 家族混放，但也不是 7 家族已支持。
+**结论：不支持 7 家族；只支持 TriRV40（部分指令/扩展）的一个固定目标。** 2027-01-01 P1-6 第一批已按 [ADR-61](../ADR-61-multitarget-family-architecture.md) D-61-F 建立 `isa/targets/`、`vm/core/`、`vm/py/`、`vm/c/`、`vm/targets/` 与 `tests/targets/` 目录；Python 参考引擎在 `vm/py/vm.py`（`vm/vm.py` 兼容入口），CVM 在 `vm/c/vm.c`。当前仅 `tri_rv40g` 可绑定 TriRV40 子集，其余 6 Profile 明确 `planned`；**引擎按 XLEN/NREG 的参数化与 CVM 目标化尚未完成**。这不是 7 家族混放，但也不是 7 家族已支持。
 
 - `isa/isa.py:8-10`：`NREG=32`、`XLEN=40`、`MOD_X=3**40`；无 family/profile 参数。
-- `vm/vm.c:40`：`#define XLEN 40`；`vm/vm.c:89-94` `POW3[46]`、`MOD_X=POW3[40]`；`vm/core/vm.py:23,101` `XLEN=isa.XLEN`、`WORD_TRYTES=8`。
+- `vm/c/vm.c:40`：`#define XLEN 40`；`vm/c/vm.c:89-94` `POW3[46]`、`MOD_X=POW3[40]`；`vm/py/vm.py:23,101` `XLEN=isa.XLEN`、`WORD_TRYTES=8`。
 - 编译器后端使用 TriRV40/8-tryte 字布局（`cc/cg/be_shared.h:349`“int 与指针 = 8 tryte”）；`isa/targets/` 与 `vm/targets/` 已登记 7 Profile 名称/入口，但除 `tri_rv40g` 外无执行实现；`tests/targets/` 当前只有目录与状态说明，无各 Profile 的独立执行矩阵。
 - 所以当前 **编译器后端、Python VM、C VM 都不具备 7 家族参数化**；把 7 家族做进编译器后端需要独立重构/ADR：
   1. 将 XLEN/word trytes/寄存器数/指令编码（TC、立即数、S/B 布局）与 Profile 特性做成可配置真源（`isa.py`/生成器/测试）；
@@ -576,7 +576,7 @@
 
 - 指令编码/解码：`isa/isa.py`（`F`、`OPCODE`、`INST`、`decode`/`encode`、`C_SUBFORMATS`、`is_c_format`）；派生头 `tinycc/tri-isa.h`（由 `isa/gen_isa_h.py` 生成）。
 - 汇编器：`isa/asm.py`（CSR 操作数序、立即数范围、标签/弛豫）。
-- 参考 VM：`vm/core/vm.py`（Python）与 `vm/vm.c`（C；槽制/流制、CSR、trap、浮点）。
+- 参考 VM：`vm/py/vm.py`（Python）与 `vm/c/vm.c`（C；槽制/流制、CSR、trap、浮点）。
 - 浮点格式：`float/float.h`（TF40/TF20 常量；`tf_dec`/`tf_compose`）。
 - 参数/裁决：`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`、`docs/ADR-06`（`docs/DECISIONS.md` 内）。
 - ABI：`docs/archive/abi/ternary-abi-minimal.md`、`docs/isa/trirv-unified-memory-abi.md`、`docs/isa/trirv-octet-read-abi.md`、`docs/P0-1-binary-c-model.md`。

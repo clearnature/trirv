@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ITAB 补收 T 扩展四条（TPACK/TUNPACK/TSEXT/TNEG）+ 未知助记符不再静默 NOP（2026-12-10）。
 
-背景：ISA 与两条 VM 早已实现这四条（`vm/vm.c:246-249` 的 {op,funct,funct2} 表、
+背景：ISA 与两条 VM 早已实现这四条（`vm/c/vm.c:246-249` 的 {op,funct,funct2} 表、
 `isa/isa.py:146` 的助记符表、Python 汇编器 `isa/asm.py:167` 都收），
 唯独 C 编译器的 ITAB（`cc/cc.c:279`）漏名：行报 `unknown mnemonic` 后
 `asm_line` 返回 0，槽位留零字当 NOP —— 静默穿透，与当年 TNOT 缺表把 `~` 编成原值

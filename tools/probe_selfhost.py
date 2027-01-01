@@ -89,7 +89,7 @@ def main():
     for name, rc, msg in per_file_matrix():
         print(f"  {name:28s} rc={rc} {msg}")
     print("== VM 文件 syscall 面 ==")
-    vm = open(os.path.join(ROOT, "vm", "vm.c"), errors="replace").read()
+    vm = open(os.path.join(ROOT, "vm", "c", "vm.c"), errors="replace").read()
     for s in ("SYS_OPENAT", "SYS_READ", "SYS_LSEEK", "SYS_CLOSE", "SYS_FSTAT"):
         print(f"  {s:12s} {'YES' if s in vm else 'NO'}")
 

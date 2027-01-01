@@ -242,7 +242,7 @@ static uint32_t asm_line(const char*line,int idx){
      * 为什么不走下面的通用 R 型路径：那里语法是 `op rd, rs1, rs2`、字段映射 rs1←ops[1]、
      * rs2←ops[2]；直接套会把**地址与源值换位**——编出来的字 VM 认得、也能解码，
      * 但读写的是错地址（比编不出来危险得多；与 TNOT 换位事故同族）。
-     * 字段对齐 isa/isa.py:156-160 与 vm/vm.c:257：rs1=地址、rs2=源值、rd=旧值；
+     * 字段对齐 isa/isa.py:156-160 与 vm/c/vm.c:257：rs1=地址、rs2=源值、rd=旧值；
      * LRW 的 rs2 被 VM 忽略，写 0。 */
     if(d->op==O_ATOMIC){
         int wants = (!strcmp(op,"LRW"))? 2 : 3;      /* LRW 只有 rd,(rs1) */

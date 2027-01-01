@@ -257,22 +257,22 @@ static const InstDef ITAB[] = {
     {"BGE",O_BRANCH,3,0,2},{"BLTU",O_BRANCH,4,0,2},{"BGEU",O_BRANCH,5,0,2},
     {"JAL",O_JAL,0,0,3},{"JALR",O_JALR,0,0,1},{"LUI",O_LUI,0,0,3},
     /* AUIPC（FIX-ISA-PORT-02a）：U 型 {8,0,0}，语义 rd = old_pc + imm*3^7
-       （vm/vm.c:1939）。此前只有豁免没有表项——手写 AUIPC 被 find_inst 硬失败。
+       （vm/c/vm.c:1939）。此前只有豁免没有表项——手写 AUIPC 被 find_inst 硬失败。
        注意它**不是** LUI 的别名：LUI 取 imm 做常数，AUIPC 加的是当前 PC。
        opcode 8 写字面量：`O_AUIPC` 属 L7 已退役宏（孤儿宏名单），不得为整齐新增宏——
        同 `TPACK/TUNPACK` 的 opcode 12 处理。 */
     {"AUIPC",8,0,0,3},
     /* A 扩展（02a）：{18,0,0}=LRW、{18,0,1}=SCW、{18,1,0..6}=AMO*（对齐
-       isa/isa.py:158 与 vm/vm.c:257）。fmt=0 但**不走通用 R 型语法**：
+       isa/isa.py:158 与 vm/c/vm.c:257）。fmt=0 但**不走通用 R 型语法**：
        地址寄存器在括号里（详见 asm_line 的 O_ATOMIC 分支）。 */
     {"LRW",O_ATOMIC,0,0,0},{"SCW",O_ATOMIC,0,1,0},
     {"AMOADD",O_ATOMIC,1,0,0},{"AMOSWAP",O_ATOMIC,1,1,0},{"AMOAND",O_ATOMIC,1,2,0},
     {"AMOOR",O_ATOMIC,1,3,0},{"AMOXOR",O_ATOMIC,1,4,0},
     {"AMOMIN",O_ATOMIC,1,5,0},{"AMOMAX",O_ATOMIC,1,6,0},
     /* F 算术 + 比较（FIX-ISA-PORT-02b）：**16 个汇编名**。基名 = TF40（funct2=1），`.S` = TF20（funct2=0）。
-       口径 = isa/isa.py:163-172 与 vm/vm.c:263-272，逐条对齐；
+       口径 = isa/isa.py:163-172 与 vm/c/vm.c:263-272，逐条对齐；
        访存/转换（FLW/FSW/FCVT）属 02c，不在本批。
-       freg 是独立寄存器文件（vm/vm.c:365），操作数名由 freg_ck 校验。 */
+       freg 是独立寄存器文件（vm/c/vm.c:365），操作数名由 freg_ck 校验。 */
     {"FADD",19,0,1,0},{"FSUB",19,1,1,0},{"FMUL",19,2,1,0},{"FDIV",19,3,1,0},{"FSQRT",19,4,1,0},
     {"FADD.S",19,0,0,0},{"FSUB.S",19,1,0,0},{"FMUL.S",19,2,0,0},{"FDIV.S",19,3,0,0},
     {"FSQRT.S",19,4,0,0},
@@ -280,12 +280,12 @@ static const InstDef ITAB[] = {
     {"FEQ.S",21,0,0,0},{"FLT.S",21,1,0,0},{"FLE.S",21,2,0,0},
     /* F 访存与转换（FIX-ISA-PORT-02c）：4 + 3。**档位编进 funct**（I/S 型的 funct2 是立即数
        的一部分，塞不进档位）：FLW 1/0（TF40/TF20）、FSW 3/2，FCVT.W 5、FCVT.F 7、FCVT.W.T 8。
-       口径 = isa/isa.py:169-178 与 vm/vm.c:267-272。 */
+       口径 = isa/isa.py:169-178 与 vm/c/vm.c:267-272。 */
     {"FLW",20,1,0,1},{"FLW.S",20,0,0,1},{"FSW",20,3,0,2},{"FSW.S",20,2,0,2},
     {"FCVT.W",20,5,0,0},{"FCVT.F",20,7,0,0},{"FCVT.W.T",20,8,0,0},
 
     /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
-       （vm/vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
+       （vm/c/vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
        VM 解码表是权威，ITAB 对齐它，不是反过来；需要 seq/sne 时用 SUB+SLTIU 组合，
        不新增 VM 指令。删掉后手写 SEQ 会被 find_inst 硬失败接管（rc=3、不留产物）。 */
     {"TMIN",O_TLOGIC,0,0,0},{"TMAX",O_TLOGIC,0,1,0},   /* R 型：逐 trit min/max，供位运算适配层 */
@@ -296,7 +296,7 @@ static const InstDef ITAB[] = {
     {"TNOT",O_TLOGIC,0,2,0},
     /* T-LOGIC 其余单操作数指令（2026-12-10 补收）：VM 早已实现、Python 汇编器也收，
        唯独 C 编译器 ITAB 漏名 → 行报 unknown mnemonic 后留零字当 NOP（静默穿透）。
-       编码对齐 vm/vm.c:247-249 的 {op,funct,funct2}。 */
+       编码对齐 vm/c/vm.c:247-249 的 {op,funct,funct2}。 */
     {"TNEG",O_TLOGIC,1,2,0},
     {"TSEXT",O_TLOGIC,2,0,0},
     {"TPACK",12,0,0,0},{"TUNPACK",12,0,1,0},   /* opcode 12 用字面量：O_TPACK 属 L7 已退役宏，不得回潮 */
@@ -363,7 +363,7 @@ static int asm_paren_reg(char *s,const char *op){
     return reg_ck(rr,op);
 }
 /* F 寄存器表（FIX-ISA-PORT-02b-0）：**f0..f31**，与 REGTAB 同形同纪律，但**独立一张表**。
- * 理由不是洁癖：VM 里 freg 是独立的寄存器文件（vm/vm.c:365 的 freg[32]），
+ * 理由不是洁癖：VM 里 freg 是独立的寄存器文件（vm/c/vm.c:365 的 freg[32]），
  * 与整数寄存器不通用。若让 `FADD x1, x2, x3` 按整数表放行，会把 1/2/3 当 f 号编出去，
  * VM 读写的是另一组寄存器——**结果错且毫无提示**，比报错危险得多。
  * 这张表先于任何 F 指令落地（02b-0），先把「寄存器面」验证干净，再接 16+7 条指令：

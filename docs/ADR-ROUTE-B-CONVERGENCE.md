@@ -20,7 +20,7 @@
 | 不变量 | 现状（实测） |
 |---|---|
 | TriRV ISA（45-trit 字、tryte 寻址、TC 压缩、LR/SC/AMO） | 已固定 |
-| VM 执行语义（`vm/vm.c`；读路径 tryte `%243` 归一） | 已固定 |
+| VM 执行语义（`vm/c/vm.c`；读路径 tryte `%243` 归一） | 已固定 |
 | 纯三进制数据模型（ADR-43）：`char` = 1 tryte、标量/指针 = 9 tryte、TF40 | 已固定 |
 | 容器格式：`trirv_cc` → **TRV2**（4 tryte/指令流）；`tri-tcc` → **TRV1**（32-bit 指令字，加载期 `decode_one` 解码） | 见 §六 现状说明；TRV1 的处置**待单独决策** |
 
@@ -126,7 +126,7 @@ Step 4 的中端存在；Step 6 依赖 Step 5 完成。
 | 产物 | 容器 | 指令在磁盘上的形态 | 字节范围 |
 |---|---|---|---|
 | `trirv_cc`（主路线） | TRV2 | 4 tryte/指令的 tryte 流 | 全部 0..242 |
-| `tri-tcc`（第二列） | TRV1 | 32-bit 指令字（`vm/vm.c:2301` `fread(&raw,4,1,f)` → `decode_one`） | 含 243..255 |
+| `tri-tcc`（第二列） | TRV1 | 32-bit 指令字（`vm/c/vm.c:2301` `fread(&raw,4,1,f)` → `decode_one`） | 含 243..255 |
 
 guest 内存两种路径下均为 tryte（规范 0..242；读路径另有 `%243` 归一）。**TRV1
 磁盘上的指令字不是三进制表示**，与「产物亦为纯三进制」的口径存在差距。
