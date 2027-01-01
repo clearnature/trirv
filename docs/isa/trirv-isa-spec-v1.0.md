@@ -2,7 +2,7 @@
 
 状态：草案 v1.0（2027-01-01 对照 `isa/isa.py` / `vm/c/vm.c` / `vm/py/vm.py` / `float/float.h` 核对后的修订版）
 定位：自定义三进制 ISA，**非 RISC-V 二进制兼容实现**；基础整数语义参考 RV32I v2.1.0，扩展语义按三进制重定义。
-单一真源：实现以 [isa.py](../../isa/isa.py) 为准（`W=20`、`XLEN=40`、`NREG=32`、`INST` 111 条编码、TC 6 子格式）；参数以 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md) 为准。
+单一真源：实现以 [isa.py](../../isa/isa.py) 为准（`W=20`、`XLEN=40`、`NREG=32`、`INST` 119 条编码（含 ADR-63 的 8 条 40-trit 长指令 FMA）、TC 6 子格式）；参数以 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md) 为准。
 核对方式与偏差证据见 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。本次只改文档，不改 `vm/`、`isa/`、`cc/` 源码。
 > **2027-01-01 D 判决**：D-01..D-12 已记录在契约审查；完整特权架构见 [trirv-privileged-spec-v1.0.md](../trirv-privileged-spec-v1.0.md)（v1.0 实现仍 M/U-only）。
 
@@ -85,6 +85,7 @@
 | **TRV1 槽制**（非 packed） | 20 trit/槽（4 tryte） | 恒 4 tryte | **指令槽偏移**（目标 = `old_pc + 4*imm`） | TC 占 4-tryte 槽（高 5 trit 零填充），步长恒 4 | 目标向下取整到 4 tryte |
 | **TRV2 流制**（packed） | 变长 3/4 tryte | 该指令实际宽度（3 或 4 tryte） | **tryte delta**（目标 = `old_pc + imm`；`migrate` 时从槽差换算） | 3 tryte | 目标必须**精确命中指令起点**，否则停机（不向下取整） |
 
+- **长指令前缀（ADR-63，2027-01-02）**：opcode 26 标记 40-trit（8 tryte）长指令，class 0 = FMA。TRV1 槽制占连续 2 个 20-trit 槽、PC 步长 8 tryte（PC 仍 4 tryte 对齐）；TRV2 流制宽 8 tryte。`opcode 24/25` 保持保留。
 - 草稿中的“TC 步长 3 tryte”**只适用于 TRV2 流制**；TRV1 槽制下 TC 仍是一槽 4 tryte。`isa.encode_c_word()` 明确把 TC 放入 20-trit 槽并高 5 trit 零填充。
 - 草稿的本版曾写“PC 步长 4 tryte（恒定）/ TC 3 tryte”，现按上表分开表述。
 - **IALIGN 与 JALR（F6，D-03 已决）**：v1.0 冻结现行——TRV1 槽制 JALR 向下取整到 4 tryte；TRV2 流制要求精确命中指令起点，否则停机。**12-tryte 取指/译码包是 TRV2 的可选契约（opt-in；启用时 4 TC 或 3 TI，不混合），不是 4/3 混合指令的数学必然；槽制不适用**（槽制所有指令统一 4-tryte 槽，TC 同样占 4-tryte 槽，无对齐问题）。方案 A（`IALIGN=1 tryte`、不取整）作为 v2.0 讨论；Python `isa.pack_stream(..., require_12tryte=True)` 已实现可选包校验；C 编译器 `TRV_PACK12=1` 输出纯 TI 12-tryte 包（关闭 TC、尾部 NOP 补齐），`TRV_PACK12=1`+`TRV_COMPACT=1` 输出纯 TI/纯 TC 包混合流（4 TC 或 3 TI 整包、包内不混用；`tests/tc_pack12.py` 32 PASS）。G-06 已实现。
@@ -134,7 +135,7 @@
 
 **已实现（源码实证）**：
 - 未定义 `(opcode, funct[, funct2])` 组合：`decode_one` 返回 `OP_ILLEGAL`，执行时 `take_trap(CAUSE_ILLEGAL=2)`（`vm/c/vm.c:335, 2022`；PyVM 同样 `_take_trap(isa.CAUSE_ILLEGAL)`）。
-- opcode 24–26 当前未分配：解码无匹配 → 非法指令。
+- opcode 24/25 当前未分配（非法指令）；opcode 26 = 长指令前缀（ADR-63；20-trit 单字不是完整指令，取指器需配对高半字或流读 8 tryte 后 decode_long）。
 - `rd` 作为寄存器的 R/I/U/J 型：`rd > 31` → `OP_ILLEGAL`（`vm/c/vm.c:338-342`，ADR-35 补口）；PyVM 同样以 `_RD_NONREG` 豁免 S/B 后检查 `rd >= 32`（`vm/py/vm.py:771-779`）。
 - `x0` 硬连 0：C VM 每步末 `v->reg[0]=0`（`vm/c/vm.c:2025`）；PyVM 每步末 `self.regs[0]=0`（`vm/py/vm.py:1135-1136`）。
 
@@ -286,7 +287,7 @@
 - **已补齐** `AMOMINU/AMOMAXU`（2027-01-01；有符号 min/max 与无符号 min/max 各两条），A 扩展现为完整 11 条；回归 `tests/vm_amo_extra.py` 6 PASS。
 - **`aq/rl` 内存序位**：`isa.INST` 的 A 指令只用 `funct/funct2` 选操作（`LRW` funct2=0、`SCW` funct2=1、AMO funct2=0..8），**没有 aq/rl 字段实现**；VM 用共享内存锁/版本号实现单核/AMP 保留语义（`vm/c/vm.c:1447`、`vm/py/vm.py` `lr_valid`），没有 RISC-V A 的 aq/rl 内存序语义。D-09 裁定：v1.0 明确记录“单核——`aq/rl` 未实现”；多核版本再实现（草稿 §6.2 的“必须按 RISC-V A 定义”不作为 v1.0 要求）。
 
-### 6.3 TF（三进制浮点，23 条编码，opcode 19/20/21）
+### 6.3 TF（三进制浮点：短指令 23 条 + 长指令 FMA 8 条；opcode 19/20/21/26）
 
 格式（**非 IEEE 754**；取自 `float/float.h` 与 `vm/c/vm.c`）：
 
@@ -298,8 +299,9 @@
 - **符号 trit（勘误）**：实现为 `s = 0` 正、`s = 1` 负（`tf_dec`: `v.sign = p.s ? -1 : 1`，`tf_compose`/`tf_from_i128` 只产生 0/1）。`s=2` 不会被写编码产生，但解码按负处理（非规范/未定义行为）；**不是**草稿写的“0 正 / 2 负 / 1 保留用于 ±0, ±Inf, NaN”。
 - **特殊值**：`±0` 用 `E=0, M=0`（sign 区分正负）；`±Inf` 用 `E=max_exp, M=0`；`NaN` 用 `E=max_exp, M≠0`（`QNAN=INF_POS+1`）。见 `tf40_init/tf20_init/tf_dec`。
 - **尾数**：规格化尾数 M ∈ `[3^(m-1), 3^m)`，首位（1 或 2）**显式存储**（无隐藏位）。这符合草稿这一点。
-- 浮点指令：`FADD/FSUB/FMUL/FDIV/FSQRT`（19；无后缀为 TF40，`.S` 为 TF20）、`FLW/FSW`（20；存在 `.S` 编码，但 VM 只做 raw 搬运、两档共用 `load_word`/`store_word` 40-trit 路径，档位由后续算术指令解释；`vm/py/vm.py:1074-1076` 注释）、`FCVT.W`、`FCVT.F`、`FCVT.W.T`（RTZ）、`FEQ/FLT/FLE`（21；`.S` 为 TF20 档）。共 23 条编码。
-- **缺失（未实现/排期）**：FMA（`FMADD/FMSUB/FNMSUB/FNMADD`）、`FMIN/FMAX`、`FSGNJ*`、`FCLASS`、`FMV*`、无符号 `FCVT`、`fcsr/fflags/frm` 舍入模式与异常标志。
+- 浮点指令：`FADD/FSUB/FMUL/FDIV/FSQRT`（19；无后缀为 TF40，`.S` 为 TF20）、`FLW/FSW`（20；存在 `.S` 编码，但 VM 只做 raw 搬运、两档共用 `load_word`/`store_word` 40-trit 路径，档位由后续算术指令解释；`vm/py/vm.py:1074-1076` 注释）、`FCVT.W`、`FCVT.F`、`FCVT.W.T`（RTZ）、`FEQ/FLT/FLE`（21；`.S` 为 TF20 档）。短指令共 23 条编码。
+- **FMA 长指令（ADR-63，2027-01-02 已实现）**：`FMADD/FMSUB/FNMSUB/FNMADD` 的 `.TF20/.TF40` 共 8 条，opcode 26（class 0）40 trit：`op(3)=26 + class(3)=0 + rd/rs1/rs2/rs3(16) + var(2) + rm(2) + prec(1) + reserved(13)`；`var` 0/1/2/3 = FMADD/FMSUB/FNMSUB/FNMADD，`rm` 0..4 = RNE/RTZ/RDN/RUP/RMM，`prec` 0/1 = TF20/TF40；保留字段、保留 var/rm/prec、寄存器字段≥32 均为非法指令。精确 4 寄存器 FMA、单次舍入，语义/边界见 [ADR-63](../ADR-63-long-prefix-fma.md)；回归 `tests/fma_e2e.py` 110 PASS（PyVM/CVM 逐位）。
+- **缺失（未实现/排期）**：`FMIN/FMAX`、`FSGNJ*`、`FCLASS`、`FMV*`、无符号 `FCVT`、`fcsr/fflags/frm` 舍入模式与异常标志。
 - 草稿中的 `1+7+32` 是候选 ADR-03（提高尾数精度、缩短指数），**不是当前实现**；现行冻结参数为 `1+10+29`（ADR-01 v2）。
 
 ### 6.4 Zicsr（12 条编码）与 PRIV（2 条，opcode 17）
@@ -480,9 +482,10 @@
 | `21` | F-CMP | 6 条编码 |
 | `22` | T-LIT | 3 条私有 |
 | `23` | TC（压缩） | 6 子格式；流制 3 tryte |
-| `24`–`26` | 预留 | 当前未分配；草稿提出的 TB/TV/长指令前缀仅为建议，未实现 |
+| `24`–`25` | 预留 | 当前未分配；TB/TV 保留 |
+| `26` | LONG（长指令前缀） | ADR-63：class 0 = FMA 8 条（40 trit / 8 tryte，已实现）；class 1 大立即数/绝对地址冻结（语义未实现）；class 2–8 保留 |
 
-- 24–26 当前为**未实现保留**；草稿 F12 的“冻结给 TB/TV/长指令”是未来建议，不能写成既成事实。
+- 24/25 仍为未实现保留（TB/TV）；26 已按 ADR-63 冻结为长指令前缀（class 0 FMA 已实现）；其余 class 语义未实现。
 - 未使用的 funct/funct2 组合落入非法指令（当前 `decode_one` → `OP_ILLEGAL`）；已用的具体组合以 `isa.INST` 为准。
 - `funct`/`funct2` 字段命名与 `isa.py` 一致；草稿的 `funct3/funct7` 只是宽度类比（2/3 trit），本表使用实际字段名。
 
@@ -497,7 +500,7 @@
 |---|---|---|---|---|
 | **TriRV20E**（可选） | 20 | TI-E（16 GPR）+ TM + TT + M/U + PMP | 极小面积 MCU/协处理器 | **规划（未实现）**；当前 `NREG=32`、`XLEN=40` 硬编码，无 TI-E/PMP |
 | **TriRV20-MCU** | 20 | TI + TM + TT + T-PACK + T-LIT + TC + M/U + PMP | 32 位对标嵌入式 MCU | **规划（未实现）**；无 20-trit XLEN、无 PMP |
-| **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF + TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U + PMP | 64 位量级自举/裸机宿主 | **部分实现**；`TA(11)` 已补齐（A=11 条）；**PMP 未实现**（v2.0 目标）；TF 缺 FMA/符号注入等；TC 可选包已实现（G-06）；**不能声称已满足 40G** |
+| **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF + TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U + PMP | 64 位量级自举/裸机宿主 | **部分实现**；`TA(11)` 已补齐（A=11 条）；**PMP 未实现**（v2.0 目标）；TF 已补 FMA（8 条长指令），仍缺符号注入/min-max/class/moves/unsigned FCVT/fcsr 等；TC 可选包已实现（G-06）；**不能声称已满足 40G** |
 | **TriRV40A**（服务器/OS 主线） | 40 | TriRV40G + 6 态完整特权（HS/VS/VU/H）+ SvT26/32/38 + 64 PMP/Smepmp + ACLINT/Sstc/AIA + Smstateen + Zicntr/Zihpm/Sscofpmf + Sdext/Sdtrig + SBI + TB | 类 Unix OS/虚拟化/服务器 | **规划（未实现）**；当前 M/U-only（ADR-24），无 S/H/PMP/AIA/Sv*/TB；与 D-01 的 v1.0 实现范围不冲突（规范列出、v2.0 实现） |
 | **TriRV80** | 80 | TriRV40A 超集（80-trit satp/PTE 同构扩宽）+ 原生全 64 位覆盖 + TF80 | HPC/全 64-bit·128-bit 对标 | **规划（未实现）**；无 80-trit XLEN、无 `TF80`/`TV`/`TB`；当前 bootstrap `long long` 仅 `bin_mod(64)=2^63` 受限 |
 | **TriRV320V** | 320（8×40） | TriRV40A/80 + TV（64 B base-243） | 512-bit 宽 SIMD 对标 | **规划（未实现）**；无 TV/向量/320-trit 支持 |
@@ -505,7 +508,7 @@
 
 **核对注记（必须保留）**：
 - **7 家族均未完成“软件模拟 + 虚拟机 + 编译器”全验证**；当前唯一可用实现是 **TriRV40 的已实现子集**（不是完整 40G/40A）。上表是规划，任何 Profile 声明在实现/ADR/验证落地前不得当作承诺。
-- **TriRV40G 的模块表与现状差距**：`TA(11)` 已于 2027-01-01 补齐（新增 AMOMINU/AMOMAXU）；`PMP` → 当前未实现且属于 v2.0 目标（D-01/ADR-24 的 v1.0 实现范围是 M/U-only）；TF 缺项仍未闭环（TC 可选包已实现）。若要按上表宣称 40G，仍需实现或调整 PMP 范围，并改判/补 ADR。
+- **TriRV40G 的模块表与现状差距**：`TA(11)` 已于 2027-01-01 补齐（新增 AMOMINU/AMOMAXU）；`PMP` → 当前未实现且属于 v2.0 目标（D-01/ADR-24 的 v1.0 实现范围是 M/U-only）；TF 仍缺符号注入/min-max/class/moves/unsigned FCVT/fcsr 等（FMA 已实现，TC 可选包已实现）。若要按上表宣称 40G，仍需实现或调整 PMP 范围，并改判/补 ADR。
 - **TriRV20E 的 16 GPR/TI-E**、**TriRV20 系列**、**TriRV80+ 的 80/320/640-trit 数据通路、TF80、TV、TB** 均无代码；现有 ISA 编码/VM/编译器/ABI 都按 40-trit 写死。
 - 本表补入原规范 §12 遗漏的 **TriRV320V**（原表仅写到 TriRV640V；现按 2027-01-01 用户规划表完整登记）。
 
@@ -549,7 +552,7 @@
 | **F9** | 非法编码处理 | D-04：v1.0 冻结 ADR-40（容器层读逐 tryte `%243` 归一化，不 trap；审计构建 exit125）；`2b/trit=11` 物理层未建模，trap 要求移 v2.0 |
 | **F10** | 两种非法编码独立 | v1.0 只有容器层归一化实现；物理层未实现；F9/F10 的 trap 目标移 v2.0（D-04） |
 | **F11** | syscall 入口 | ISA 用 `ECALL`：M 态直连 VM syscall、U 态 trap cause 11；草稿的“普通函数调用 blob@20/JAL”是特定自举 ABI 特例，不是 ISA 定义（修正） |
-| **F12** | opcode 24/25/26 | 当前保留、未分配；草稿的 TB/TV/长指令只是建议，未实现 |
+| **F12** | opcode 24/25/26 | 24/25 保留（TB/TV）；26 已冻结为 ADR-63 长指令前缀（class 0 FMA 已实现）；其余 class 未实现 |
 | **F13** | `misa` | D-06：v1.0 已实现 `misa=0x301`（只读扩展发现；二进制位布局见 `trirv-privileged-spec-v1.0.md` §11；`tests/vm_misa.py` 21 PASS）；纯 trit 方案移 ADR-60/原称 ADR-26 |
 | **F14** | 无 `*W` 指令 | 已实现口径：单档 40-trit 宽度；TriRV80 才谈 dword 运算（规划） |
 | **F15** | 数据宽度 | `3^40 ≈ 2^63.4`，值域为 uint64 的 65.91%；**不是**完整 64-bit 精度；完整路径是 TriRV80（规划，未实现） |
@@ -561,7 +564,7 @@
 **① 名字/角色一一对应（编码全部不同）**
 - RV32I 40 个同名基础整数指令（§5.1）；Zifencei `FENCE.I`；Zicsr 6 条；M 扩展 8 条（RV32M）；PRIV `MRET/WFI`；A 扩展 11 条（LR/SC + 9 AMO，名称角色对应）。
 - 语义需按 §4 校正：`AND/OR/XOR` 三值、移位 ×3^k、访存宽度、`LW` 无扩展、`SRA` 截断、除零停机。
-- 缺项：`FENCE.TSO`/`PAUSE`；RV64I 的 `*W`/`LD`/`SD`/`LWU` 等；RV64M 的 `*W`；F 的 FMA/符号注入/min-max/class/moves/无符号转换/fcsr 等；D/Q（非 IEEE TF）；RVA23/B/V/H/Sv*/Zic*/crypto/CFI 等未实现。
+- 缺项：`FENCE.TSO`/`PAUSE`；RV64I 的 `*W`/`LD`/`SD`/`LWU` 等；RV64M 的 `*W`；F 的符号注入/min-max/class/moves/无符号转换/fcsr 等；D/Q（非 IEEE TF）；RVA23/B/V/H/Sv*/Zic*/crypto/CFI 等未实现。
 
 **② TriRV 私有**
 - TT 7 条（TMIN/TMAX/TNOT/TAND/TOR/TNEG/TSEXT，opcode 11）；T-PACK 2 条（TPACK/TUNPACK，opcode 12）；T-LIT 3 条（LIT0/1/2，opcode 22）；`LW4/SW4` 20-trit 窄访存；TC 压缩（opcode 23，15-trit/6 子格式/8 寄存器窗口）；TF20/TF40 三进制浮点（opcode 19–21）；M/A/F/CSR 高区等自定义 opcode 分配；CSR 高区映射与 `mtime/mtimecmp` 私有 CSR。

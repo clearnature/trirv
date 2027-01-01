@@ -235,6 +235,7 @@ SUITES = [
     ("hir_selftest.py",     "M3-06 构造层自检（带宏构建 17/0；默认构建不含自检）", False, None),
     ("float_e2e.py",        "TF 浮点编解码 144 项",     False, None),
     ("float_isa_e2e.py",    "F 扩展指令双VM差分 39 项",  False, None),
+    ("fma_e2e.py", "ADR-63 长指令前缀 + FMA 8 条（4 变体×5 舍入×2 精度，PyVM/CVM 逐位）", False, None),
     ("float_arith_fuzz.py", "TF40 精确算术 fuzz 3000 对", False, None),
     ("float_grid.py",       "TF40 全域网格矩阵 39 例（T5/F5；五类：极小/极大指数差 9+9、边界舍入 6、连续累乘 6、符号翻转 9；add/sub/mul/div/sqrt/cmp 逐 trit 对拍；--red 变异真生效自检）", False, None),
     ("cc_float_type_sep.py", "B1 类型分离锁 16 项（解封批2-A：类型归语义层 TY_FLOAT/DOUBLE/LDOUBLE 与整数互斥、记录字不设浮点位 type_src 0..3、F 指令靠 opcode 19/20/21 + funct、tri-tcc 冻结 ADR-17、宿主列 c23；--red 六变异真生效自检）", False, None),

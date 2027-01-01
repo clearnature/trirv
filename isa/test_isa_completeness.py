@@ -65,6 +65,8 @@ for name, (op, fn, f2, fmt) in isa.INST.items():
     # 为每种格式构造一组代表性参数
     if fmt == "R":
         kw = dict(rd=5, rs1=3, rs2=7)
+    elif fmt == "L":
+        kw = dict(rd=5, rs1=3, rs2=7, rs3=9, rm=0)
     elif fmt == "I":
         kw = dict(rd=5, rs1=3, imm=11)
     elif fmt in ("S", "B"):
@@ -311,7 +313,7 @@ check("负 JALR 停机不回绕", v.halted and v.regs[10] == 0,
       f"halted={v.halted} x10={s(v.regs[10])}")
 # F5. mepc/mtvec 存 tryte 地址：非法指令在槽2 -> mepc=8；mtvec=槽3 地址 12
 v = run_py([e("ADDI", rd=1, rs1=0, imm=12), e("CSRRW", rd=0, rs1=1, imm=isa.CSR["mtvec"]),
-            26, e("MRET")], max_steps=10)   # 槽3: MRET 返回 mepc=8 -> 又踩非法指令, 但 trap 已记录
+            25, e("MRET")], max_steps=10)   # 槽2 用保留 opcode 25（26 已是 ADR-63 长指令前缀）；槽3 MRET 返回 mepc=8
 if v.trap_log:
     check("mepc 存 tryte 地址(8)", v.csr[isa.CSR["mepc"]] == 8, f"mepc={v.csr[isa.CSR['mepc']]}")
     check("mtvec tryte 地址(12)跳转", v.trap_log[0][2] == 12, f"to={v.trap_log[0][2]}")
@@ -457,14 +459,19 @@ check("E16 parse_int 正数全幅直写", asm.parse_int("1500", 7) == 1500)
 import random as _rand
 _f_rng = _rand.Random(20261229)   # 固定种子：确定性可复现
 
-# F1：保留 opcode 25/26 decode → inst None（24 已在 E11 覆盖）
-for _rop in (25, 26):
+# F1：保留 opcode 25 decode → inst None（24 已在 E11 覆盖；26 = 长指令前缀，ADR-63）
+for _rop in (25,):
     _d = isa.decode(_rop)
     check(f"F1 保留 opcode {_rop} → inst None", _d["inst"] is None and _d["opcode"] == _rop)
-# F1b：三值 C 判宽一致性（首 tryte 24-26 → 全宽 4-tryte）
-for _rop in (24, 25, 26):
+_d26 = isa.decode(26)
+check("F1 opcode 26 是长指令前缀（全零域→FMADD.TF20）",
+      _d26["inst"] == "FMADD.TF20" and _d26.get("long") is True, _d26.get("inst"))
+# F1b：三值 C 判宽一致性（首 tryte 24-25 → 全宽 4-tryte；26 → 长指令 8-tryte）
+for _rop in (24, 25):
     _ws = isa.stream_to_words([_rop, 0, 0, 0])
     check(f"F1b opcode {_rop} → 全宽 4-tryte", len(_ws) == 1 and _ws[0] == _rop)
+_ws26 = isa.stream_to_words([26, 0, 0, 0, 0, 0, 0, 0])
+check("F1b opcode 26 → 长指令 8-tryte", len(_ws26) == 1 and _ws26[0] == 26)
 
 # F2：非法输入确定性 fuzz（固定种子 200 例）
 _fuzz_bad = 0

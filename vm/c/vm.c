@@ -231,6 +231,7 @@ typedef enum {
     OP_FADD, OP_FSUB, OP_FMUL, OP_FDIV, OP_FSQRT,
     OP_FLW, OP_FSW, OP_FCVTW, OP_FCVTW_T, OP_FCVTF,
     OP_FEQ, OP_FLT, OP_FLE,
+    OP_FMA,                        /* ADR-63 长指令 FMA（opcode 26/class 0） */
     OP_NOP,
     OP_ILLEGAL,                    /* ADR-35：未定义编码→CAUSE_ILLEGAL 陷入（不再 NOP 跳过） */
     OP_LIT0, OP_LIT1, OP_LIT2,     /* T-LIT（opcode 22）：Post 文字运算，§6.1 */
@@ -300,6 +301,11 @@ typedef struct {
     Op op;
     uint8_t rd, rs1, rs2;
     uint8_t funct2;                    /* R 型档位/子码（F 扩展用 0=TF20,1=TF40） */
+    uint8_t rs3;                       /* ADR-63 FMA 第三源 freg */
+    uint8_t fma_var;                   /* 0..3 = FMADD/FMSUB/FNMSUB/FNMADD */
+    uint8_t fma_rm;                    /* 0..4 = RNE/RTZ/RDN/RUP/RMM */
+    uint8_t fma_prec;                  /* 0=TF20, 1=TF40 */
+    uint8_t nslots;                    /* 槽制占用槽数：短指令 1，长指令 2 */
     __int128_t imm_s;
     __uint128_t imm_u;
     __uint128_t imm_raw;
@@ -315,6 +321,7 @@ static Inst decode_one(uint32_t raw) {
     uint32_t opc=field(raw,0,2), rd=field(raw,3,6), fc=field(raw,7,8);   /* 4-trit：x0-x31 */
     uint32_t rs1=field(raw,9,12), rs2=field(raw,13,16), f2=field(raw,17,19); /* 4-trit：x0-x31 */
     Inst in; memset(&in,0,sizeof(in));
+    in.nslots = 1;
     in.rd=rd; in.rs1=rs1; in.rs2=rs2; in.funct2=(uint8_t)f2; in.op=OP_NOP;
     const InstDef *d=NULL;
     for (size_t i=0;i<NIDEFS;i++) {
@@ -382,6 +389,36 @@ static Inst decode_one(uint32_t raw) {
     in.imm_s=sx(immraw,nbits);
     in.imm_u=u(in.imm_s);              /* = sign_extend_imm(imm) % MOD，按位运算用 */
     in.imm_raw=immraw;                 /* 原始字段，LUI 用（Python LUI 用未扩展的 imm） */
+    return in;
+}
+
+/* ADR-63 长指令（40 trit）字段读取：与 isa.py 的 3^lo 加权同口径。 */
+static inline uint32_t field128(__uint128_t v, int lo, int hi) {
+    __uint128_t p = 1, m = 1;
+    for (int i = 0; i < lo; i++) p *= 3;
+    for (int i = 0; i <= hi - lo; i++) m *= 3;
+    return (uint32_t)((v / p) % m);
+}
+
+/* opcode 26 / class 0 FMA：解码为 OP_FMA；保留字段/寄存器非法 → OP_ILLEGAL。
+ * nslots 恒为 2（即使非法，槽制 PC 也要跨过完整 8 tryte 长指令）。 */
+static Inst decode_long(__uint128_t raw) {
+    Inst in; memset(&in,0,sizeof(in));
+    in.nslots = 2;
+    in.op = OP_ILLEGAL;
+    if (field128(raw, 0, 2) != 26) return in;
+    if (field128(raw, 3, 5) != 0) return in;
+    uint32_t rd = field128(raw, 6, 9), rs1 = field128(raw, 10, 13);
+    uint32_t rs2 = field128(raw, 14, 17), rs3 = field128(raw, 18, 21);
+    uint32_t var = field128(raw, 22, 23), rm = field128(raw, 24, 25);
+    uint32_t prec = field128(raw, 26, 26);
+    if (rd >= NREG || rs1 >= NREG || rs2 >= NREG || rs3 >= NREG) return in;
+    if (var > 3 || rm > 4 || prec > 1) return in;
+    if (field128(raw, 27, 39) != 0) return in;
+    in.op = OP_FMA;
+    in.rd = (uint8_t)rd; in.rs1 = (uint8_t)rs1;
+    in.rs2 = (uint8_t)rs2; in.rs3 = (uint8_t)rs3;
+    in.fma_var = (uint8_t)var; in.fma_rm = (uint8_t)rm; in.fma_prec = (uint8_t)prec;
     return in;
 }
 
@@ -726,13 +763,16 @@ static uint64_t prog_sig(VM *v)
     int i;
     for (i = 0; i < v->nprog; i++) {
         Inst *p = &v->prog[i];
-        uint64_t w[4];
+        uint64_t w[5];
         w[0] = (uint64_t)p->op | ((uint64_t)p->rd << 8) | ((uint64_t)p->rs1 << 16) |
                ((uint64_t)p->rs2 << 24) | ((uint64_t)p->funct2 << 32);
         w[1] = (uint64_t)p->imm_s;
         w[2] = (uint64_t)(p->imm_s >> 64);
         w[3] = (uint64_t)p->target;
-        for (int k = 0; k < 4; k++) {
+        w[4] = (uint64_t)p->rs3 | ((uint64_t)p->fma_var << 8) |
+               ((uint64_t)p->fma_rm << 16) | ((uint64_t)p->fma_prec << 24) |
+               ((uint64_t)p->nslots << 32);
+        for (int k = 0; k < 5; k++) {
             h ^= w[k];
             h *= 1099511628211ULL;
         }
@@ -1925,7 +1965,8 @@ static inline void step(VM *v){
     __uint128_t immu=in->imm_u;            /* 无符号位模式：按位运算 */
     __uint128_t immraw=in->imm_raw;        /* 原始字段：LUI */
     int oldpc=v->pc_;                      /* oldpc 先于推进取值（TC/分支用） */
-    v->pc_ += v->packed? (v->offs[si+1]-v->offs[si]) : 4;
+    int stepw = v->packed? (v->offs[si+1]-v->offs[si]) : (int)in->nslots*4;
+    v->pc_ += stepw;
     /* 延迟有符号转换：仅在需要的 handler 内取，ADDI/ADD/SUB 用规范字直接算。 */
     switch(in->op){
         case OP_ADD:v->reg[rd]=u((__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]);break;
@@ -2013,6 +2054,12 @@ static inline void step(VM *v){
             else                     v->freg[rd]=tf_sqrt(fm,x,me)%MOD_X;
             break;
         }
+        case OP_FMA:{
+            TFFmt *fm = in->fma_prec ? &v->tf : &v->tf20;
+            v->freg[rd] = tf_fma(fm, v->freg[rs1], v->freg[rs2], v->freg[in->rs3],
+                                 in->fma_rm, in->fma_var) % MOD_X;
+            break;
+        }
         case OP_FEQ:case OP_FLT:case OP_FLE:{
             int opn=(in->op==OP_FEQ)?0:(in->op==OP_FLT?1:2);
             TFFmt *fm = in->funct2 ? &v->tf : &v->tf20;
@@ -2077,8 +2124,8 @@ static inline void step(VM *v){
                 if(in->rd) v->reg[1]=oldpc+(v->packed?3:4);
                 v->pc_=oldpc+(v->packed?1:4)*in->imm_s; }
             break;}
-        case OP_JAL:v->reg[rd]=oldpc+(v->packed?(v->offs[v->slot_hint+1]-v->offs[v->slot_hint]):4);v->pc_=in->target;break;
-        case OP_JALR:{v->reg[rd]=oldpc+(v->packed?(v->offs[v->slot_hint+1]-v->offs[v->slot_hint]):4);__int128_t t=s(v->reg[rs1])+imm;v->pc_=cvm_align_target(v,t);if(v->pc_<0)v->halted=1;break;}  /* 槽制向下取整；流制严格命中 */
+        case OP_JAL:v->reg[rd]=v->pc_;v->pc_=in->target;break;
+        case OP_JALR:{v->reg[rd]=v->pc_;__int128_t t=s(v->reg[rs1])+imm;v->pc_=cvm_align_target(v,t);if(v->pc_<0)v->halted=1;break;}  /* 槽制向下取整；流制严格命中 */
         case OP_LUI:v->reg[rd]=u((__int128_t)immraw*POW3[7]);break;
         case OP_AUIPC:v->reg[rd]=u((__int128_t)oldpc+(__int128_t)immraw*POW3[7]);break;
         case OP_ECALL:
@@ -2213,6 +2260,7 @@ static void vm_run_cg(VM *v, long max_steps){
         [OP_FDIV]=&&L_FDIV,[OP_FSQRT]=&&L_FSQRT,[OP_FLW]=&&L_FLW,[OP_FSW]=&&L_FSW,
         [OP_FEQ]=&&L_FEQ,[OP_FLT]=&&L_FLT,[OP_FLE]=&&L_FLE,
         [OP_FCVTW]=&&L_FCVTW,[OP_FCVTW_T]=&&L_FCVTW_T,[OP_FCVTF]=&&L_FCVTF,
+        [OP_FMA]=&&L_FMA,
         [OP_NOP]=&&L_NOP,[OP_ILLEGAL]=&&L_ILLEGAL,
 #ifdef TRIRV_NOPRUN
         [OP_NOPRUN]=&&L_NOPRUN,
@@ -2225,9 +2273,10 @@ static void vm_run_cg(VM *v, long max_steps){
       if(v->halted||si<0){v->halted=1;return;}          /* PC=tryte 地址（流制按偏移表解析） */
       v->slot_hint=si+1;
       in=&v->prog[si]; oldpc=v->pc_;
-      v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4;
-      next_si=si+1;
-      next_pc=v->packed? v->offs[si+1] : oldpc+4; }
+      int stepw = v->packed? (v->offs[si+1]-v->offs[si]) : (int)in->nslots*4;
+      v->pc_+= stepw;
+      next_si = v->packed? si+1 : si + (int)in->nslots;
+      next_pc = v->packed? v->offs[next_si] : oldpc+stepw; }
     SNAP_TICK(v,in,oldpc);
     if (__builtin_expect(v->halted,0)) goto L_DONE;
     DBG_TICK(v,in,oldpc);
@@ -2254,9 +2303,10 @@ static void vm_run_cg(VM *v, long max_steps){
       if(v->halted||si<0||v->steps>=max_steps) goto L_DONE;   /* PC=tryte 地址（流制按偏移表解析） */ \
       v->slot_hint=si; \
       in=&v->prog[si]; oldpc=v->pc_; \
-      v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4; \
-      next_si=si+1; \
-      next_pc=v->packed? v->offs[si+1] : oldpc+4; } \
+      int stepw = v->packed? (v->offs[si+1]-v->offs[si]) : (int)in->nslots*4; \
+      v->pc_+= stepw; \
+      next_si = v->packed? si+1 : si + (int)in->nslots; \
+      next_pc = v->packed? v->offs[next_si] : oldpc+stepw; } \
     rd=in->rd; rs1=in->rs1<NREG?in->rs1:0; rs2=in->rs2<NREG?in->rs2:0; \
     imm=in->imm_s; immu=in->imm_u; immraw=in->imm_raw; \
     goto *dispatch[in->op]; } while(0)
@@ -2338,14 +2388,17 @@ L_FCVTW: {TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF40_MAX_EXP);
           v->reg[rd]=u((__int128_t)llround(val));} NEXT();
 L_FCVTW_T: { v->reg[rd]=u(tf_to_i128_trunc(&v->tf,v->freg[rs1],TF40_MAX_EXP)); } NEXT();   /* rtz：C cast，整数精确 */
 L_FCVTF: { v->freg[rd]=tf_from_i128(&v->tf,s(v->reg[rs1]))%MOD_X;  } NEXT();   /* 整数位精确 */
+L_FMA:   { TFFmt *fm = in->fma_prec ? &v->tf : &v->tf20;
+           v->freg[rd]=tf_fma(fm,v->freg[rs1],v->freg[rs2],v->freg[in->rs3],
+                              in->fma_rm,in->fma_var)%MOD_X; } NEXT();
 L_BEQ:   BRANCH(s(v->reg[rs1])==s(v->reg[rs2]));
 L_BNE:   BRANCH(s(v->reg[rs1])!=s(v->reg[rs2]));
 L_BLT:   BRANCH(s(v->reg[rs1])<s(v->reg[rs2]));
 L_BGE:   BRANCH(s(v->reg[rs1])>=s(v->reg[rs2]));
 L_BLTU:  BRANCH(v->reg[rs1]<v->reg[rs2]);
 L_BGEU:  BRANCH(v->reg[rs1]>=v->reg[rs2]);
-L_JAL:   v->reg[rd]=oldpc+(v->packed?(v->offs[v->slot_hint+1]-v->offs[v->slot_hint]):4);v->pc_=in->target; NEXT();
-L_JALR:  {v->reg[rd]=oldpc+(v->packed?(v->offs[v->slot_hint+1]-v->offs[v->slot_hint]):4);__int128_t t=s(v->reg[rs1])+imm;v->pc_=cvm_align_target(v,t);if(v->pc_<0)v->halted=1;} NEXT();  /* 目标按 tryte 对齐 */
+L_JAL:   v->reg[rd]=v->pc_;v->pc_=in->target; NEXT();
+L_JALR:  {v->reg[rd]=v->pc_;__int128_t t=s(v->reg[rs1])+imm;v->pc_=cvm_align_target(v,t);if(v->pc_<0)v->halted=1;} NEXT();  /* 目标按 tryte 对齐 */
 L_LUI:   v->reg[rd]=u((__int128_t)immraw*POW3[7]); NEXT();
 L_AUIPC: v->reg[rd]=u((__int128_t)oldpc+(__int128_t)immraw*POW3[7]); NEXT();
 L_ECALL: if(v->priv==3)syscall_vm(v,oldpc); else take_trap(v,CAUSE_ECALL_U,0,oldpc); NEXT();
@@ -2420,17 +2473,26 @@ static int load_trv(const char *path,Inst **out_prog,int *out_n,uint8_t segmem[M
         int cap=64,ni=0;int *offs=malloc(sizeof(int)*(cap+1));
         uint32_t p=0;
         while(p<n_trytes){
-            int w=(st[p]%27)>=23?3:4;
+            int first=st[p]%27;
+            int w=(first==26)?8:(first==23)?3:4;
+            if(p+(uint32_t)w>n_trytes){fprintf(stderr,"TRV2 流截断\n");free(st);free(offs);fclose(f);return -1;}
             if(ni>=cap){cap*=2;offs=realloc(offs,sizeof(int)*(cap+1));}
             offs[ni++]=(int)p; p+=(uint32_t)w;
         }
         offs[ni]=(int)n_trytes;
         Inst *prog=malloc(sizeof(Inst)*(size_t)(ni?ni:1));
         for(int i=0;i<ni;i++){
-            int w=(st[offs[i]]%27)>=23?3:4;
-            uint32_t raw=0,pw=1;                    /* 词 = Σ tryte*243^j（每 tryte 5 trit） */
-            for(int j=0;j<w;j++){raw+=(uint32_t)st[offs[i]+j]*pw;pw*=243;}
-            prog[i]=decode_one(raw);
+            int f=st[offs[i]]%27;
+            int w=(f==26)?8:(f==23)?3:4;
+            if(f==26){
+                __uint128_t raw=0,pw=1;             /* 40-trit 长指令 = 8 tryte */
+                for(int j=0;j<8;j++){raw+=(__uint128_t)st[offs[i]+j]*pw;pw*=243;}
+                prog[i]=decode_long(raw);
+            } else {
+                uint32_t raw=0,pw=1;                /* 词 = Σ tryte*243^j（每 tryte 5 trit） */
+                for(int j=0;j<w;j++){raw+=(uint32_t)st[offs[i]+j]*pw;pw*=243;}
+                prog[i]=decode_one(raw);
+            }
             /* TRV2 跳转 imm 已是 tryte delta：pcrel 目标 = 自身偏移 + imm */
             if(is_pcrel(prog[i].op)) prog[i].target=offs[i]+(int)prog[i].imm_s;
         }
@@ -2445,10 +2507,28 @@ static int load_trv(const char *path,Inst **out_prog,int *out_n,uint8_t segmem[M
     }
     if(memcmp(magic,"TRV1",4)){fprintf(stderr,"非 TRV1/TRV2 格式\n");fclose(f);return -1;}
     uint32_t ver,n_inst,n_seg;fread(&ver,4,1,f);fread(&n_inst,4,1,f);fread(&n_seg,4,1,f);
-    Inst *prog=malloc(sizeof(Inst)*n_inst);
-    for(uint32_t i=0;i<n_inst;i++){uint32_t raw;fread(&raw,4,1,f);prog[i]=decode_one(raw);
-        /* PC 是 tryte 地址：槽目标 (i+imm_s) 需 *4 转为 tryte 地址 */
-        if(is_pcrel(prog[i].op)) prog[i].target=((int)i+(int)prog[i].imm_s)*4;}
+    Inst *prog=malloc(sizeof(Inst)*(size_t)(n_inst?n_inst:1));
+    for(uint32_t i=0;i<n_inst;){
+        uint32_t raw;
+        if(fread(&raw,4,1,f)!=1){fprintf(stderr,"TRV1 指令截断\n");free(prog);fclose(f);return -1;}
+        if((raw % 27u)==26u){
+            /* ADR-63 长指令：TRV1 槽制占连续两个 32-bit 槽（低/高 20 trit）。 */
+            uint32_t hi=0;
+            if(i+1>=n_inst || fread(&hi,4,1,f)!=1){
+                fprintf(stderr,"TRV1 长指令缺高半字\n");free(prog);fclose(f);return -1;
+            }
+            __uint128_t lraw=(__uint128_t)(raw % (uint32_t)POW3[20])
+                            +(__uint128_t)(hi % (uint32_t)POW3[20])*POW3[20];
+            prog[i]=decode_long(lraw);
+            i++;
+            if(i<n_inst){memset(&prog[i],0,sizeof(Inst));prog[i].op=OP_ILLEGAL;prog[i].nslots=1;i++;}
+        } else {
+            prog[i]=decode_one(raw);
+            /* PC 是 tryte 地址：槽目标 (i+imm_s) 需 *4 转为 tryte 地址 */
+            if(is_pcrel(prog[i].op)) prog[i].target=((int)i+(int)prog[i].imm_s)*4;
+            i++;
+        }
+    }
 #if defined(TRIRV_NOPRUN) && !defined(TRIRV_SWITCH)
     /* 加载期 NOP 段折叠（TRV1）：ADDI x0,x0,0 不改任何状态。
        每个段内槽都指向段尾；执行到任意槽都直接 pc=段尾，steps 仍按

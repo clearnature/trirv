@@ -546,3 +546,189 @@ def f_cmp(raw_a, raw_b, fmt, op):
     if op == "lt":
         return 1 if c < 0 else 0
     return 1 if c <= 0 else 0
+
+
+# ===========================================================================
+# ADR-63 FMA：4 变体 + 5 舍入模式 + 两档精度（精确整数/大整数算法）
+# ===========================================================================
+FMA_FMADD, FMA_FMSUB, FMA_FNMSUB, FMA_FNMADD = 0, 1, 2, 3
+FMA_RNE, FMA_RTZ, FMA_RDN, FMA_RUP, FMA_RMM = 0, 1, 2, 3, 4
+
+
+def _fma_max_finite(fmt):
+    return (fmt.max_exp - 1) * fmt.P_MANT + (fmt.P_MANT - 1)
+
+
+def _fma_overflow(sign, fmt, rm):
+    """溢出按 IEEE 舍入方向返回 Inf 或最大有限数。sign∈{0,1}。"""
+    if rm in (FMA_RNE, FMA_RMM):
+        return fmt.INF_NEG if sign else fmt.INF_POS
+    if rm == FMA_RTZ:
+        raw = _fma_max_finite(fmt)
+        return fmt.P_SIGN + raw if sign else raw
+    if rm == FMA_RDN:
+        if sign:
+            return fmt.INF_NEG
+        return _fma_max_finite(fmt)
+    # RUP
+    if sign:
+        return fmt.P_SIGN + _fma_max_finite(fmt)
+    return fmt.INF_POS
+
+
+def _floor_log3(n):
+    """floor(log_3(n))，n>0，大整数安全（用 bit_length 估计后精确修正）。"""
+    top = int((n.bit_length() - 1) / 1.584962500721156)  # log2(3)
+    p = 3 ** top
+    while p > n:
+        top -= 1
+        p //= 3
+    while p * 3 <= n:
+        top += 1
+        p *= 3
+    return top
+
+
+def _fma_round_exact(sign, N, e, fmt, rm):
+    """把精确量级 N×3^e（N>0，sign∈{0,1}）按 rm 舍入到 fmt。"""
+    top_val = e + _floor_log3(N)
+    min_normal_top = 1 - fmt.bias
+    k = fmt.mant_trits
+
+    if top_val < min_normal_top:
+        E = 0
+        s = -fmt.bias - (k - 1)          # 次正规步进 q0 = 3^s
+    else:
+        E = top_val + fmt.bias
+        if E >= fmt.max_exp:
+            return _fma_overflow(sign, fmt, rm)
+        s = E - fmt.bias - (k - 1)       # = top_val - k + 1
+
+    t = s - e
+    if t >= 0:
+        Q = 3 ** t
+        q, rem = divmod(N, Q)
+        if rem:
+            if rm in (FMA_RNE, FMA_RMM):
+                twice = 2 * rem
+                if twice > Q:
+                    inc = 1
+                elif twice < Q:
+                    inc = 0
+                else:                     # base-3 下整数 rem 不会出现（Q 奇），保留定义
+                    if rm == FMA_RMM:
+                        inc = 1
+                    else:
+                        inc = 1 if (q % 3) % 2 == 0 else 0
+            elif rm == FMA_RTZ:
+                inc = 0
+            elif rm == FMA_RUP:
+                inc = 1 if sign == 0 else 0
+            else:
+                inc = 1 if sign == 1 else 0
+        else:
+            inc = 0
+    else:
+        q = N * (3 ** (-t))
+        inc = 0
+    q += inc
+
+    if E == 0:
+        if q >= fmt.P_MANT:
+            E = 1
+            q = fmt.P_NORM
+    else:
+        if q >= fmt.P_MANT:
+            q //= 3
+            E += 1
+            if E >= fmt.max_exp:
+                return _fma_overflow(sign, fmt, rm)
+        if q < fmt.P_NORM:
+            q = fmt.P_NORM
+    if q == 0:
+        return fmt.ZERO_NEG if sign else fmt.ZERO_POS
+    return (fmt.P_SIGN if sign else 0) + E * fmt.P_MANT + q
+
+
+def f_fma(raw_a, raw_b, raw_c, fmt, rm=FMA_RNE, var=FMA_FMADD):
+    """ADR-63 FMA：4 变体 × 5 舍入模式 × TF20/TF40。
+
+    var: 0=FMADD, 1=FMSUB, 2=FNMSUB, 3=FNMADD。
+    rm: 0=RNE, 1=RTZ, 2=RDN, 3=RUP, 4=RMM。
+    精确计算 rs1×rs2 与 ±rs3 的和，最后一次性舍入；NaN 规范化为 fmt.NAN。
+    """
+    if rm not in (0, 1, 2, 3, 4):
+        raise ValueError(f"f_fma: 非法 rm={rm!r}")
+    if var not in (0, 1, 2, 3):
+        raise ValueError(f"f_fma: 非法 var={var!r}")
+    total = 3 ** fmt.total_trits
+    raw_a %= total
+    raw_b %= total
+    raw_c %= total
+    sa, Ea, Ma = fmt.parts(raw_a)
+    sb, Eb, Mb = fmt.parts(raw_b)
+    sc, Ec, Mc = fmt.parts(raw_c)
+    a_inf = Ea == fmt.max_exp
+    b_inf = Eb == fmt.max_exp
+    c_inf = Ec == fmt.max_exp
+    a_nan = a_inf and Ma != 0
+    b_nan = b_inf and Mb != 0
+    c_nan = c_inf and Mc != 0
+    a_zero = (not a_inf) and Ma == 0
+    b_zero = (not b_inf) and Mb == 0
+    c_zero = (not c_inf) and Mc == 0
+
+    if a_nan or b_nan or c_nan:
+        return fmt.NAN
+
+    sp = sa ^ sb
+    scv = sc
+    if var in (FMA_FNMSUB, FMA_FNMADD):
+        sp ^= 1
+    if var in (FMA_FMSUB, FMA_FNMADD):
+        scv ^= 1
+
+    if (a_inf and b_zero) or (b_inf and a_zero):
+        return fmt.NAN
+    p_inf = a_inf or b_inf
+    if p_inf:
+        if c_inf and scv != sp:
+            return fmt.NAN
+        return fmt.INF_NEG if sp else fmt.INF_POS
+    if c_inf:
+        return fmt.INF_NEG if scv else fmt.INF_POS
+
+    p_zero = a_zero or b_zero
+    if p_zero and c_zero:
+        if sp == scv:
+            zs = sp
+        else:
+            zs = 1 if rm == FMA_RDN else 0
+        return fmt.ZERO_NEG if zs else fmt.ZERO_POS
+    if p_zero:
+        return raw_c                    # 乘积为零，结果为 c（已在本格式内）
+    if c_zero:
+        t1_s = sp
+        t1_m = Ma * Mb
+        t1_e = (Ea + Eb) - 2 * fmt.bias - 2 * (fmt.mant_trits - 1)
+        S = t1_m if t1_s == 0 else -t1_m
+        e = t1_e
+    else:
+        t1_s = sp
+        t1_m = Ma * Mb
+        t1_e = (Ea + Eb) - 2 * fmt.bias - 2 * (fmt.mant_trits - 1)
+        t2_s = scv
+        t2_m = Mc
+        t2_e = Ec - fmt.bias - (fmt.mant_trits - 1)
+        e = min(t1_e, t2_e)
+        A = t1_m * (3 ** (t1_e - e))
+        B = t2_m * (3 ** (t2_e - e))
+        if t1_s:
+            A = -A
+        if t2_s:
+            B = -B
+        S = A + B
+    if S == 0:
+        return fmt.ZERO_NEG if rm == FMA_RDN else fmt.ZERO_POS
+    sign = 1 if S < 0 else 0
+    return _fma_round_exact(sign, abs(S), e, fmt, rm)

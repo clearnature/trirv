@@ -126,7 +126,7 @@ RISC-V 的设计哲学是「**一个简单固定的基础 ISA + 模块化标准�
   - RV64I 对标 TriRV 40-trit 数据字量级；M/A/F/D 覆盖整数乘除、原子与浮点，体现「G」通用性；C 用于评估代码密度。
   - RV32E/RV64E 对 TriRV 参考意义有限：TriRV 为 32 个 GPR，对标 I 而非 E。
 - **逐条语义映射时须带的口径**：
-  - TriRV 为 20-trit 定长指令、32 GPR、**111 条指令编码 / 24 个主 opcode**（`isa/isa.py` 2027-01-01 核对；与 RV 的 32-bit 定长/7-bit opcode 体系不同，不是二进制兼容）；
+  - TriRV 为 20-trit 定长指令、32 GPR、**119 条指令编码 / 25 个主 opcode**（`isa/isa.py` 2027-01-01 核对；与 RV 的 32-bit 定长/7-bit opcode 体系不同，不是二进制兼容）；
   - 寄存器数 32 对齐 RV I 系列；地址按 tryte 编址，word = 8 tryte / 40 trit（ADR-01 v2）；
   - 三值本征 `& | ^ ~ << >>` 与 RISC-V 二进制位运算**语义不同**（TriRV `1<<1=3`），对比 VM 实现时须显式区分方言与二进制 C 兼容模式；
   - 不得用 45-trit 文档/产物与现行 40-trit 口径联调。
@@ -138,7 +138,7 @@ RISC-V 的设计哲学是「**一个简单固定的基础 ISA + 模块化标准�
 
 > 本节只做指针与一句话提示；完整对照与逐项证据以 [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md) 和 [trirv-isa-contract-review.md](trirv-isa-contract-review.md) 为准。
 
-- **当前实现只有 TriRV40**（20-trit 指令、32 个 40-trit GPR、`INST` 111 条编码 + TC 6 子格式）；`TriRV20/80/320V/640V` 与 `TriRV40G/A` 中的未实现项是规划，不是现行契约。
+- **当前实现只有 TriRV40**（20-trit 指令、32 个 40-trit GPR、`INST` 119 条编码（含 8 条 ADR-63 FMA 长指令）+ TC 6 子格式）；`TriRV20/80/320V/640V` 与 `TriRV40G/A` 中的未实现项是规划，不是现行契约。
 - **与 RISC-V 名字/角色对应但语义须校正**：RV32I 40 个同名指令；`AND/OR/XOR` 是逐 trit min/max/(a+b) mod 3；移位是 ×3^k/÷3^k；访存宽度是 5/10/20/40 trit（无 `LWU`）；浮点是 TF20/TF40（非 IEEE 754）。
 - **TriRV 私有**：TT 三值逻辑 7 条、T-PACK 2 条、T-LIT 3 条、`LW4/SW4`、TC 压缩、TF20/TF40、CSR 高区与 `mtime/mtimecmp` 私有 CSR。
 - **当前特权范围**：仅 M + U（`priv` 0/3），无 S 态、H 扩展、PMP、页表；ADR-24 明文“不做 S 态与 PMP；RVV 向量不立项”。不要把 RVA23/Server Platform 或“特权规范 v1.0 审核意见”中的 S/H/PMP 属性写成现行 TriRV 承诺。

@@ -495,4 +495,252 @@ static inline int tf_cmp(const TFFmt *f, __uint128_t a, __uint128_t b, int op,
     return c <= 0;
 }
 
+/* ===========================================================================
+ * ADR-63 FMA：4 变体 × 5 舍入模式 × TF20/TF40（与 float.py f_fma 逐位一致）。
+ * 精确值 = ±Ma×Mb×3^ea + ±Mc×3^ec；用 256-trit base-3 窗口对齐（窗口低端
+ * 远低于结果需要舍入的位），余下低于窗口的项只保留 sticky 符号。窗口选择
+ * 保证：要么两项都完整入窗，要么被截断项的最高位 <= e_work-2（其小数
+ * 残量 < 1/3 单位，RNE/RMM 的半个量子判定可只用 sticky 高低标志）。
+ * =========================================================================== */
+#define TF_FMA_SPAN 256
+#define TF_FMA_BASE_W 160
+enum { TF_FMA_RNE = 0, TF_FMA_RTZ = 1, TF_FMA_RDN = 2, TF_FMA_RUP = 3, TF_FMA_RMM = 4 };
+
+static inline __uint128_t tf_fma_max_finite(const TFFmt *f) {
+    return (__uint128_t)(f->max_exp - 1) * f->P_MANT + (f->P_MANT - 1);
+}
+
+static inline __uint128_t tf_fma_overflow(const TFFmt *f, int sign, int rm) {
+    if (rm == TF_FMA_RNE || rm == TF_FMA_RMM)
+        return sign ? f->INF_NEG : f->INF_POS;
+    if (rm == TF_FMA_RTZ) {
+        __uint128_t m = tf_fma_max_finite(f);
+        return sign ? f->P_SIGN + m : m;
+    }
+    if (rm == TF_FMA_RDN)
+        return sign ? f->INF_NEG : tf_fma_max_finite(f);
+    return sign ? f->P_SIGN + tf_fma_max_finite(f) : f->INF_POS;
+}
+
+/* 正整数 → base-3 数字（LSD 在 d[0]）；返回位数（x>0 时 >=1）。 */
+static inline int tf_fma_digits3(__uint128_t x, uint8_t *d) {
+    int n = 0;
+    while (x) { d[n++] = (uint8_t)(x % 3); x /= 3; }
+    return n;
+}
+
+static inline int tf_fma_cmp_digits(const uint8_t *a, const uint8_t *b) {
+    for (int i = TF_FMA_SPAN - 1; i >= 0; i--)
+        if (a[i] != b[i]) return a[i] > b[i] ? 1 : -1;
+    return 0;
+}
+
+static inline void tf_fma_add_digits(const uint8_t *a, const uint8_t *b, uint8_t *out) {
+    int c = 0;
+    for (int i = 0; i < TF_FMA_SPAN; i++) {
+        int s = a[i] + b[i] + c;
+        out[i] = (uint8_t)(s % 3);
+        c = s / 3;
+    }
+}
+
+static inline void tf_fma_sub_digits(const uint8_t *a, const uint8_t *b, uint8_t *out) {
+    int borrow = 0;
+    for (int i = 0; i < TF_FMA_SPAN; i++) {
+        int s = (int)a[i] - (int)b[i] - borrow;
+        if (s < 0) { s += 3; borrow = 1; } else borrow = 0;
+        out[i] = (uint8_t)s;
+    }
+}
+
+static inline int tf_fma_high(const uint8_t *a) {
+    for (int i = TF_FMA_SPAN - 1; i >= 0; i--)
+        if (a[i]) return i;
+    return -1;
+}
+
+static inline void tf_fma_sub_one(uint8_t *a) {
+    for (int i = 0; i < TF_FMA_SPAN; i++) {
+        if (a[i] > 0) { a[i]--; return; }
+        a[i] = 2;
+    }
+}
+
+/* 把一个项放入窗口 arr（偏移 = e-e_work）。sticky_sign: 0 无，+1 正，-1 负。 */
+static inline void tf_fma_place(int sign, __uint128_t m, int len, long e, long e_work,
+                                uint8_t *arr, int *sticky_sign) {
+    if (e + len - 1 < e_work) {
+        *sticky_sign = sign ? -1 : 1;
+        return;
+    }
+    if (e >= e_work) {
+        long sh = e - e_work;
+        while (m) {
+            if (sh < TF_FMA_SPAN) arr[sh] = (uint8_t)(m % 3);
+            m /= 3;
+            sh++;
+        }
+    } else {
+        long d = e_work - e;
+        __uint128_t p3 = 1;
+        for (long i = 0; i < d; i++) p3 *= 3;
+        __uint128_t hi = m / p3, rem = m % p3;
+        if (rem) *sticky_sign = sign ? -1 : 1;
+        int k = 0;
+        while (hi) { arr[k++] = (uint8_t)(hi % 3); hi /= 3; }
+    }
+}
+
+static inline __uint128_t tf_fma(const TFFmt *f, __uint128_t a, __uint128_t b,
+                                 __uint128_t c, int rm, int var) {
+    if (rm < 0 || rm > 4 || var < 0 || var > 3) return f->QNAN;
+    __uint128_t total = f->P_SIGN * 3;
+    a %= total; b %= total; c %= total;
+    TFParts pa = tf_parts(f, a), pb = tf_parts(f, b), pc = tf_parts(f, c);
+    int a_inf = pa.E == f->max_exp, b_inf = pb.E == f->max_exp, c_inf = pc.E == f->max_exp;
+    int a_nan = a_inf && pa.M != 0, b_nan = b_inf && pb.M != 0, c_nan = c_inf && pc.M != 0;
+    int a_zero = (!a_inf) && pa.M == 0, b_zero = (!b_inf) && pb.M == 0;
+    int c_zero = (!c_inf) && pc.M == 0;
+    if (a_nan || b_nan || c_nan) return f->QNAN;
+
+    int sp = pa.s ^ pb.s;
+    int scv = pc.s;
+    if (var == 2 || var == 3) sp ^= 1;
+    if (var == 1 || var == 3) scv ^= 1;
+
+    if ((a_inf && b_zero) || (b_inf && a_zero)) return f->QNAN;
+    if (a_inf || b_inf) {
+        if (c_inf && scv != sp) return f->QNAN;
+        return sp ? f->INF_NEG : f->INF_POS;
+    }
+    if (c_inf) return scv ? f->INF_NEG : f->INF_POS;
+
+    int p_zero = a_zero || b_zero;
+    if (p_zero && c_zero) {
+        int zs = (sp == scv) ? sp : (rm == TF_FMA_RDN ? 1 : 0);
+        return zs ? f->ZERO_NEG : f->ZERO_POS;
+    }
+    if (p_zero) return c;                 /* 乘积为零，结果就是 c（已 mask 到格式） */
+
+    long k = f->mant_trits;
+    __uint128_t m1 = pa.M * pb.M;
+    long e1 = (long)pa.E + (long)pb.E - 2 * f->bias - 2 * (k - 1);
+    int has2 = !c_zero;
+    __uint128_t m2 = has2 ? pc.M : 0;
+    long e2 = has2 ? ((long)pc.E - f->bias - (k - 1)) : 0;
+    uint8_t d1[64], d2[64];
+    int len1 = tf_fma_digits3(m1, d1);
+    int len2 = has2 ? tf_fma_digits3(m2, d2) : 0;
+    long le1 = e1 + len1 - 1;
+    long le2 = has2 ? (e2 + len2 - 1) : le1;
+    long le_max = le1 > le2 ? le1 : le2;
+    long le_min = le1 < le2 ? le1 : le2;
+    long e_work = le_max - (TF_FMA_BASE_W - 1);
+    if (has2) {
+        long low_small = (le1 < le2) ? (e1) : (e2);
+        if (low_small < e_work && le_min >= e_work - 1) e_work = low_small;
+    }
+
+    uint8_t A[TF_FMA_SPAN], B[TF_FMA_SPAN], acc[TF_FMA_SPAN];
+    for (int i = 0; i < TF_FMA_SPAN; i++) { A[i] = 0; B[i] = 0; acc[i] = 0; }
+    int sticky = 0;
+    tf_fma_place(sp, m1, len1, e1, e_work, A, &sticky);
+    if (has2) tf_fma_place(scv, m2, len2, e2, e_work, B, &sticky);
+
+    int acc_sign = sp;
+    if (!has2) {
+        for (int i = 0; i < TF_FMA_SPAN; i++) acc[i] = A[i];
+    } else if (sp == scv) {
+        tf_fma_add_digits(A, B, acc);
+    } else {
+        int cmp = tf_fma_cmp_digits(A, B);
+        if (cmp > 0) { tf_fma_sub_digits(A, B, acc); acc_sign = sp; }
+        else if (cmp < 0) { tf_fma_sub_digits(B, A, acc); acc_sign = scv; }
+        else { for (int i = 0; i < TF_FMA_SPAN; i++) acc[i] = 0; }
+    }
+    int hi = tf_fma_high(acc);
+    int frac_pos = 0, frac_gt_half = 0;
+    if (hi < 0) {
+        if (!sticky) return (rm == TF_FMA_RDN) ? f->ZERO_NEG : f->ZERO_POS;
+        /* 理论上到不了：窗口低端远低于两项差的最高位。防御性回退为 sticky 符号零/最小次正规 */
+        int s_neg = sticky < 0 ? 1 : 0;
+        return s_neg ? f->ZERO_NEG : f->ZERO_POS;
+    }
+    if (sticky) {
+        int s_neg = sticky < 0 ? 1 : 0;
+        frac_pos = 1;
+        if (s_neg == acc_sign) {
+            frac_gt_half = 0;
+        } else {
+            tf_fma_sub_one(acc);
+            frac_gt_half = 1;
+            hi = tf_fma_high(acc);
+            if (hi < 0) return acc_sign ? f->ZERO_NEG : f->ZERO_POS;
+        }
+    }
+    int exact_sign = acc_sign;
+
+    long top = e_work + hi;
+    long min_normal_top = 1 - f->bias;
+    long E;
+    long s;
+    if (top < min_normal_top) {
+        E = 0;
+        s = -f->bias - (k - 1);
+    } else {
+        E = top + f->bias;
+        if (E >= f->max_exp) return tf_fma_overflow(f, exact_sign, rm);
+        s = E - f->bias - (k - 1);
+    }
+    long t = s - e_work;
+    if (t < 0) t = 0;                     /* 窗口底已低于量子；防御性（不应发生） */
+    __uint128_t q = 0;
+    if (t <= hi) {
+        for (long i = hi; i >= t; i--) q = q * 3 + acc[i];
+        if (t == 0) {
+            /* Q=1，无 base 余数；用 frac 判半 */
+        }
+    }
+    int rem_nonzero = frac_pos;
+    for (long i = 0; i < t && i < TF_FMA_SPAN; i++)
+        if (acc[i]) { rem_nonzero = 1; break; }
+    int above_half = 0;
+    if (frac_pos || rem_nonzero) {
+        if (t == 0) {
+            above_half = frac_pos ? frac_gt_half : 0;
+        } else {
+            int cmp = 0;
+            for (long i = t - 1; i >= 0; i--) {
+                int dig = (i < TF_FMA_SPAN) ? acc[i] : 0;
+                if (dig > 1) { cmp = 1; break; }
+                if (dig < 1) { cmp = -1; break; }
+            }
+            if (cmp > 0) above_half = 1;
+            else if (cmp < 0) above_half = 0;
+            else above_half = frac_pos ? frac_gt_half : 0;
+        }
+    }
+    int inc = 0;
+    if (rem_nonzero) {
+        if (rm == TF_FMA_RNE || rm == TF_FMA_RMM) inc = above_half;
+        else if (rm == TF_FMA_RTZ) inc = 0;
+        else if (rm == TF_FMA_RUP) inc = (exact_sign == 0);
+        else if (rm == TF_FMA_RDN) inc = (exact_sign == 1);
+    }
+    q += (__uint128_t)inc;
+    if (E == 0) {
+        if (q >= f->P_MANT) { E = 1; q = f->P_NORM; }
+    } else {
+        if (q >= f->P_MANT) {
+            q /= 3;
+            E += 1;
+            if (E >= f->max_exp) return tf_fma_overflow(f, exact_sign, rm);
+        }
+        if (q < f->P_NORM) q = f->P_NORM;
+    }
+    if (q == 0) return exact_sign ? f->ZERO_NEG : f->ZERO_POS;
+    return (__uint128_t)(exact_sign ? 1 : 0) * f->P_SIGN
+         + (__uint128_t)E * f->P_MANT + q;
+}
+
 #endif /* TRIRV_FLOAT_H */

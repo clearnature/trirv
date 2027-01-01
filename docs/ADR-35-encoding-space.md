@@ -4,16 +4,16 @@
 
 ## 1. 编码空间覆盖
 
-全交叉扫描（opcode 0-26 × funct 0-8 × funct2 0-26 = 6561 逻辑组合）：
-- **defined: 2085**（对应 111 条已注册指令的合法编码）
-- **undefined: 4476**（decode→None）
+全交叉扫描（opcode 0-25 × funct 0-8 × funct2 0-26 = 6318 逻辑组合；opcode 26 = ADR-63 长指令前缀，40-trit 空间单独校验）：
+- **defined: 2085**（对应 111 条 20-trit 短指令的合法编码；8 条 40-trit FMA 长指令不计入本空间）
+- **undefined: 4233**（decode→None）
 
 规范函数（真相源成员判定，双口径互为镜像）：
 - U/J 格式：opcode 命中即定义（funct/funct2 不参与，243 组合）
 - R 格式：(opcode, funct, funct2) 精确对
 - 其余（I/S/B）：(opcode, funct) 命中、funct2 任意（27 组合）
 - 词级打包：t0-2=opcode, t7-8=funct, t17-19=funct2（trit 权重 3^0/3^7/3^17，
-  rd/rs1/rs2=0）——4476 个未定义逻辑组合的打包词全部 decode→None
+  rd/rs1/rs2=0）——4233 个未定义逻辑组合的打包词全部 decode→None
 - 常绿守卫：tests/tri_isa_guard.py（审计数锁定 + 词级自洽，漂移即 FAIL）
 
 ## 2. 未定义角落——双 VM 行为统一（3b.5 实现记录）

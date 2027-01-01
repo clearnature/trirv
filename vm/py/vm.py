@@ -143,7 +143,22 @@ class VM:
         # 分离表示的无损打包）。裸 double 会把指数卡在 3^646，违背全阶码模型；
         # raw 打包天然无损，算术时才 decompose → mant 进 FPU、exp3 走整数 → compose。
         self.freg = [0] * 32
-        self.imem = list(program)             # 指令槽
+        if self.packed:
+            self.imem = list(program)         # 流制：一条长指令为一个 40-trit 元素
+        else:
+            # 槽制：长指令 40 trit 占两个连续 20-trit 槽（低半字 + 高半字）。
+            # 以低 3 trit 的 opcode 26 判定长指令——全零寄存器/rm 的合法长指令
+            # 数值可能 <3^20（例 FMADD.TF20 f0,f0,f0,f0 的 40-trit 值就是 26）。
+            imem = []
+            for w in program:
+                if (w % 27) == isa.LONG_OPCODE:
+                    if w >= isa.MOD_L:
+                        raise ValueError("长指令超出 40-trit 值域")
+                    imem.append(w % isa.MOD_W)
+                    imem.append((w // isa.MOD_W) % isa.MOD_W)
+                else:
+                    imem.append(w)
+            self.imem = imem
         if self.packed and self.imem_offs is None:
             # StreamProg 容器标记 → 偏移表就地重建（from_stream 路径构造后显式
             # 传入 trytes，不走这里——init 时 packed 仍为 False）
@@ -763,7 +778,7 @@ class VM:
         """TRV2 流制构造（B1①）：tryte 流 → 流序指令词 + 偏移表。
         跳转立即数为 tryte delta（slot 制的 4*imm 迁移）；非法/未对齐
         目标 = 停机（诚实口径）。"""
-        cpu = cls(isa.stream_to_words(trytes), **kw)
+        cpu = cls(StreamProg(isa.stream_to_words(trytes)), **kw)
         cpu.packed = True
         cpu.imem_offs = isa.stream_offsets(trytes)
         return cpu
@@ -785,20 +800,32 @@ class VM:
                 return
             inst = self.imem[i]
             old_pc = self.pc
-            pc_adv = 3 if (inst % 243) % 27 >= 23 else 4
+            is_long = (inst % 27) == isa.LONG_OPCODE
+            pc_adv = 8 if is_long else (3 if (inst % 243) % 27 == isa.TC_OPCODE else 4)
             self.pc = old_pc + pc_adv
             sc = 1                                # 流制：跳转 imm 已是 tryte delta
         else:
             if self.halted or self.pc < 0 or self.pc % 4 != 0 or self.pc >= 4 * len(self.imem):
                 self.halted = True
                 return
-            inst = self.imem[self.pc // 4]
+            w0 = self.imem[self.pc // 4]
             old_pc = self.pc
-            pc_adv = 4
-            self.pc += 4                          # PC 前进（TC/全宽统一——TC 分支内跳转用 old_pc）
+            is_long = (w0 % 27) == isa.LONG_OPCODE
+            if is_long:
+                if self.pc // 4 + 1 >= len(self.imem):
+                    self._take_trap(isa.CAUSE_ILLEGAL, w0, old_pc)
+                    self.steps += 1
+                    return
+                inst = w0 + (self.imem[self.pc // 4 + 1] % isa.MOD_W) * isa.MOD_W
+                pc_adv = 8
+            else:
+                inst = w0
+                pc_adv = 4
+            self.pc = old_pc + pc_adv             # 短指令 4；长指令 8（ADR-63）
             sc = 4                                # 槽制：imm 为 slot delta，×4 成 tryte
         # ---- TC 压缩格式识别（T10c-1）：opcode 23 保留 → slot 内嵌 C 语义 ----
-        if ((inst % 243) % 27) >= 23 if self.packed else (inst % 27) == isa.TC_OPCODE:
+        if (not is_long) and (((inst % 243) % 27 == isa.TC_OPCODE) if self.packed
+                              else (inst % 27) == isa.TC_OPCODE):
             ctry = [(inst // (243 ** i)) % 243 for i in range(3)]
             cd = isa.decode_c(ctry)
             if cd["subformat"] > 5:
@@ -815,6 +842,7 @@ class VM:
         d = _ck
         name = d["inst"]
         rd, rs1, rs2 = d["rd"], d["rs1"], d["rs2"]
+        rs3 = d.get("rs3", 0)
         imm = d.get("imm", 0)
 
         if name is None:
@@ -1167,6 +1195,10 @@ class VM:
             else:
                 r = tf.f_sqrt(av, fmt)
             self.freg[rd] = r % MOD
+        elif d.get("long"):
+            fmt = tf.TF20 if d.get("prec", 0) == 0 else tf.TF40
+            self.freg[rd] = tf.f_fma(self.freg[rs1], self.freg[rs2], self.freg[rs3],
+                                     fmt, d.get("rm", 0), d.get("var", 0)) % MOD
         elif name in ("FEQ", "FLT", "FLE", "FEQ.S", "FLT.S", "FLE.S"):
             fmt = tf.TF40 if d.get("funct2", 1) == 1 else tf.TF20
             opn = {"FEQ": "eq", "FLT": "lt", "FLE": "le"}[name.split(".")[0]]

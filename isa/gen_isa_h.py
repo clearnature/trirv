@@ -95,8 +95,8 @@ def generate():
         if val < 10:
             A("#define TRI_OP_%s %du" % (opcode_c(name), val))
     A("")
-    A("/* 助记符 -> (opcode, funct, funct2, 格式)  格式: 0=R 1=I 2=S 3=B 4=U 5=J */")
-    A("enum { TRI_FMT_R=0, TRI_FMT_I, TRI_FMT_S, TRI_FMT_B, TRI_FMT_U, TRI_FMT_J };")
+    A("/* 助记符 -> (opcode, funct, funct2, 格式)  格式: 0=R 1=I 2=S 3=B 4=U 5=J 6=L(长指令) */")
+    A("enum { TRI_FMT_R=0, TRI_FMT_I, TRI_FMT_S, TRI_FMT_B, TRI_FMT_U, TRI_FMT_J, TRI_FMT_L };")
     A("")
     A("/* 字段权重（3 的幂，u32 常量） */")
     for nm, w in WEIGHTS:

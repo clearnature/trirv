@@ -78,6 +78,27 @@ F = {
     "funct2": (17, 19),
 }
 
+# 长指令（ADR-63）：40 trit = 8 tryte；opcode 26 为长指令标记，
+# t3..t5 为 class（0=FMA），t6..t39 为 class 相关 payload。
+LONG_W = 40
+MOD_L = 3 ** LONG_W
+LONG_OPCODE = 26
+LONG_CLASS_FMA = 0
+LONG_F = {
+    "op": (0, 2),
+    "class": (3, 5),
+    "rd": (6, 9),
+    "rs1": (10, 13),
+    "rs2": (14, 17),
+    "rs3": (18, 21),
+    "var": (22, 23),
+    "rm": (24, 25),
+    "prec": (26, 26),
+    "reserved": (27, 39),
+}
+FMA_VAR = {"FMADD": 0, "FMSUB": 1, "FNMSUB": 2, "FNMADD": 3}
+FMA_RM = {"RNE": 0, "RTZ": 1, "RDN": 2, "RUP": 3, "RMM": 4}
+
 OPCODE = {
     "OP":0, "OP-IMM":1, "LOAD":2, "STORE":3, "BRANCH":4,
     "JAL":5, "JALR":6, "LUI":7, "AUIPC":8, "SYSTEM":9,
@@ -88,6 +109,7 @@ OPCODE = {
     "F-ARITH":19, "F-MEM":20, "F-CMP":21,    # F 扩展：浮点算术/边界转换/比较（P2，见 §5.1）
     "T-LIT":22,                     # 文字运算（LIT0/1/2 已实现，§6.1）
     "TC":23,                        # TC 压缩标识（首 tryte mod 27 == 23 → 15-trit 短格式）
+    "LONG":26,                      # 长指令标记（ADR-63；40 trit = 8 tryte）
 }
 # 常用 M 态 CSR 地址（沿用 RISC-V 编号，均 < 3^7=2187 可放入 imm7 字段）
 CSR = {
@@ -180,6 +202,13 @@ INST = {
     "FEQ":(21,0,1,"R"), "FLT":(21,1,1,"R"), "FLE":(21,2,1,"R"),
     # P3：TF20 档比较（funct2=0，与上面的 TF40 funct2=1 不撞码）
     "FEQ.S":(21,0,0,"R"), "FLT.S":(21,1,0,"R"), "FLE.S":(21,2,0,"R"),
+    # 长指令前缀（ADR-63）：opcode 26 / class 0 FMA，fmt="L"；元组沿用
+    # (op, funct, funct2, fmt) 形状，funct=var（0..3），funct2=prec（0=TF20,1=TF40）。
+    # 实际 40-trit 字段见 LONG_F / encode_long_word / decode_long。
+    "FMADD.TF20":(26,0,0,"L"), "FMADD.TF40":(26,0,1,"L"),
+    "FMSUB.TF20":(26,1,0,"L"), "FMSUB.TF40":(26,1,1,"L"),
+    "FNMSUB.TF20":(26,2,0,"L"), "FNMSUB.TF40":(26,2,1,"L"),
+    "FNMADD.TF20":(26,3,0,"L"), "FNMADD.TF40":(26,3,1,"L"),
 }
 
 def get_field(v, lo, hi):
@@ -260,8 +289,39 @@ def enc_U(op, imm13, rd):
     v = put_field(v, 7, 19, _imm_bits(imm13, 13))
     return v
 
-def encode(name, rd=0, rs1=0, rs2=0, imm=0):
+def encode_long_word(name, rd=0, rs1=0, rs2=0, rs3=0, rm=0):
+    """ADR-63 长指令编码（当前仅 class 0 FMA）。
+
+    name 必须是 INST 中 fmt='L' 的助记符；返回 40-trit 整数（0..3^40-1）。
+    rm ∈ 0..4（RNE/RTZ/RDN/RUP/RMM）；var/prec 取自 name 对应的 INST 元组。
+    """
+    ent = INST.get(name)
+    if ent is None or ent[3] != "L":
+        raise ValueError(f"encode_long_word: 非长指令助记符 {name!r}")
+    _, var, prec, _ = ent
+    if not isinstance(rm, int) or not 0 <= rm <= 4:
+        raise ValueError(f"encode_long_word: rm 须在 0..4，got {rm!r}")
+    for k, val in (("rd", rd), ("rs1", rs1), ("rs2", rs2), ("rs3", rs3)):
+        if not isinstance(val, int) or not 0 <= val < NREG:
+            raise ValueError(f"encode_long_word: {k} 须在 0..31，got {val!r}")
+    v = 0
+    v = put_field(v, 0, 2, LONG_OPCODE)
+    v = put_field(v, 3, 5, LONG_CLASS_FMA)
+    v = put_field(v, 6, 9, rd)
+    v = put_field(v, 10, 13, rs1)
+    v = put_field(v, 14, 17, rs2)
+    v = put_field(v, 18, 21, rs3)
+    v = put_field(v, 22, 23, var)
+    v = put_field(v, 24, 25, rm)
+    v = put_field(v, 26, 26, prec)
+    # reserved t27..t39 保持 0
+    return v
+
+
+def encode(name, rd=0, rs1=0, rs2=0, imm=0, rs3=0, rm=0):
     op, funct, funct2, fmt = INST[name]
+    if fmt == "L":
+        return encode_long_word(name, rd=rd, rs1=rs1, rs2=rs2, rs3=rs3, rm=rm)
     if fmt == "R":
         return enc_R(op, funct2, rs2, rs1, funct, rd)
     if fmt == "I":
@@ -272,11 +332,52 @@ def encode(name, rd=0, rs1=0, rs2=0, imm=0):
         return enc_U(op, _imm_bits(imm, 13), rd)
     raise ValueError(fmt)
 
+def decode_long(inst):
+    """解码 40-trit 长指令（ADR-63）。非法保留字段/寄存器返回 inst=None。"""
+    if not 0 <= inst < MOD_L:
+        raise ValueError(f"decode_long: 长指令超出 40-trit 值域: {inst}")
+    raw = inst
+    opc = get_field(raw, 0, 2)
+    cls = get_field(raw, 3, 5)
+    d = {
+        "raw": raw, "trits": trit_str(raw, LONG_W), "opcode": opc,
+        "opname": OPCODE_NAME.get(opc, "?"), "inst": None,
+        "rd": get_field(raw, 6, 9), "rs1": get_field(raw, 10, 13),
+        "rs2": get_field(raw, 14, 17), "rs3": get_field(raw, 18, 21),
+        "class": cls, "var": get_field(raw, 22, 23),
+        "rm": get_field(raw, 24, 25), "prec": get_field(raw, 26, 26),
+        # 兼容短指令 decode 的字典形状：funct=var、funct2=prec（元组选择子）
+        "funct": get_field(raw, 22, 23), "funct2": get_field(raw, 26, 26),
+        "long": True,
+    }
+    if opc != LONG_OPCODE or cls != LONG_CLASS_FMA:
+        return d
+    if any(d[k] >= NREG for k in ("rd", "rs1", "rs2", "rs3")):
+        return d
+    if d["var"] > 3 or d["rm"] > 4 or d["prec"] > 1:
+        return d
+    if get_field(raw, 27, 39) != 0:
+        return d
+    for nm, (o, var, prec, fmt) in INST.items():
+        if fmt == "L" and var == d["var"] and prec == d["prec"]:
+            d["inst"] = nm
+            break
+    return d
+
+
 def decode(inst):
+    # ADR-63：opcode 26 永远是长指令前缀（40 trit 完整字；槽制低半字必须先
+    # 由取指器与高半字合并，不能单独送 decode）。因此按低 3 trit 判定长指令，
+    # 不能只看数值是否 ≥ 3^20——全零寄存器/rm 的合法长指令数值可能 < 3^20。
+    if inst >= 0 and (inst % 27) == LONG_OPCODE:
+        return decode_long(inst)
+    if inst >= MOD_W:
+        return decode_long(inst)
     op = get_field(inst, 0, 2)
     name = None
     for k, (o, f, f2, fmt) in INST.items():
         if o != op: continue
+        if fmt == "L": continue
         # U/J 格式没有 funct 字段（t7..t19 全是立即数），直接匹配
         if fmt in ("U", "J"):
             name = k; break
@@ -293,6 +394,7 @@ def decode(inst):
         "opname": OPCODE_NAME.get(op, "?"), "inst": name,
         "rd": _f("rd"), "funct": _f("funct"), "rs1": _f("rs1"),
         "rs2": _f("rs2"), "funct2": _f("funct2"),
+        "long": False,
     }
     if name and INST[name][3] in ("U", "J"):
         d["imm"] = get_field(inst, 7, 19)          # U/J: imm 在 t7..t19
@@ -400,23 +502,37 @@ def decode_c(trytes):
 # ---------------------------------------------------------------------------
 
 def c_word_width(w):
-    """指令词 → 流内宽度（TC=3 tryte，全宽=4）。判别式含预留组 23..26。"""
+    """指令词 → 流内宽度（TC=3、全宽=4、长指令=8 tryte）。"""
+    if w >= MOD_W:
+        return 8
     return 3 if (w % 243) % 27 == 23 else 4
 
 def pack_stream(words, require_12tryte=False):
-    """slot words → tryte 流（TC 取低 3 tryte，全宽取 4）。
+    """slot words → tryte 流（TC 取低 3 tryte，全宽取 4，长指令取 8）。
 
     require_12tryte=True 时启用 D-03 的 **可选 12-tryte 包契约**：流必须由
     整包组成，每包只能 3 条 TI（4+4+4）或 4 条 TC（3+3+3+3），不混用；
     未启用时保持原来的逐条 3/4 tryte 混合流（默认行为不变）。
+    长指令（40-trit 单元素，或 20-trit 低半字 op=26 与其高半字成对）宽 8，
+    不兼容 12-tryte 纯包契约，启用时显式拒绝。
     """
-    widths = [c_word_width(w) for w in words]
+    tokens = []                      # (word, width)；长指令为单个 40-trit 元素
+    for w in words:
+        if w >= MOD_L:
+            raise ValueError("pack_stream: 长指令超出 40-trit 值域")
+        if (w % 27) == LONG_OPCODE:
+            tokens.append((w, 8))
+        else:
+            tokens.append((w, c_word_width(w)))
+    widths = [n for _, n in tokens]
+    if require_12tryte and any(n == 8 for n in widths):
+        raise ValueError("12-tryte 包契约不支持长指令（8 tryte）")
     if require_12tryte:
         i = 0
-        while i < len(words):
+        while i < len(tokens):
             total = 0
             j = i
-            while j < len(words) and total < 12:
+            while j < len(tokens) and total < 12:
                 total += widths[j]
                 j += 1
             if total != 12 or not (widths[i:j] == [4, 4, 4] or widths[i:j] == [3, 3, 3, 3]):
@@ -425,18 +541,19 @@ def pack_stream(words, require_12tryte=False):
                     f"当前 slot {i} 起宽度={widths[i:j]}")
             i = j
     out = []
-    for w, n in zip(words, widths):
+    for w, n in tokens:
         for i in range(n):
             out.append((w // (3 ** (5 * i))) % 243)
     return out
 
 def stream_to_words(trytes):
-    """tryte 流 → words（TC 高段零填充）。往返校验/调试用。
+    """tryte 流 → words（TC 高段零填充；长指令为 40-trit 单元素）。
     截断流（尾部不足一个完整字）→ ValueError 响亮报错（不静默读错位）。"""
     words = []
     i = 0
     while i < len(trytes):
-        n = 3 if trytes[i] % 27 == 23 else 4
+        first = trytes[i] % 27
+        n = 8 if first == 26 else (3 if first == 23 else 4)
         if i + n > len(trytes):
             raise ValueError(
                 f"tryte 流截断：偏移 {i} 处需要 {n} tryte，只剩 {len(trytes)-i}")
@@ -448,25 +565,41 @@ def stream_to_words(trytes):
     return words
 
 def migrate_trv1_stream(words):
-    """槽制 words → TRV2 tryte 流：跳转 imm 从 slot delta 重写为 tryte delta。
+    """槽制指令序列 → TRV2 tryte 流：跳转 imm 从 slot delta 重写为 tryte delta。
 
-    覆盖：全宽 BR 六向（imm7 分散域重编）、JAL（imm13 重编）、TC 分支
-    C-BEQ/C-BNE（imm7 重编）。
+    输入为指令 token 列表（长指令为单个 40-trit 元素，槽数按 2 计；短指令
+    20-trit，槽数 1）。覆盖：全宽 BR 六向、JAL、TC 分支 C-BEQ/C-BNE/C-J；
+    含长指令时按 token 的 slot_start 建立 slot→流偏移映射。
     约束（B1① 兼容策略）：程序不得含烘焙地址常量（函数地址 LUI/ADDI
-    序列——TRV1 文件无符号表，无法识别重写）；超 delta7（±1093 tryte）
-    的分支 ValueError 诚实报错。"""
-    n = len(words)
-    widths = [c_word_width(w) for w in words]
-    new_off = [0] * (n + 1)
-    for k in range(n):
-        new_off[k + 1] = new_off[k] + widths[k]
+    序列——TRV1 文件无符号表，无法识别重写）；超窗 ValueError 诚实报错。"""
+    toks = []
+    slot = 0
+    off = 0
+    for w in words:
+        if w < 0 or w >= MOD_L:
+            raise ValueError(f"migrate: 字超出 40-trit 值域: {w}")
+        if (w % 27) == LONG_OPCODE:
+            toks.append({"word": w, "slot": slot, "slots": 2, "width": 8, "off": off})
+            slot += 2
+            off += 8
+        else:
+            toks.append({"word": w, "slot": slot, "slots": 1,
+                         "width": c_word_width(w), "off": off})
+            slot += 1
+            off += toks[-1]["width"]
+    slot_to_off = {t["slot"]: t["off"] for t in toks}
 
-    def imm_field(w, lo, hi):
-        return get_field(w, lo, hi)
+    def tgt_off(tgt_slot, what):
+        if tgt_slot not in slot_to_off:
+            raise ValueError(f"migrate: {what} 目标 slot {tgt_slot} 不是指令起点")
+        return slot_to_off[tgt_slot]
 
-    out = list(words)
-    for k in range(n):
-        w = out[k]
+    out = [t["word"] for t in toks]
+    for j, t in enumerate(toks):
+        w = t["word"]
+        if (w % 27) == LONG_OPCODE:
+            continue
+        k = t["slot"]
         first = w % 243
         if first % 27 == 23:                       # TC：sf3/sf4/sf5 重编
             sf = (w // 27) % 9
@@ -476,28 +609,22 @@ def migrate_trv1_stream(words):
                 imm9 = (reg_s // 3) + imm7 * 9
                 delta = imm9 if imm9 <= 9841 else imm9 - 19683
                 tgt = k + delta
-                if not (0 <= tgt <= n):
-                    raise ValueError(f"migrate: C-J 越界 slot{k} delta={delta}")
-                nd = new_off[tgt] - new_off[k]
+                nd = tgt_off(tgt, "C-J") - t["off"]
                 if not (-9841 <= nd <= 9841):
                     raise ValueError(f"migrate: C-J 超 imm9 slot{k} {nd}")
                 nim = nd % 19683
-                link = reg_s % 3
                 w2 = (w - (reg_s // 3) * (3 ** 6) - imm7 * (3 ** 8)
                         + (nim % 9) * (3 ** 6) + (nim // 9) * (3 ** 8))
-                out[k] = w2
+                out[j] = w2
             elif sf in (3, 4):
                 imm = get_field(w, 8, 14)
                 delta = imm if imm <= 1093 else imm - 2187
                 tgt = k + delta
-                if not (0 <= tgt <= n):
-                    raise ValueError(f"migrate: TC 分支越界 slot{k} delta={delta}")
-                nd = new_off[tgt] - new_off[k]
+                nd = tgt_off(tgt, "TC 分支") - t["off"]
                 if not (-1093 <= nd <= 1093):
                     raise ValueError(f"migrate: TC 分支超 delta7 slot{k} {nd}")
                 nim = nd % 2187
-                w2 = w - imm * (3 ** 8) + nim * (3 ** 8)
-                out[k] = w2
+                out[j] = w - imm * (3 ** 8) + nim * (3 ** 8)
             continue
         d = decode(w)
         nm = d["inst"]
@@ -507,27 +634,21 @@ def migrate_trv1_stream(words):
             imm = hi * 81 + lo
             delta = imm if imm <= 1093 else imm - 2187
             tgt = k + delta
-            if not (0 <= tgt <= n):
-                raise ValueError(f"migrate: 分支越界 slot{k} delta={delta}")
-            nd = new_off[tgt] - new_off[k]
+            nd = tgt_off(tgt, "分支") - t["off"]
             if not (-1093 <= nd <= 1093):
                 raise ValueError(f"migrate: 分支超 delta7 slot{k} {nd}（TRV2 流制 B 型窗）")
             nim = nd % 2187
-            w2 = w - hi * (3 ** 17) - lo * (3 ** 3) + (nim // 81) * (3 ** 17) + (nim % 81) * (3 ** 3)
-            out[k] = w2
+            out[j] = (w - hi * (3 ** 17) - lo * (3 ** 3)
+                      + (nim // 81) * (3 ** 17) + (nim % 81) * (3 ** 3))
         elif nm == "JAL":
             imm = get_field(w, 7, 19)
             delta = imm if imm <= 797161 else imm - 1594323
             tgt = k + delta
-            if not (0 <= tgt <= n):
-                raise ValueError(f"migrate: JAL 越界 slot{k} delta={delta}")
-            nd = new_off[tgt] - new_off[k]
+            nd = tgt_off(tgt, "JAL") - t["off"]
             if not (-797161 <= nd <= 797161):
                 raise ValueError(f"migrate: JAL 超 imm13 slot{k} {nd}")
-            w2 = w - imm * (3 ** 7) + (nd % 1594323) * (3 ** 7)
-            out[k] = w2
+            out[j] = w - imm * (3 ** 7) + (nd % 1594323) * (3 ** 7)
     return pack_stream(out)
-
 
 def stream_offsets(trytes):
     """流 → 每条指令的 tryte 偏移表（PC→槽 bisect 用）。"""
@@ -535,5 +656,6 @@ def stream_offsets(trytes):
     i = 0
     while i < len(trytes):
         offs.append(i)
-        i += 3 if trytes[i] % 27 == 23 else 4
+        first = trytes[i] % 27
+        i += 8 if first == 26 else (3 if first == 23 else 4)
     return offs

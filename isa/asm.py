@@ -10,6 +10,7 @@
   JAL  rd, label      # 跳转
   LUI  rd, imm        # U-type
   ECALL               # 系统
+  FMADD.TF40 f1, f2, f3, f4, [rm]  # 长指令（ADR-63；rm 可省，默认 RNE）
 """
 import re
 import isa as isa
@@ -70,17 +71,25 @@ def parse_int(tok, ntrits=7):
 def strip_comment(line):
     return line.split("#", 1)[0].strip()
 
+def _inst_slots(s):
+    """一条指令占用的槽数：长指令（ADR-63）占 2 槽（8 tryte）。"""
+    mn = re.split(r"\s+", s.strip(), maxsplit=1)[0].upper()
+    ent = isa.INST.get(mn)
+    return 2 if (ent is not None and ent[3] == "L") else 1
+
 def first_pass(lines):
     labels, insts = {}, []
+    slot = 0
     for ln in lines:
         s = strip_comment(ln)
         if not s: continue
         m = re.match(r"^([A-Za-z_]\w*):\s*(.*)$", s)
         if m:
-            labels[m.group(1)] = len(insts)
+            labels[m.group(1)] = slot
             s = m.group(2).strip()
             if not s: continue
         insts.append(s)
+        slot += _inst_slots(s)
     return labels, insts
 
 def _expand_sym_lines(lines, labels):
@@ -133,8 +142,15 @@ def assemble(src):
     # 编码产物层的 +1 槽，不应用映射则 JAL delta 恒少 1，实测 exit=99）。
     base_labels = dict(labels)          # 不弛豫基线（坑：在累积 labels 上反复 +1
     relax_map = {}                      #  会让 far 每轮 +1，8 轮 +8——JAL 跳过头）
+    sizes = [_inst_slots(s) for s in insts]
+    base_slot = []
+    _acc = 0
+    for _z in sizes:
+        base_slot.append(_acc)
+        _acc += _z
     for _round in range(8):
-        labels = {k: v + sum(e for sidx, e in relax_map.items() if v >= sidx + 1)
+        labels = {k: v + sum(e for sidx, e in relax_map.items()
+                             if v >= base_slot[sidx] + sizes[sidx])
                   for k, v in base_labels.items()}
         out, relaxed, rmap = _encode_all(labels, insts, relax_map)
         if not relaxed:
@@ -165,6 +181,12 @@ def _encode_all(labels, insts, relax_map=None):
             if t not in REG: raise ValueError(f"未知寄存器: {t}")
             return REG[t]
 
+        def freg(t):
+            t = t.strip()
+            if not (t.startswith("f") and t[1:].isdigit() and t in REG):
+                raise ValueError(f"未知浮点寄存器: {t}")
+            return REG[t]
+
         H_MAP = {"CSRRW":"CSRRW.H","CSRRS":"CSRRS.H","CSRRC":"CSRRC.H",
                  "CSRRWI":"CSRRWI.H","CSRRSI":"CSRRSI.H","CSRRCI":"CSRRCI.H"}
         # CSR 地址自动选区（ADR-06）：<2187 低区 opcode16；2187–4373 高区 opcode9
@@ -185,6 +207,25 @@ def _encode_all(labels, insts, relax_map=None):
                     mn = H_MAP[mn]
                 ops[-1] = str(csr - 2187)
 
+        if fmt == "L":
+            # ADR-63：FMADD/FMSUB/FNMSUB/FNMADD .TF20/.TF40，4 freg + 可选 rm。
+            if len(ops) not in (4, 5):
+                raise ValueError(f"{idx}: {mn} 需要 4 个 freg 和可选 rm（实得 {len(ops)} 个操作数）")
+            rd, rs1, rs2, rs3 = map(freg, ops[:4])
+            rm = 0
+            if len(ops) == 5:
+                rt = ops[4].strip().lower()
+                rm_names = {"rne": 0, "rtz": 1, "rdn": 2, "rup": 3, "rmm": 4}
+                if rt in rm_names:
+                    rm = rm_names[rt]
+                else:
+                    rm = int(rt, 0)
+                    if not 0 <= rm <= 4:
+                        raise ValueError(f"{idx}: {mn} rm 须在 0..4（实得 {rt}）")
+            v = isa.encode(mn, rd=rd, rs1=rs1, rs2=rs2, rs3=rs3, rm=rm)
+            out.append(v)                    # 40-trit 单元素；槽数按 2 计
+            idx += 2
+            continue
         if fmt == "R":
             if mn in ("TNEG","TNOT","TPACK","TUNPACK","FSQRT","FSQRT.S",
                       "FCVT.W","FCVT.F","FCVT.W.T"):

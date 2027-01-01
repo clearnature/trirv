@@ -3,7 +3,7 @@
 **审查范围**
 - 输入 1：`TriRV 三进制 ISA 规范 v1.0`（粘贴草稿）
 - 输入 2：`审核：特权架构规范 v1.0`（审核意见；**特权架构规范正文未在本仓库/本工作区检出**）
-- 实现基线：`isa/isa.py`（INST 111 条编码 + TC 6 子格式，`W=20`、`XLEN=40`、`NREG=32`）、`vm/c/vm.c`、`vm/py/vm.py`、`float/float.h`、`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`
+- 实现基线：`isa/isa.py`（INST 119 条编码 + TC 6 子格式，`W=20`、`XLEN=40`、`NREG=32`）、`vm/c/vm.c`、`vm/py/vm.py`、`float/float.h`、`docs/ADR-01-v2-trit40.md`、`docs/DECISIONS.md`、`docs/ADR-40-ternary-hole-fetch-contract.md`
 - 操作边界：**只核对与改文档，不改 `isa/`、`vm/`、`cc/`、`cpp/` 源码**；遵守审核意见“成文前不改 `vm.c` / 先文档后代码”。
 
 **结论摘要**
@@ -44,10 +44,10 @@
 | **CR-21** | §6.2：`aq/rl` 必须按 RISC-V A 扩展定义 | `isa.INST` A 指令只有 funct/funct2 编码（`LRW`/`SCW`/`AMO*`），无 aq/rl 位；VM 用共享锁/version 维护保留，无 RISC-V A 内存序位语义（`vm/c/vm.c:1447-1478`、`vm/py/vm.py:lr_valid`） | 修订版 §6.2 标未实现（D-09） |
 | **CR-22** | §8.1：“syscall = 普通函数调用（blob 在地址 20，JAL 进入）——不是特权切换” | ISA 层：`ECALL` 在 M 态调用 `syscall_vm`（VM 直连 syscall ABI，不改 priv；`vm/c/vm.c:2010,2273`），U 态 trap cause 11；`ternary-abi-minimal.md` §6 也记 ECALL/a7 约定。“blob@20/JAL”是 `P0-1-binary-c-model` 的二进制 C 自举保留符号（`__tri_syscall`）特例（`docs/P0-1...:331-338`），不是 ISA syscall 定义 | 修订版 §8.2 改正；该 ABI 特例留给 P0-1/ABI 文档 |
 | **CR-23** | §10：“栈帧向下生长，`sp` 必须 8 tryte 对齐” | 当前编译器栈向**高地址**生长：prologue `s0=旧sp+16`、`sp += framesize`（`cc/cg/be_cg_hir.c:4109-4142`；设计文档 §? 亦述栈向上）；`framesize=16+ns*8+spill+fspill+call_bytes`，`spill` 是 `type_size` 之和（可为 1 等非 8 倍数，`be_cg_hir.c:4074-4081`），故 **不保证 sp 8 对齐**；只有 VLA 分配显式 8 对齐（`be_cg_eval.c:2693`） | 修订版 §10 改正方向；对齐问题列为 ABI 实现缺口（D-10） |
-| **CR-24** | §12：TriRV20/TriRV80/TriRV320V/TriRV640V 与 TriRV40G/TriRV40A 等 profile 写成规范表 | 仓库只有 TriRV40 实现（且仅已实现子集：A 已补齐 11 条、F 的 FMA 等仍缺）；TriRV80 完整 64 位是 ADR-01 v2 S2 立项；无 multi-profile 代码 | 修订版 §12 全部标**规划（未实现）**，并注 TriRV40G 未完整达标 |
+| **CR-24** | §12：TriRV20/TriRV80/TriRV320V/TriRV640V 与 TriRV40G/TriRV40A 等 profile 写成规范表 | 仓库只有 TriRV40 实现（且仅已实现子集：A 已补齐 11 条、FMA 已补齐（ADR-63）；F 仍缺符号注入/min-max/class/moves/unsigned FCVT/fcsr 等）；TriRV80 完整 64 位是 ADR-01 v2 S2 立项；无 multi-profile 代码 | 修订版 §12 全部标**规划（未实现）**，并注 TriRV40G 未完整达标 |
 | **CR-25** | §9.1：`mstatus` 直接列 `MIE=1<<3`（与草案 §13 的“纯 trit”方向/审核意见 A 冲突） | 现行 `isa.py`：`MSTATUS_MIE=1<<3`、`MPIE=1<<4`、`MPP_SHIFT=11`、`MIP_MTIP=1<<7`；`CAUSE_MTIMER=(1<<63)|7`、MSI=`(1<<63)|3`；`priv` 0/3；这是当前实现 | 修订版 §8/§9 如实写现行；纯 trit 切换标 D-02 待拍板 |
 | **CR-26** | §5.1“相对 RV32I 缺 FENCE.TSO/PAUSE” | 正确：`isa.INST` 无 `FENCE.TSO`/`PAUSE`；`FENCE`/`FENCE.I` 在 VM 均 NOP（`vm/c/vm.c:2020-2021`、`vm/py/vm.py:1072-1073`） | 修订版保留此缺项说明（无改动） |
-| **CR-27** | §11：opcode 24–26“建议冻结给 TB/TV/长指令前缀”；F12 说成冻结 | `isa.py` 24–26 未分配；无 TB/TV/长指令实现 | 修订版 §11/§13 标为“未实现建议”，不得写成既成 |
+| **CR-27** | §11：opcode 24–26“建议冻结给 TB/TV/长指令前缀”；F12 说成冻结 | 24/25 未分配；26 已由 ADR-63 冻结为长指令前缀（class 0 FMA 已实现）；TB/TV 未实现 | 2027-01-02 ADR-63 冻结 opcode 26 为 40-trit 长指令前缀（class 0 FMA 已实现）；24/25 仍保留，TB/TV 未实现 |
 | **CR-28** | §2.1/F13：“必须写进 `misa` 的 `I` 位”作为 IALIGN 开关 | `misa` 无实现；RISC-V `misa` 的位是扩展存在位，不是 IALIGN 字段；TriRV 也无该设计 | 修订版 §2.1/§13 将 IALIGN 与 misa 分开列为待设计（D-03/D-06） |
 | **CR-29** | §6.4：Zicsr 操作数序“与 RISC-V 相反” | 正确（`isa/asm.py` 解析 `CSRRW rd, rs1, csr`；设计文档 §11.2/ADR-08 既有决定）；`MRET/WFI` 编码已改正 | 修订版保留 F7 现行语义 |
 | **CR-30** | §4.1/F2：3 补码无 `INT_MIN/-1` 溢出 | 正确：3^n 奇、`HALF=(3^n-1)/2`、`HLF` 对称；`-(-HALF)=+HALF` | 修订版保留 F2（仅补 `n=40` 数值） |
@@ -161,9 +161,9 @@
 **已落盘**
 - 新增 [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md)（§1–§13 + 附录 A/B；每条实现结论有源码位置或命令口径）。
 - 新增本文件 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。
-- 更新 [ternary-isa-design.md](ternary-isa-design.md)：加现行规范指针；修正 §6 分配现状（23=TC、24–26 预留、111 条指令）与 §11 的 99→109 计数（其余 45-trit 历史段落由文首 ADR-01 v2 注记覆盖，逐段清理留待后续文档批次）。
+- 更新 [ternary-isa-design.md](ternary-isa-design.md)：加现行规范指针；修正 §6 分配现状（23=TC、24–26 预留、111 条指令；后由 ADR-63 增 FMA 8 条→119、26=长指令）与 §11 的 99→109 计数（其余 45-trit 历史段落由文首 ADR-01 v2 注记覆盖，逐段清理留待后续文档批次）。
 - 更新 [ADR-01-v2-trit40.md](../ADR-01-v2-trit40.md)：在硬边界“102 条 opcode”处加勘误指向 111 条编码/24 个主 opcode（不改裁决内容）。
-- 纳入并更新 [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md)：把主仓库未跟踪的外规参考文档复制到本 worktree，修正“102 opcode”为 111 条编码/24 个主 opcode，并在末尾补“§6 TriRV 现状对拍（2027-01-01 注记）”指向现行规范与待决项（主仓库的原未跟踪文件在同步/提交阶段另行对齐，不在本 worktree 直接改写）。
+- 纳入并更新 [RISCV-ISA-BINARY-REFERENCE.md](RISCV-ISA-BINARY-REFERENCE.md)：把主仓库未跟踪的外规参考文档复制到本 worktree，修正“102 opcode”为 111 条编码/24 个主 opcode（后由 ADR-63 增 FMA→119），并在末尾补“§6 TriRV 现状对拍（2027-01-01 注记）”指向现行规范与待决项（主仓库的原未跟踪文件在同步/提交阶段另行对齐，不在本 worktree 直接改写）。
 
 **本轮实际运行/核对的命令口径（文档证据）**
 - `python3 - <<'PY'` 导入 `isa` 统计：`len(INST)=109`、`C_SUBFORMATS=6`、各 opcode 计数（0:10, 1:9, 2:6, 3:4, 4:6, 5/6/7/8:1, 9:8, 10:2, 11:7, 12:2, 13:4, 14:2, 15:2, 16:6, 17:2, 18:9, 19:10, 20:7, 21:6, 22:3）。

@@ -16,5 +16,5 @@ PROFILE = ProfileSpec(
     implementation_status="partial",
     vm_available=True,
     pending_fields=("PMP 未实现", "TF 缺项"),
-    notes="现有 VM 覆盖 TriRV40 子集；A 已补齐 11 条（含 AMOMINU/AMOMAXU），PMP 未实现、TF 缺项；不能声称完整 40G。",
+    notes="现有 VM 覆盖 TriRV40 子集；A 已补齐 11 条（含 AMOMINU/AMOMAXU），FMA 长指令 8 条已实现（ADR-63）；PMP 未实现、TF 仍缺符号注入/min-max/class/moves/unsigned FCVT/fcsr 等；不能声称完整 40G。",
 )
