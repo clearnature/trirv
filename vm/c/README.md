@@ -33,7 +33,7 @@ vm/bin/trirv_vm --target tri_rv40g <prog.trv>
 
 `--target` 支持稳定 ID 或规范名（如 `tri_rv40g`/`TriRV40G`，默认 `tri_rv40g`）。当前只有 TriRV40G 通过 `XLEN=40/word=8 tryte/NREG=32` 检查；其余 6 个目标会明确打印“尚未实现”并 `exit 2`，未知目标 `exit 1`，不会静默按 TriRV40 运行。
 
-CVM 编译期默认常量（`CVM_DEFAULT_XLEN/WORD_TRYTES/NREG`）也由该生成头提供，`vm/c/vm.c` 不再另写 `XLEN=40/NREG=32`；当前用 `_Static_assert` 锁住“仅 40-trit/32 寄存器数据通路”。这是参数化的第一步，非 40 数据通路的真实执行仍需后续实现。
+CVM 编译期默认常量（`CVM_DEFAULT_XLEN/WORD_TRYTES/NREG`）也由该生成头提供，`vm/c/vm.c` 的 `XLEN/NREG/WORD_TRYTES` 与 `POW3` 容量不再另写；`store_word_nl`/`tritwise`/`mul80`/`mul80_lo`/寄存器保存恢复等字长循环已改用 `WORD_TRYTES/NREG`。当前用 `_Static_assert` 锁住“仅 40-trit/32 寄存器数据通路”；非 40 数据通路的真实执行仍需后续实现。
 
 ## 高性能定位（宿主模式）
 

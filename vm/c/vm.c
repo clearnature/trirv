@@ -40,6 +40,7 @@ static long long trv_tele_peak = 0;
 /* ---------------- ISA 常量 ---------------- */
 #define XLEN CVM_DEFAULT_XLEN             /* 由 isa/targets 生成的默认目标配置 */
 #define NREG CVM_DEFAULT_NREG             /* 同上 */
+#define WORD_TRYTES CVM_DEFAULT_WORD_TRYTES
 #define MEMSZ (64u << 20)
 _Static_assert(CVM_DEFAULT_XLEN == 40, "CVM engine currently only implements 40-trit data path");
 _Static_assert(CVM_DEFAULT_WORD_TRYTES == CVM_DEFAULT_XLEN / 5, "word trytes must equal xlen/5");
@@ -1178,7 +1179,7 @@ static inline uint64_t divmod243(__uint128_t x, uint8_t *rem);
 /* 无锁内部版：调用者已在共享锁内（AMO/LR/SC）或确定单线程。 */
 static inline void store_word_nl(VM *v, __int128_t addr, __uint128_t val){
     __uint128_t q = val < MOD_X ? val : umod_M(val);  /* 防御分支也零除法 */
-    for(int i=0;i<8;i++){                       /* ADR-01 v2：word = 8 tryte */
+    for(int i=0;i<WORD_TRYTES;i++){             /* 当前目标 word = 8 tryte */
         uint8_t t; q = divmod243(q, &t);
         __int128_t a=addr+i; if(a>=0&&a<MEMSZ) v->mem_ref[a]=t;
     }
@@ -1359,7 +1360,7 @@ static inline __uint128_t sx20(__uint128_t word){
  * mode 0=min 1=max 2=not 3=(a+b) mod 3 4=lit1 5=lit2（Post literal，§6.1） */
 static __uint128_t tritwise(int mode,__uint128_t a,__uint128_t b){
     __uint128_t res=0,p=1;
-    for(int i=0;i<8;i++){
+    for(int i=0;i<WORD_TRYTES;i++){
         uint8_t ta,tb;
         a=divmod243(a,&ta); b=divmod243(b,&tb);
         uint8_t r=(mode==0)?LUT_MIN[ta][tb]:(mode==1)?LUT_MAX[ta][tb]:
@@ -1377,17 +1378,17 @@ static __uint128_t tritwise(int mode,__uint128_t a,__uint128_t b){
  * 用于 MULH/MULHSU/MULHU 取高半，根治原 u(a*b) 在 __int128 上的溢出。 */
 static inline void mul80(__uint128_t x,__uint128_t y,
                          __uint128_t *lo,__uint128_t *hi){
-    uint8_t xd[8],yd[8];
-    for(int i=0;i<8;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
-    uint32_t acc[16]={0};
-    for(int i=0;i<8;i++)
-        for(int j=0;j<8;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j]; /* <8*243^2<2^20 */
+    uint8_t xd[WORD_TRYTES],yd[WORD_TRYTES];
+    for(int i=0;i<WORD_TRYTES;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
+    uint32_t acc[2*WORD_TRYTES]={0};
+    for(int i=0;i<WORD_TRYTES;i++)
+        for(int j=0;j<WORD_TRYTES;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j]; /* <8*243^2<2^20 */
     uint32_t carry=0;
-    for(int k=0;k<16;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
+    for(int k=0;k<2*WORD_TRYTES;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
     __uint128_t l=0,h=0,p=1;
-    for(int i=0;i<8;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }          /* p: 1..3^40 */
+    for(int i=0;i<WORD_TRYTES;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }          /* p: 1..3^40 */
     p=1;
-    for(int i=0;i<8;i++){ h+=(__uint128_t)acc[8+i]*p; p*=243; }
+    for(int i=0;i<WORD_TRYTES;i++){ h+=(__uint128_t)acc[WORD_TRYTES+i]*p; p*=243; }
     *lo=l; *hi=h;
 }
 /* 三进制乘法低半：MUL 只需 (x*y) mod 3^40，低 8 个 tryte 的卷积与进位即可，
@@ -1416,15 +1417,15 @@ static inline __uint128_t mul80_lo(__uint128_t x,__uint128_t y){
                          y <= (__uint128_t)3486784400ULL, 1))
         return (__uint128_t)((uint64_t)x * (uint64_t)y);
 #endif
-    uint8_t xd[8],yd[8];
-    for(int i=0;i<8;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
-    uint32_t acc[8]={0};
-    for(int i=0;i<8;i++)
-        for(int j=0;i+j<8;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j];
+    uint8_t xd[WORD_TRYTES],yd[WORD_TRYTES];
+    for(int i=0;i<WORD_TRYTES;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
+    uint32_t acc[WORD_TRYTES]={0};
+    for(int i=0;i<WORD_TRYTES;i++)
+        for(int j=0;i+j<WORD_TRYTES;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j];
     uint32_t carry=0;
-    for(int k=0;k<8;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
+    for(int k=0;k<WORD_TRYTES;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
     __uint128_t l=0,p=1;
-    for(int i=0;i<8;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }
+    for(int i=0;i<WORD_TRYTES;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }
     return l;  /* 高 tryte 进位自然丢弃 = mod 3^40 */
 }
 
@@ -1722,18 +1723,18 @@ static int syscall_vm(VM *v,__int128_t oldpc){
         else{ ((VM*)h->cores[a0])->irq_mipi=1; ret=0; }
     } else if(num==SYS_TRI_SETJMP){
         /* setjmp 宏在调用者现场调用；a0=jmp_buf。保存 x0..x31 + PC。 */
-        if(a0<0||a0+33*8>MEMSZ) ret=E_INVAL;
+        if(a0<0||a0+33*WORD_TRYTES>MEMSZ) ret=E_INVAL;
         else{
-            for(int i=0;i<32;i++) store_word_nl(v,a0+i*8,v->reg[i]);
-            store_word_nl(v,a0+32*8,(__uint128_t)v->pc_);
+            for(int i=0;i<NREG;i++) store_word_nl(v,a0+i*WORD_TRYTES,v->reg[i]);
+            store_word_nl(v,a0+NREG*WORD_TRYTES,(__uint128_t)v->pc_);
             ret=0;
         }
     } else if(num==SYS_TRI_LONGJMP){
         /* a0=jmp_buf, a1=value；恢复寄存器/PC，ret 写回 a0。 */
-        if(a0<0||a0+33*8>MEMSZ) ret=E_INVAL;
+        if(a0<0||a0+33*WORD_TRYTES>MEMSZ) ret=E_INVAL;
         else{
-            for(int i=0;i<32;i++) v->reg[i]=load_word_nl(v,a0+i*8);
-            v->pc_=(int)load_word_nl(v,a0+32*8);
+            for(int i=0;i<NREG;i++) v->reg[i]=load_word_nl(v,a0+i*WORD_TRYTES);
+            v->pc_=(int)load_word_nl(v,a0+NREG*WORD_TRYTES);
             v->halted=0;
             ret=a1?a1:1;
         }
@@ -2510,9 +2511,9 @@ static int cvm_select_target(const char *name){
         return 1;
     }
     if(!t->vm_available||t->xlen_trit!=XLEN||t->word_trytes!=CVM_DEFAULT_WORD_TRYTES||t->nreg!=NREG){
-        fprintf(stderr,"CVM: 目标 %s（%s）尚未实现：当前 CVM 仅有 TriRV40G 蓝本（XLEN=40/word=8 tryte/NREG=32）；"
+        fprintf(stderr,"CVM: 目标 %s（%s）尚未实现：当前 CVM 仅有 TriRV40G 蓝本（XLEN=%d/word=%d tryte/NREG=%d）；"
                 "该目标 xlen=%d word=%d tryte nreg=%d status=%s。\n",
-                t->id,t->name,t->xlen_trit,t->word_trytes,t->nreg,t->status);
+                t->id,t->name,XLEN,WORD_TRYTES,NREG,t->xlen_trit,t->word_trytes,t->nreg,t->status);
         return 2;
     }
     return 0;
@@ -2713,9 +2714,9 @@ int main(int argc,char**argv){
     }
     clock_gettime(CLOCK_MONOTONIC,&t1);
     double sec=(t1.tv_sec-t0.tv_sec)+(t1.tv_nsec-t0.tv_nsec)/1e9;
-    if(outaddr>=0 && outaddr+8<=MEMSZ){
+    if(outaddr>=0 && outaddr+WORD_TRYTES<=MEMSZ){
         uint8_t *base=shared_mem?shared_mem:vms[0].mem_ref;
-        for(int i=0;i<8;i++) fwrite(&base[outaddr+i],1,1,stdout);  /* 8 tryte */
+        for(int i=0;i<WORD_TRYTES;i++) fwrite(&base[outaddr+i],1,1,stdout);  /* word trytes */
     } else fwrite(vms[0].output,1,vms[0].out_len,stdout);
     long total_steps=0;for(int r=0;r<repeat;r++)total_steps+=vms[r].steps;
     fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d pc=%d\n",
