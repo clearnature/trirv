@@ -78,6 +78,7 @@ typedef struct {
 /* ADR-24（批次 5）：CLINT 模型定时器（高区 2187+630=2817 / 2187+631=2818） */
 #define CSR_MTIME    2817  /* 0xB01 指令步进钟，只读 */
 #define CSR_MTIMECMP 2818  /* 0xB02 deadline，触发后解除武装 */
+#define CSR_MISA     769   /* 0x301 扩展发现，只读（D-06） */
 #define MSTATUS_MIE      (1<<3)
 #define MSTATUS_MPIE     (1<<4)
 #define MSTATUS_MPP_SH   11
@@ -1144,6 +1145,8 @@ static inline void csr_op(VM *v,Op op,int rd,int rs1,__uint128_t csr_addr){
         static const Op hmap[6]={OP_CSRRW,OP_CSRRS,OP_CSRRC,OP_CSRRWI,OP_CSRRSI,OP_CSRRCI};
         csr_addr+=2187; op=hmap[op-OP_CSRRW_H];
     }
+    /* misa（D-06）：只读固定值；所有 CSR 指令均只返回旧值，写忽略 */
+    if(csr_addr==CSR_MISA){ v->reg[rd]=umod_M(CVM_MISA_VALUE); return; }
     /* mhartid（ADR-23②）：本核号，只读——早于 NCSR 检查（0xF14=3860 超数组界），
      * 读旧值=核号、写路径整体跳过（高区归一化后直达同一入口） */
     if(csr_addr==0xF14){ v->reg[rd]=umod_M((__uint128_t)v->core_id); return; }

@@ -24,6 +24,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 
 # 目标数据常量单一来源：isa/targets；当前 release 绑定默认目标 tri_rv40g。
 from isa.targets import get_profile as _get_profile  # noqa: E402
+from isa.misa import misa_value as _misa_value  # noqa: E402
 
 _PROFILE = _get_profile("tri_rv40g")
 XLEN = _PROFILE.xlen_trit
@@ -31,6 +32,7 @@ MOD = 3 ** XLEN
 HALF = (MOD - 1) // 2
 NREG = _PROFILE.nreg if _PROFILE.nreg is not None else 32
 WORD_TRYTES = _PROFILE.word_trytes
+MISA = _misa_value(_PROFILE)
 
 def s(v):            # 无符号 -> 有符号
     v %= MOD
@@ -238,6 +240,8 @@ class VM:
         """读 CSR：mtvec/mepc 等存的是 tryte 地址（指令 i 地址 = 4*i）；未知 CSR 返回 0。"""
         if addr == 0xF14:                     # mhartid（ADR-23②）：本核号，只读
             return self.core_id
+        if addr == isa.CSR["misa"]:           # D-06：只读扩展发现（§11）
+            return MISA
         if addr == isa.CSR["mtime"]:          # ADR-24：指令步进钟，只读（触发前=steps）
             return self.steps % MOD
         return self.csr.get(addr, 0)
@@ -246,6 +250,8 @@ class VM:
         """写 CSR：只读位忽略；mtvec/mepc 为 tryte 地址，写入时规整到 4 的倍数。"""
         if addr not in self.csr:
             return                              # 未实现 CSR：写入忽略（RISC-V 允许）
+        if addr == isa.CSR["misa"]:           # D-06：只读固定值，写忽略
+            return
         if addr == isa.CSR["mtime"]:
             return                              # 步进钟只读（ADR-24）
         if addr == isa.CSR["mtvec"] or addr == isa.CSR["mepc"]:

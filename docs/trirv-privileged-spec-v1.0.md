@@ -8,7 +8,7 @@
 >
 > - **规范一次写全、实现分批**（D-01）：本文件列出完整特权架构范围（M/U/S/H 模式、H 扩展、PMP、AIA、Smepmp、Sstc、Svnapot、Svpbmt、Smstateen、Sscofpmf、Smrnmi、Sdext、Sdtrig、SBI），但 **v1.0 实现范围 = M/U-only**（ADR-24 维持）。S/H/PMP/AIA 等一律标注为**规划中（v2.0 目标）**，不得当作已实现。
 > - **CSR 表示沿用现行二进制位布局**（D-02）：`mstatus.MIE=1<<3`、`mstatus.MPIE=1<<4`、`mstatus.MPP=bits[12:11]`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`。**纯 trit CSR 不在 v1.0**，作为 ADR-60 待议（见附录 A）。
-> - **实现状态更新（2027-01-01）**：本文件最初为纯文档轮；后续实现批次已修复 **D-07**（CVM/PyVM 保留寄存器码与 TC sf6..8 非法指令陷阱，`tests/vm_illegal_d07.py` 27 PASS）。D-05 迁移、D-06 `misa`、D-03 TC 打包等仍待代码批次。
+> - **实现状态更新（2027-01-01）**：本文件最初为纯文档轮；后续实现批次已修复 **D-07**（CVM/PyVM 保留寄存器码与 TC sf6..8 非法指令陷阱，`tests/vm_illegal_d07.py` 27 PASS）并实现 **D-06 `misa`**（0x301 只读扩展发现，`tests/vm_misa.py` 21 PASS）。D-05 迁移、D-03 TC 打包等仍待代码批次。
 > - **ADR 编号说明**：用户判决中把“纯 trit CSR 待议”称为 ADR-26；但仓库既有 ADR-26 已是「TF40 libm」，本文件统一记作 **ADR-60**（见 [ADR-60](ADR-60-pure-trit-csr.md) 开头编号冲突说明），不改既有 ADR-26。
 > - **上一轮对话草案的纯 trit 细节**（`mstatus` trit 字段、`satp/hgatp` 28T+10T+2T、`pmpaddr NAPO3`、`CAUSE_INT_FLAG=2×3^39`、字符 2-trit priv 等）按 D-02 整体降级为 **ADR-60 的候选设计**；它们不是 v1.0 的强制规范。原草案的 7 处补钉也随 ADR-60 复核（附录 A 列出，不阻塞 v1.0）。
 
@@ -55,7 +55,7 @@
 |---|---|---|
 | M 态 + U 态、Zicsr、PRIV（`MRET/WFI`）、基础异常/中断 | 必须（v1.0 实现范围） | **已实现**：`priv∈{0,3}`；M 态 reset；ECALL/EBREAK/非法指令/U 态 ECALL 陷阱；定时器/MSI 中断 |
 | M/U 其他实现细节（`mstatus`/`mip`/`mtvec`/`mepc`/`mcause`/`mtval`） | 必须（见 §5） | **已实现**：当前二进制位布局（D-02） |
-| `misa`（CSR 0x301，扩展发现） | **v1.0 必须项（D-06）** | **未实现**（代码缺失；实现待代码批次） |
+| `misa`（CSR 0x301，扩展发现） | **v1.0 必须项（D-06）** | **已实现（2027-01-01）**：只读固定值；MXL=TriRV40；扩展位按实现集合置位；写忽略；`tests/vm_misa.py` 21 PASS |
 | `mtime`/`mtimecmp` 迁出 0xB01/0xB02 | **v1.0 必须项（D-05）** | **未实现**：当前仍在 0xB01/0xB02（与 `minstret=0xB02` 冲突） |
 | `mcycle=0xB00` / `minstret=0xB02` 归位、`time=0xC01` | v1.0 迁移要求（D-05）；实现可分批 | **未实现**：标准计数器/时间 CSR 缺失 |
 | TC 12-tryte 取指/译码包（**TRV2 可选契约 opt-in**：启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然） | D-03 可选包契约；槽制不适用 | **未实现/未启用**：当前 `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte；槽制 TC 占 4 tryte 槽、无压缩收益；**D-13=A 已拍板**（保留语法兼容，编译器推荐槽制 TI/流制 TC） |
@@ -174,7 +174,7 @@
 | `mtime` | `0xB01` | 旧私有只读步进钟（**D-05 必须迁走**；当前冲突/待迁） |
 | `mtimecmp` | `0xB02` | 旧私有 deadline（**D-05 必须迁走**；`0xB02` 与 RISC-V `minstret` 冲突） |
 | `mhartid` | `0xF14` | **已实现**：只读核号（高区访问，`csr_op` 特判） |
-| `misa` | `0x301` | **缺失**（D-06 v1.0 必须项，见 §11） |
+| `misa` | `0x301` | **已实现（D-06，2027-01-01）**：只读扩展发现，`isa/misa.py` 计算；写忽略 |
 | `mcycle` / `minstret` / `time` | `0xB00` / `0xB02` / `0xC01` | **缺失**（D-05 归位/补标准计数器的实现待代码批次） |
 | `mvendorid/marchid/mimpid` | `0xF11/0xF12/0xF13` | 缺失（身份 CSR 仍为 v2.0/后续批次） |
 
@@ -274,7 +274,7 @@
 
 - **已冻结位布局**（D-02）：`mstatus.MIE=bit3`、`MPIE=bit4`、`MPP=bits[12:11]`；`mip.MTIP=bit7`；`CAUSE` 中断 bit63。
 - **v1.0 必须新增/迁移**（代码尚未落地）：
-  - `misa = 0x301`（D-06，只读扩展发现；编码见 §11）；
+  - `misa = 0x301`（D-06，只读扩展发现；编码见 §11；**已于 2027-01-01 实现**）；
   - `mtime/mtimecmp` 迁出 `0xB01/0xB02`（D-05，目标见 §10）；
   - `mcycle=0xB00`、`minstret=0xB02` 地址归位；`time=0xC01` 标准只读（D-05；实现分批）；
   - `rs1/rs2>=32` 与 TC sf6..8 的非法指令陷阱（D-07，已于 2027-01-01 修复；见 §12）；
@@ -334,7 +334,7 @@
 ## 11. `misa`（D-06，v1.0 必须项）
 
 - **位置**：CSR `0x301`（标准 RISC-V 地址）。
-- **状态**：v1.0 要求实现；**当前代码缺失**（2027-01-01）。读作扩展发现；建议 **只读固定值**（写忽略；WARL）。
+- **状态**：v1.0 要求实现；**已实现（2027-01-01）**：两 VM 只读固定值（写忽略），`tests/vm_misa.py` 21 PASS；值由 `isa/misa.py` 从 ProfileSpec 计算（当前 `tri_rv40g` = `0x40000000fc101125`）。
 - **表示**（D-02 二进制位布局，不使用纯 trit 字段）：
   - `MXL`：bits **[63:62]**；编码 `0 = TriRV20`、`1 = TriRV40`、`2 = TriRV80`、`3 = 保留`（当前 TriRV40 取 `1`）。
   - 扩展位（bits 0..25，沿用 RISC-V 字母位号；TriRV 映射）：`A`(bit0)=TA、`C`(bit2)=TC、`F`(bit5)=TF20/TF40、`H`(bit7)=H 扩展（规划）、`I`(bit8)=TI、`M`(bit12)=TM、`S`(bit18)=S 态（规划）、`U`(bit20)=U 态（已实现）；其余标准字母位当前 0。
@@ -342,7 +342,7 @@
   - 规划扩展发现位（bits 32..42；实现后置 1，当前读 0）：`bit32`=AIA、`bit33`=Smepmp、`bit34`=Sstc、`bit35`=Svnapot、`bit36`=Svpbmt、`bit37`=Smstateen、`bit38`=Sscofpmf、`bit39`=Smrnmi、`bit40`=Sdext、`bit41`=Sdtrig、`bit42`=SBI。
   - 其余 bits 读 0；不设置未实现位。`MXL` 与扩展位必须反映实现支持的静态集合。
 - **边界**：`TriRV40` 的 CSR 值是 40-trit 整数（模 3^40）；上述位组合均在 3^40 内。纯 trit `misa` 方案（原草案 `t[39:28]=MXL` + `t[27:0]=扩展位`）按 D-02 **不采用**（见附录 A）。
-- **实现清单**：`isa/isa.py` 的 CSR 定义/编码校验；`vm/c/vm.c`/`vm/vm.py` 的 `csr_valid`/读写；`misa` 值计算（随 XLEN/扩展配置）；测试；`tri-isa.h` 生成物；任何 `csr_defs.py`/`priv_defs.py` 若建立则同步。**本轮未改代码**。
+- **实现清单（2027-01-01 已落）**：`isa/isa.py` 的 `CSR["misa"]`/编码；`isa/misa.py` 从 ProfileSpec 计算位值；`vm/c/vm.c` 的 `csr_op` 特判（只读，写忽略）；`vm/py/vm.py` 的 `_csr_read/_csr_write` 特判；CVM 生成头 `CVM_MISA_VALUE`；测试 `tests/vm_misa.py`。
 
 ---
 
@@ -350,7 +350,7 @@
 
 | ID | 项目 | 当前缺口（2027-01-01 源码核对） | v1.0 要求/影响 |
 |---|---|---|---|
-| **G-01** | `misa` | 完全不实现 | D-06：v1.0 必须补（§11） |
+| **G-01** | `misa` | **已修复（2027-01-01）**：`0x301` 只读扩展发现，双 VM 一致 | D-06 已关闭；`tests/vm_misa.py` 21 PASS |
 | **G-02** | `mtime/mtimecmp` 迁移 | 仍在 0xB01/0xB02；0xB02 冲突 | D-05：v1.0 必须迁走（§10） |
 | **G-03** | 标准计数器/时间 | `mcycle`/`minstret`/`time` 缺失 | D-05：地址归位 + `time` 补；实现分批 |
 | **G-04** | 保留寄存器码 | **已修复（2027-01-01）**：CVM/PyVM 按格式检查合法寄存器字段，`rs1/rs2/rd` 越界触发非法指令；立即数片段不误判 | D-07：已关闭；`tests/vm_illegal_d07.py` 27 PASS |
@@ -364,7 +364,7 @@
 | **G-12** | 空洞/非法 tryte | ADR-40 规范化读（不 trap）；审计构建 exit125 | D-04：v1.0 冻结 ADR-40；F9/F10 trap 要求移 v2.0 |
 | **G-13** | 完整 S/H/PMP/AIA/... | 均未实现 | D-01：规范列出完整架构；实现=v2.0 目标，不阻塞 v1.0 |
 
-**迁移/实现顺序建议（后续代码批次）**：G-04/G-05 Bug 已于 2027-01-01 修复 → G-01 `misa` → G-02/G-03 定时器/计数器迁移（含测试/固件）→ G-06 TC 打包 → 文档/生成物同步（`isa.py`/`csr_defs.py`/`priv_defs.py` 若建立）；S/H/PMP/AIA 等按 v2.0 立项另行推进。
+**迁移/实现顺序建议（后续代码批次）**：G-04/G-05 Bug 与 G-01 `misa` 已于 2027-01-01 修复/实现 → G-02/G-03 定时器/计数器迁移（含测试/固件）→ G-06 TC 打包 → 文档/生成物同步（`isa.py`/`csr_defs.py`/`priv_defs.py` 若建立）；S/H/PMP/AIA 等按 v2.0 立项另行推进。
 
 ---
 

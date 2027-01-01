@@ -13,7 +13,7 @@
 > 4) 修正 `TNEG`（词级 3 补码取负，不是逐 trit `(3-a) mod 3`）、`SRA/SRAI`（向零截断，`sh>=XLEN` 返回 0）、`DIV/REM` 除零（两 VM 停机 exit=136，不是 RISC-V 结果值）。
 > 5) 删除未实现的 `LWU`（`isa.INST` 无此指令）；`LW` 是 40-trit 全宽装载、无符号扩展，符号扩展只属 `LB/LH/LW4`。
 > 6) 修正 TF 符号编码（实现是 s=0 正 / s=1 负；±0/±Inf/NaN 由 E/M 分类，不是 s=1 保留）；现行格式是 TF20/TF40，`1+7+32` 只是 ADR-03 候选。
-> 7) 修正 `mhartid`（已实现，0xF14 只读），补 `misa` 缺失、`mtime/mtimecmp` 与 RISC-V `minstret` 的地址冲突；D-02 冻结现行二进制位布局（纯 trit CSR 移 ADR-60/原拟 ADR-26 待议）。
+> 7) 修正 `mhartid`（已实现，0xF14 只读），补 `misa`（D-06 已实现，0x301 只读扩展发现）、`mtime/mtimecmp` 与 RISC-V `minstret` 的地址冲突；D-02 冻结现行二进制位布局（纯 trit CSR 移 ADR-60/原拟 ADR-26 待议）。
 > 8) 明确 `T-PACK`/空洞字节、TC 无效子格式、保留寄存器码、`aq/rl`、`JALR/IALIGN` 等处的实现缺口与待决状态；`TriRV20/80/320V/640V` 与 `TriRV40G/A` 标注为**规划（未实现）**。
 
 ---
@@ -314,7 +314,7 @@
 - **勘误**：草稿 §6.4 把 `MRET/WFI` 写在“opcode 9 funct 0–1”；实际 opcode 9 funct 0/1 是 `ECALL/EBREAK`，`MRET/WFI` 是 **opcode 17**（`isa.py:154`）。草稿 §2.4 的“17 待核查”已由此解决。
 - **操作数序**：当前汇编器/VM 为 `CSRRW rd, rs1, csr`（CSR 号在第三个操作数），与 RISC-V `CSRRW rd, csr, rs1` **相反**（`isa/asm.py` CSR 分支、设计文档 §11.2/ADR-08 既有拍板）。F7 保留现状；a v2 若统一需另立 ADR。
 - **CSR 地址空间**：低区 0..2186（opcode 16 imm7）；高区 2187..4373（opcode 9 funct 2..7，imm = addr − 2187），合计 4374 个可编码地址（> RISC-V 12-bit 的 4096）。当前实现 `csr_op` 对高区做归一化（`vm/c/vm.c:1130` 起）。
-- 当前实现的 CSR 清单见 §9.1；草稿“misa 必须 v1.0 补齐”是**未实现要求**，且本版不把它写成已实现。
+- 当前实现的 CSR 清单见 §9.1；`misa` 已在 2027-01-01 按 D-06 补齐（0x301，只读扩展发现）。
 
 ### 6.5 TT（三值逻辑，7 条，opcode 11）
 
@@ -389,7 +389,7 @@
 - `WFI`（opcode 17 funct=1）：提示/空操作（中断在步末检查）。
 - 中断：`mtimer` 与 `mipi/MSI` 通过“机器态中断顶位”表示：当前 `CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`isa/isa.py:107-108`、`vm/c/vm.c:79-85`）。这是**二进制位布局**，不是纯 trit 表示；D-02 冻结现行位布局（`CAUSE_INT_FLAG=2×3^39` 等纯 trit 方案移 ADR-60/原称 ADR-26 待议）。
 - `take_trap`：保存 `mepc`、`mcause`、`mtval`，`mstatus.MPP` 存旧特权级并进入 M（`vm/c/vm.c:1097` 起）；`mtvec` 支持 direct/vectored（见 `docs/DECISIONS.md` ADR-24 批次 5；以当前代码为准）。
-- **无** S 态/委托；无 `CAUSE_ECALL_M`（M 态 ECALL 不进 trap）；无 misaligned 异常；无 illegal-tryte/illegal-2bt 异常；无 `misa`。
+- **无** S 态/委托；无 `CAUSE_ECALL_M`（M 态 ECALL 不进 trap）；无 misaligned 异常；无 illegal-tryte/illegal-2bt 异常。
 - **对草稿的纠正**：草稿 §8.1 把 syscall 说成“普通函数调用（blob 在地址 20，JAL 进入）——不是特权切换”。这混淆了 ISA 的 ECALL 与特定自举 ABI：`P0-1-binary-c-model` 中“JAL → 20（blob）/ECALL pc=48”是 **tri-tcc 二进制 C 自举的保留符号/存根约定**（`__tri_syscall` 经保留符号优先解析），不是通用 ISA 的 syscall 定义。ISA 的合法入口是 `ECALL`（M 态直连 VM syscall，U 态 trap）。见契约审查 CR-23。
 
 ---
@@ -401,6 +401,7 @@
 | CSR | 地址 | 状态/说明 |
 |---|---|---|
 | `mstatus` | `0x300` | 已实现；**二进制位布局**：`MIE=1<<3`、`MPIE=1<<4`、`MPP` 在 bits 11–12（`isa.py:102-104`、`vm/c/vm.c:76-78`） |
+| `misa` | `0x301` | **已实现（D-06，2027-01-01）**：只读固定值；MXL bits[63:62]=1（TriRV40），扩展位按实现集合置位（`isa/misa.py`；写忽略） |
 | `mie` | `0x304` | 已实现 |
 | `mtvec` | `0x305` | 已实现 |
 | `mscratch` | `0x340` | 已实现 |
@@ -412,7 +413,7 @@
 | `mtimecmp` | `0xB02`（2818） | **TriRV 私有**：deadline；但 `0xB02` 在 RISC-V 中是 **`minstret`**，冲突（见下） |
 | `mhartid` | `0xF14` | **已实现**：只读核号（高区访问，`csr_op` 特判）；草稿“缺失 mhartid”错误 |
 
-- **缺失（当前未实现）**：`misa`、`mcycle`、`minstret`、`mvendorid`、`marchid`、`mimpid`、`stimecmp`、`vstimecmp`、`menvcfg/henvcfg`、`fflags/frm/fcsr` 等。草稿 §9.1 把 `mhartid` 列入缺失应更正；`misa` 确实缺失（D-06 裁定 v1.0 必须补；代码待实现）。
+- **缺失（当前未实现）**：`mcycle`、`minstret`、`mvendorid`、`marchid`、`mimpid`、`stimecmp`、`vstimecmp`、`menvcfg/henvcfg`、`fflags/frm/fcsr` 等。草稿 §9.1 把 `mhartid` 列入缺失应更正；`misa` 已按 D-06 补齐（`tests/vm_misa.py` 21 PASS）。
 - **`0xB02` 冲突（审核意见的真实发现）**：RISC-V Privileged CSR 分配中 `mcycle=0xB00`、`minstret=0xB02`；`mtimecmp` 目前放 `0xB02` 与之冲突。`mtime` 本身也不是标准 CSR（标准 `time` 在 `0xC01`，`mtime/mtimecmp` 为 CLINT MMIO）。`docs/DECISIONS.md` ADR-24 自述“RISC-V 的 mtimecmp 是 CLINT MMIO 无 CSR 号，TriRV 取相邻空号”，该“空号”假设与 RISC-V 标准表冲突。**D-05 裁定 v1.0 必须迁移**（推荐 ACLINT MMIO；过渡可私有 CSR 0x1000..0x1115；`0xB02` 归还 `minstret`，`0xB00` 归 `mcycle`，补 `time=0xC01`）；代码未迁，属 v1.0 实现缺口。官方核对来源：[RISC-V Privileged Architecture, CSRs (v20260120)](https://docs.riscv.org/reference/isa/v20260120/priv/priv-csrs.html)（`mcycle=0xB00`、`minstret=0xB02`、`mhartid=0xF14`、`misa=0x301`、`stimecmp=0x14D`、`vstimecmp=0x24D`）。
 - 草稿 §9.1 的“`CSR 地址空间 2×2187=4374 > 4096` 可容纳全部标准 CSR”作为地址容量表述成立；但“可容纳”不等于“已实现”或“不冲突”（编号与标准语义仍须对齐）。
 - **纯 trit CSR 切换（审核意见选项 A）**：D-02 裁定 v1.0 **维持现行二进制位布局**（`1<<3`、`(1<<63)|7`、`priv∈{0,3}`）；纯 trit CSR（含 `CAUSE_INT_FLAG=2×3^39`、2-trit priv 等）作为 ADR-60（原拟 ADR-26，编号冲突见该文件）待议；**未改 `vm.c`**（本轮纯 docs）。
@@ -544,7 +545,7 @@
 | **F10** | 两种非法编码独立 | v1.0 只有容器层归一化实现；物理层未实现；F9/F10 的 trap 目标移 v2.0（D-04） |
 | **F11** | syscall 入口 | ISA 用 `ECALL`：M 态直连 VM syscall、U 态 trap cause 11；草稿的“普通函数调用 blob@20/JAL”是特定自举 ABI 特例，不是 ISA 定义（修正） |
 | **F12** | opcode 24/25/26 | 当前保留、未分配；草稿的 TB/TV/长指令只是建议，未实现 |
-| **F13** | `misa` | D-06：v1.0 必须补 `misa=0x301`（二进制位布局；见 `trirv-privileged-spec-v1.0.md` §11）；**当前实现缺失**；纯 trit 方案移 ADR-60/原称 ADR-26 |
+| **F13** | `misa` | D-06：v1.0 已实现 `misa=0x301`（只读扩展发现；二进制位布局见 `trirv-privileged-spec-v1.0.md` §11；`tests/vm_misa.py` 21 PASS）；纯 trit 方案移 ADR-60/原称 ADR-26 |
 | **F14** | 无 `*W` 指令 | 已实现口径：单档 40-trit 宽度；TriRV80 才谈 dword 运算（规划） |
 | **F15** | 数据宽度 | `3^40 ≈ 2^63.4`，值域为 uint64 的 65.91%；**不是**完整 64-bit 精度；完整路径是 TriRV80（规划，未实现） |
 

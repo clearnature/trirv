@@ -27,5 +27,6 @@ static const CvmTargetSpec CVM_TARGETS[] = {
 #define CVM_DEFAULT_XLEN 40
 #define CVM_DEFAULT_WORD_TRYTES 8
 #define CVM_DEFAULT_NREG 32
+#define CVM_MISA_VALUE 0x40000000FC101125ULL
 
 #endif /* TRV_CVM_TARGETS_H */
