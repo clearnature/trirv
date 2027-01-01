@@ -414,12 +414,12 @@
 | `time` | `0xC01`（3073） | **已实现（D-05，只读）**：读=VM 步进钟；写忽略 |
 | `cycle` | `0xC00`（3072） | **已实现（D-05，只读影子）**：读=`mcycle` 值；写忽略 |
 | `instret` | `0xC02`（3074） | **已实现（D-05，只读影子）**：读=`minstret` 值；写忽略 |
-| `mtime` | `0x1000`（4096，私有过渡） | **D-05 已迁出 0xB01**：只读指令步进钟；ACLINT MMIO 待平台实现 |
-| `mtimecmp` | `0x1001`（4097，私有过渡） | **D-05 已迁出 0xB02**：deadline；触发后解除武装；ACLINT MMIO 待平台实现 |
+| `mtime` | `0x1000`（4096，私有过渡） | **D-05 已迁出 0xB01**：只读指令步进钟；另有 ACLINT MMIO `0x10000000`（40-trit 平台适配） |
+| `mtimecmp` | `0x1001`（4097，私有过渡） | **D-05 已迁出 0xB02**：deadline；触发后解除武装；另有 ACLINT MMIO `0x10001000`（40-trit 平台适配） |
 | `mhartid` | `0xF14` | **已实现**：只读核号（高区访问，`csr_op` 特判）；草稿“缺失 mhartid”错误 |
 
 - **缺失（当前未实现）**：`mvendorid`、`marchid`、`mimpid`、`stimecmp`、`vstimecmp`、`menvcfg/henvcfg`、`fflags/frm/fcsr` 等。草稿 §9.1 把 `mhartid` 列入缺失应更正；`misa` 已按 D-06 补齐（`tests/vm_misa.py` 21 PASS）；`mcycle/minstret` 已按 D-05 实现可写计数器、`time` 只读（`tests/vm_csr_d05.py` 27 PASS）。
-- **`0xB02` 冲突（已按 D-05 迁移）**：RISC-V 标准 `mcycle=0xB00`、`minstret=0xB02`、`time=0xC01`；代码已把 `mtime/mtimecmp` 迁到私有过渡区 `0x1000/0x1001`，`0xB02` 归还 `minstret`；`tests/vm_csr_d05.py` 27 PASS。ACLINT MTIMER MMIO 仍待平台基址/设备模型实现。
+- **`0xB02` 冲突（已按 D-05 迁移）**：RISC-V 标准 `mcycle=0xB00`、`minstret=0xB02`、`time=0xC01`；代码已把 `mtime/mtimecmp` 迁到私有过渡区 `0x1000/0x1001`，`0xB02` 归还 `minstret`；`tests/vm_csr_d05.py` 27 PASS、`tests/vm_aclint_d05.py` 9 PASS。ACLINT MTIMER MMIO 已按 VM 平台 40-trit 适配实现（`isa/platform.py`：MTIME=0x10000000、MTIMECMP=0x10001000；`tests/vm_aclint_d05.py` 9 PASS）；标准 64-bit ACLINT 宽度未实现。
 - 草稿 §9.1 的“`CSR 地址空间 2×2187=4374 > 4096` 可容纳全部标准 CSR”作为地址容量表述成立；但“可容纳”不等于“已实现”或“不冲突”（编号与标准语义仍须对齐）。
 - **纯 trit CSR 切换（审核意见选项 A）**：D-02 裁定 v1.0 **维持现行二进制位布局**（`1<<3`、`(1<<63)|7`、`priv∈{0,3}`）；纯 trit CSR（含 `CAUSE_INT_FLAG=2×3^39`、2-trit priv 等）作为 ADR-60（原拟 ADR-26，编号冲突见该文件）待议；**未改 `vm.c`**（本轮纯 docs）。
 

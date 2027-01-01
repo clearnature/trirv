@@ -1318,12 +1318,16 @@ static inline void trv_watch_hit(VM *v, __int128_t addr, __uint128_t val){
                     v->steps, v->pc_, a, trv_watch_addrs[i], (long long)val, (long long)v->reg[1]);
 }
 static inline void store_word(VM *v, __int128_t addr, __uint128_t val){
+    if(addr==CVM_ACLINT_MTIME_BASE) return;          /* D-05: platform MTIME read-only */
+    if(addr==CVM_ACLINT_MTIMECMP_BASE){ v->mtimecmp=umod_M(val); return; }
     trv_watch_hit(v, addr, val);
     if(v->shared) sh_lock(v->sync);
     store_word_nl(v,addr,val);
     if(v->shared){ __atomic_fetch_add(&v->sync->version,1,__ATOMIC_RELAXED); sh_unlock(v->sync); }
 }
 static inline __uint128_t load_word(VM *v, __int128_t addr){
+    if(addr==CVM_ACLINT_MTIME_BASE) return umod_M((__uint128_t)v->steps);
+    if(addr==CVM_ACLINT_MTIMECMP_BASE) return umod_M(v->mtimecmp);
     if(v->shared) sh_lock(v->sync);
     __uint128_t val=load_word_nl(v,addr);
     if(v->shared) sh_unlock(v->sync);

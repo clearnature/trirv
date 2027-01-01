@@ -25,6 +25,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 # 目标数据常量单一来源：isa/targets；当前 release 绑定默认目标 tri_rv40g。
 from isa.targets import get_profile as _get_profile  # noqa: E402
 from isa.misa import misa_value as _misa_value  # noqa: E402
+from isa.platform import ACLINT_MTIME_BASE, ACLINT_MTIMECMP_BASE  # noqa: E402
 
 _PROFILE = _get_profile("tri_rv40g")
 XLEN = _PROFILE.xlen_trit
@@ -184,6 +185,11 @@ class VM:
     def _store_word(self, addr, val):
         """写 1 个 40-trit 字 = 8 tryte，小端（低 tryte 在低地址）。"""
         val %= MOD
+        if addr == ACLINT_MTIME_BASE:
+            return                              # D-05：平台定时钟只读（私有超时语义）
+        if addr == ACLINT_MTIMECMP_BASE:
+            self.csr[isa.CSR["mtimecmp"]] = val
+            return
         for i in range(self.WORD_TRYTES):
             t = (val // (3 ** (5 * i))) % 243   # 每 tryte = 5 trit, 0..242
             if 0 <= addr + i < len(self.mem):
@@ -219,6 +225,10 @@ class VM:
 
     # ---- 统一内存：按宽度读写（tryte 为单位）----
     def _load_word(self, addr):
+        if addr == ACLINT_MTIME_BASE:
+            return self.steps % MOD            # D-05 ACLINT MTIME（40-trit 平台适配）
+        if addr == ACLINT_MTIMECMP_BASE:
+            return self.csr.get(isa.CSR["mtimecmp"], 0) % MOD
         val = 0
         for i in range(self.WORD_TRYTES):
             t = self.mem[addr + i] if 0 <= addr + i < len(self.mem) else 0

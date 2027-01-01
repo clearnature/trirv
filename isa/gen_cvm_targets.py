@@ -20,6 +20,11 @@ sys.path.insert(0, ROOT)
 from isa.targets import list_profiles  # noqa: E402
 from isa.misa import misa_value  # noqa: E402
 from isa.isa import CSR as _CSR  # noqa: E402
+from isa.platform import (  # noqa: E402
+    ACLINT_MTIME_BASE,
+    ACLINT_MTIMECMP_BASE,
+    ACLINT_REGISTER_WORD_TRYTES,
+)
 
 
 OUT = os.path.join(ROOT, "vm", "c", "cvm_targets.h")
@@ -73,6 +78,9 @@ def render() -> str:
         "#define CVM_DEFAULT_WORD_TRYTES %d" % default.word_trytes,
         "#define CVM_DEFAULT_NREG %d" % (default.nreg if default.nreg is not None else -1),
         "#define CVM_MISA_VALUE 0x%016XULL" % misa_value(default),
+        "#define CVM_ACLINT_MTIME_BASE 0x%08X" % ACLINT_MTIME_BASE,
+        "#define CVM_ACLINT_MTIMECMP_BASE 0x%08X" % ACLINT_MTIMECMP_BASE,
+        "#define CVM_ACLINT_REGISTER_WORD_TRYTES %d" % ACLINT_REGISTER_WORD_TRYTES,
         "",
         "/* CSR 地址（由 isa/isa.py 的 CSR 表生成） */",
         *[
