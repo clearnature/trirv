@@ -201,8 +201,16 @@ static uint32_t* assemble_all(int*pn){
             continue;
         }
         if(*s){
-            if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
-            PGW(idx)=asm_line(s,idx); idx++;
+            uint32_t llo=0,lhi=0;
+            int ln=asm_long_parse(s,&llo,&lhi);
+            if(ln<0){ fprintf(stderr,"[asm] 长指令行非法（line: %s）\n",s); exit(3); }
+            if(ln==1){
+                if(idx+2>progcap){ fprintf(stderr,"[asm] prog overflow long idx=%d cap=%d\n",idx,progcap); exit(3); }
+                PGW(idx)=llo; PGW(idx+1)=lhi; idx+=2;
+            } else {
+                if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
+                PGW(idx)=asm_line(s,idx); idx++;
+            }
         }
     }
     }
@@ -300,9 +308,13 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
      * maxhole 118,422，消掉 write_trv2 末尾 brk +166,833（2×OFF_SCAN 扫描量可接受）。
      * 用宏而不是新函数：自举堆对「新增函数符号」敏感（RFC-M4-01 §七-1 实测 840k 台阶）。 */
 #define OFF_CHK 32
+/* ADR-63 长指令：低半字（opcode 26）槽宽 8；紧随的高半字宽 0（不单独写出）。 */
+#define SLOTW(i) ( ((i)+1<n && (((PGW(i)%243)%27)==26)) ? 8 : \
+                   ( (i)>0 && (((PGW((i)-1)%243)%27)==26) ) ? 0 : \
+                   ( (((PGW(i)%243)%27)==23) ? 3 : 4 ) )
 #define OFF_SCAN(chk,prog,idx,acc) do{ int _c=(idx)/OFF_CHK,_b=_c*OFF_CHK; \
         (acc)=(chk)[_c]; \
-        for(int _k=_b;_k<(idx);_k++) (acc)+=((PGW(_k)%243)%27>=23)?3:4; }while(0)
+        for(int _k=_b;_k<(idx);_k++) (acc)+=SLOTW(_k); }while(0)
     int nchk=n/OFF_CHK+2;
     long long *chk=arena_alloc(&PA_WRITE,sizeof(long long)*(size_t)nchk);
     if(!chk){                        /* 未检查时 NULL 写会砸穿零页/全局/栈底（实测） */
@@ -319,9 +331,14 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     int pack12=getenv("TRV_PACK12")!=NULL;
     int pack12_pad=0;
     if(pack12){
+        for(int i=0;i<n;i++)
+            if(SLOTW(i)==8){
+                fprintf(stderr,"TRV2: TRV_PACK12 不支持 ADR-63 长指令（slot%d）\n",i);
+                return 1;
+            }
         int has_tc=0;
         for(int i=0;i<n;i++)
-            if(((PGW(i)%243)%27)>=23){ has_tc=1; break; }
+            if(SLOTW(i)==3){ has_tc=1; break; }
         int allow_tc=getenv("TRV_COMPACT")!=NULL;
         if(has_tc && !allow_tc){
             fprintf(stderr,"TRV2: TRV_PACK12 要求纯 TI 流（发现 TC；启用 TRV_COMPACT 才允许纯 TC 包）\n");
@@ -341,7 +358,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 if(i>=4 && reach[i-4]){                  /* 4 TC 包（当前仍是 TC） */
                     int alltc=1;
                     for(int k=i-4;k<i;k++)
-                        if(((PGW(k)%243)%27)<23){ alltc=0; break; }
+                        if(SLOTW(k)!=3){ alltc=0; break; }
                     if(alltc) r=1;
                 }
                 reach[i]=(unsigned char)r;
@@ -354,7 +371,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 if(pos>=4 && reach[pos-4]){
                     int alltc=1;
                     for(int k=pos-4;k<pos;k++)
-                        if(((PGW(k)%243)%27)<23){ alltc=0; break; }
+                        if(SLOTW(k)!=3){ alltc=0; break; }
                     if(alltc){
                         for(int k=pos-4;k<pos;k++) reach[k]=2; /* 2=保留为 TC */
                         pos-=4; took=1;
@@ -364,7 +381,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             }
             pack12_pad=(3-(n-end))%3;
             for(int i=0;i<n;i++){
-                if(((PGW(i)%243)%27)>=23 && reach[i]!=2){
+                if(SLOTW(i)==3 && reach[i]!=2){
                     uint32_t v=PGW(i);
                     int sf=tc_getf(v,3,4);
                     uint32_t nw=0;
@@ -404,7 +421,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         long long acc=0;
         chk[0]=0;
         for(int i=0;i<n;i++){
-            acc+=((PGW(i)%243)%27>=23)?3:4;
+            acc+=SLOTW(i);
             if((i+1)%OFF_CHK==0) chk[(i+1)/OFF_CHK]=acc;
         }
         off_total0=acc;
@@ -412,10 +429,12 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     const uint32_t P8=6561u,P17=129140163u,P7=2187u,P3=27u;   /* 3^8 3^17 3^7 3^3 */
     long long offi=0, offprev=0;     /* 槽 i 的累计偏移（宽度重写前后稳定，按槽累加） */
     for(int i=0;i<n;i++){
+        int wwi=SLOTW(i);
+        if(wwi==0) continue;                             /* 长指令高半字：低半字一次写 8 tryte */
         uint32_t v=PGW(i);
-        int wwi=((v%243)%27>=23)?3:4;
         offi=offprev; offprev+=wwi;
-        if((v%243)%27>=23){                              /* TC：sf3/4 分支重编 */
+        if(wwi==8) continue;                             /* 长指令：无 TC/分支重写 */
+        if(wwi==3){                                      /* TC：sf3/4 分支重编 */
             int sf=tc_getf(v,3,4);
             if(sf==5){                                   /* C-J/C-JAL：imm9 槽距→tryte 距 */
                 int t6=tc_getf(v,6,6),t7=tc_getf(v,7,7),hi=tc_getf(v,8,14);
@@ -511,12 +530,26 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         long long sp=0;
         if(!stream){ fprintf(stderr,"trirv_cc: out of memory（write_trv2: stream）\n"); return 1; }
         for(int i=0;i<n;i++){
-            int ww=((PGW(i)%243)%27>=23)?3:4;               /* 用重编后的最终词取宽 */
+            int ww=SLOTW(i);                               /* 长指令低半字 8、高半字 0 */
+            if(ww==0) continue;
+            if(ww==8 && sp>32768-8){ fwrite(stream,1,(size_t)sp,f); sp=0; }
             uint32_t p=1;
-            for(int j=0;j<ww;j++){
-                uint32_t t=((uint32_t)PGW(i)/p)%243u;       /* 每 tryte 5 trit */
-                stream[sp++]=(unsigned char)t;
-                p*=243u;
+            if(ww==8){                                     /* 低 4 tryte + 高 4 tryte */
+                for(int j=0;j<4;j++){
+                    stream[sp++]=(unsigned char)(((uint32_t)PGW(i)/p)%243u);
+                    p*=243u;
+                }
+                p=1;
+                for(int j=0;j<4;j++){
+                    stream[sp++]=(unsigned char)(((uint32_t)PGW(i+1)/p)%243u);
+                    p*=243u;
+                }
+            } else {
+                for(int j=0;j<ww;j++){
+                    uint32_t t=((uint32_t)PGW(i)/p)%243u;   /* 每 tryte 5 trit */
+                    stream[sp++]=(unsigned char)t;
+                    p*=243u;
+                }
             }
             if(sp>32768-4){ fwrite(stream,1,(size_t)sp,f); sp=0; }
         }
@@ -547,7 +580,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     {   /* 槽宽不变量自校验：重写只动 trit≥3，宽度（低 3 trit）不该变。
          * 一旦变了，写出的字节数与头部声明的长度就对不上（产物损坏）——当场报错，不写坏文件。 */
         long long tot1=0;
-        for(int i=0;i<n;i++) tot1+=((PGW(i)%243)%27>=23)?3:4;
+        for(int i=0;i<n;i++) tot1+=SLOTW(i);
         if(tot1!=off_total0){
             fprintf(stderr,"trirv_cc: internal: TRV2 槽宽在重写中变化（%lld → %lld）\n",off_total0,tot1);
             return 1;

@@ -291,6 +291,11 @@ static const InstDef IDEFS[] = {
     {20,5,0,'R',OP_FCVTW},{20,8,0,'R',OP_FCVTW_T},{20,7,0,'R',OP_FCVTF},
     {21,0,1,'R',OP_FEQ},{21,1,1,'R',OP_FLT},{21,2,1,'R',OP_FLE},
     {21,0,0,'R',OP_FEQ},{21,1,0,'R',OP_FLT},{21,2,0,'R',OP_FLE},  /* P3: TF20 比较档 */
+    /* ADR-63 长指令 FMA（opcode 26/class 0，40 trit）：IDEFS 登记供 ITAB 覆盖锁
+     * 审计；20-trit decode_one 在 opc==26 处直接返回 OP_ILLEGAL，实际长解码走
+     * decode_long()。行三元组 (26,var,prec) 与 isa.INST/ITAB 对齐。 */
+    {26,0,0,'L',OP_FMA},{26,0,1,'L',OP_FMA},{26,1,0,'L',OP_FMA},{26,1,1,'L',OP_FMA},
+    {26,2,0,'L',OP_FMA},{26,2,1,'L',OP_FMA},{26,3,0,'L',OP_FMA},{26,3,1,'L',OP_FMA},
 };
 #define NIDEFS (sizeof(IDEFS)/sizeof(IDEFS[0]))
 
@@ -323,6 +328,7 @@ static Inst decode_one(uint32_t raw) {
     Inst in; memset(&in,0,sizeof(in));
     in.nslots = 1;
     in.rd=rd; in.rs1=rs1; in.rs2=rs2; in.funct2=(uint8_t)f2; in.op=OP_NOP;
+    if(opc==26){ in.op=OP_ILLEGAL; return in; }  /* ADR-63：长指令不得按 20-trit 短解码 */
     const InstDef *d=NULL;
     for (size_t i=0;i<NIDEFS;i++) {
         const InstDef *e=&IDEFS[i];

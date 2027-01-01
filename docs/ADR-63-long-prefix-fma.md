@@ -1,7 +1,7 @@
 # ADR-63：长指令前缀协议与 FMA 编码冻结
 
 - **状态**：已裁决（2027-01-02，用户）
-- **范围**：TriRV 长指令前缀（opcode 26，40 trit / 8 tryte）与 class 0 FMA（4 操作数标准 FMA）
+- **范围**：TriRV 长指令前缀（opcode 26，40 trit / 8 tryte）与 class 0 FMA（4 操作数标准 FMA）；PyVM/CVM、`isa/asm.py`、C 编译器对象输入（ITAB fmt=6 + `.trvo` LINE 双槽汇编）一次做全
 - **前置**：本 ADR 的编码冻结必须先于实现；实现范围按用户裁决一次做全（规范、编码、PyVM/CVM、汇编器、测试、文档），不分批、不做 FMA-to-dst 累加型或 FMUL+FADD 近似。
 
 ## 1. 为什么需要长指令
@@ -156,7 +156,7 @@ value = (-1)^s × M × 3^(E - bias - (mant_trits - 1))
 1. **规范层**：本 ADR-63；`docs/isa/trirv-isa-spec-v1.0.md` 新增长指令/FMA 章节，更新计数 111→119；`docs/isa/trirv-isa-contract-review.md` 同步。
 2. **编码层**：`isa/isa.py` 增 8 条 FMA `INST` 条目；`encode_long_word()` 与长指令解码；`isa/gen_isa_h.py` 生成物同步；`isa/test_isa_completeness.py` 与 `tests/tri_isa_guard.py` 更新（长指令不纳入 20-trit 三字段空间审计，单独校验）。
 3. **PyVM/CVM**：槽制下长指令按两个 20-trit 槽取指（PC+8）；TRV2 流制按 8 tryte 宽度；实现 `float.py`/`float.h` 的 FMA 精确整数算法，覆盖 4 变体 × 5 rm × 2 精度及 §4.2 边界，双 VM 逐位一致。
-4. **汇编器**：`isa/asm.py` 接受 8 条 FMA 助记符（`rd, rs1, rs2, rs3, [rm]`，rm 支持 0–4 或 `rne/rtz/rdn/rup/rmm`，缺省 RNE），输出 40-trit 单元素（槽数按 2 计）；不改变现有 20-trit 编码与 `opcode 24/25`。C 编译器（C 源码 codegen/ITAB）不新增 FMA 发射；FMA 作为汇编器/VM 指令提供。
+4. **汇编器与 C 编译器对象输入**：`isa/asm.py` 接受 8 条 FMA 助记符（`rd, rs1, rs2, rs3, [rm]`，rm 支持 0–4 或 `rne/rtz/rdn/rup/rmm`，缺省 RNE），输出 40-trit 单元素（槽数按 2 计）；C 编译器 ITAB 登记 8 条 FMA（fmt=6），`.trvo` LINE 文本由 `asm_long_parse()` 汇编为低/高两槽，`write_trv2`/TRV1 输出支持长指令（C 源码 codegen 不发射 FMA）。不改变现有 20-trit 编码与 `opcode 24/25`。
 5. **测试**：新增 `tests/fma_e2e.py`，覆盖 8 条编码往返、4 变体、5 rm、2 精度、特殊值、Inf×0、±0、次正规、溢出/下溢、非法保留字段/寄存器、PyVM×CVM 逐位差分，并登记 `tests/run_all_tests.py`。
 6. **回归**：`vm_`、`compact_e2e`、`trv2_e2e`、`trv2_relax_e2e`、`cc_trv2_sym`、`selfhost_std_lock` 等保持通过。
 

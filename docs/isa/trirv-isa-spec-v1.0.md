@@ -300,7 +300,7 @@
 - **特殊值**：`±0` 用 `E=0, M=0`（sign 区分正负）；`±Inf` 用 `E=max_exp, M=0`；`NaN` 用 `E=max_exp, M≠0`（`QNAN=INF_POS+1`）。见 `tf40_init/tf20_init/tf_dec`。
 - **尾数**：规格化尾数 M ∈ `[3^(m-1), 3^m)`，首位（1 或 2）**显式存储**（无隐藏位）。这符合草稿这一点。
 - 浮点指令：`FADD/FSUB/FMUL/FDIV/FSQRT`（19；无后缀为 TF40，`.S` 为 TF20）、`FLW/FSW`（20；存在 `.S` 编码，但 VM 只做 raw 搬运、两档共用 `load_word`/`store_word` 40-trit 路径，档位由后续算术指令解释；`vm/py/vm.py:1074-1076` 注释）、`FCVT.W`、`FCVT.F`、`FCVT.W.T`（RTZ）、`FEQ/FLT/FLE`（21；`.S` 为 TF20 档）。短指令共 23 条编码。
-- **FMA 长指令（ADR-63，2027-01-02 已实现）**：`FMADD/FMSUB/FNMSUB/FNMADD` 的 `.TF20/.TF40` 共 8 条，opcode 26（class 0）40 trit：`op(3)=26 + class(3)=0 + rd/rs1/rs2/rs3(16) + var(2) + rm(2) + prec(1) + reserved(13)`；`var` 0/1/2/3 = FMADD/FMSUB/FNMSUB/FNMADD，`rm` 0..4 = RNE/RTZ/RDN/RUP/RMM，`prec` 0/1 = TF20/TF40；保留字段、保留 var/rm/prec、寄存器字段≥32 均为非法指令。精确 4 寄存器 FMA、单次舍入，语义/边界见 [ADR-63](../ADR-63-long-prefix-fma.md)；回归 `tests/fma_e2e.py` 110 PASS（PyVM/CVM 逐位）。
+- **FMA 长指令（ADR-63，2027-01-02 已实现）**：`FMADD/FMSUB/FNMSUB/FNMADD` 的 `.TF20/.TF40` 共 8 条，opcode 26（class 0）40 trit：`op(3)=26 + class(3)=0 + rd/rs1/rs2/rs3(16) + var(2) + rm(2) + prec(1) + reserved(13)`；`var` 0/1/2/3 = FMADD/FMSUB/FNMSUB/FNMADD，`rm` 0..4 = RNE/RTZ/RDN/RUP/RMM，`prec` 0/1 = TF20/TF40；保留字段、保留 var/rm/prec、寄存器字段≥32 均为非法指令。精确 4 寄存器 FMA、单次舍入，语义/边界见 [ADR-63](../ADR-63-long-prefix-fma.md)；C 编译器 `.trvo`/ITAB 对象输入同样支持（fmt=6，双槽）；回归 `tests/fma_e2e.py` 114 PASS（PyVM/CVM 逐位 + C 编译器对象输入）。
 - **缺失（未实现/排期）**：`FMIN/FMAX`、`FSGNJ*`、`FCLASS`、`FMV*`、无符号 `FCVT`、`fcsr/fflags/frm` 舍入模式与异常标志。
 - 草稿中的 `1+7+32` 是候选 ADR-03（提高尾数精度、缩短指数），**不是当前实现**；现行冻结参数为 `1+10+29`（ADR-01 v2）。
 

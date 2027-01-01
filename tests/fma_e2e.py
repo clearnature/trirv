@@ -11,6 +11,7 @@
 """
 import os
 import random
+import shutil
 import struct
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import isa
 import asm
 import float as tf
 import vm
+from _build_cache import build_host_cc
 
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -177,6 +179,52 @@ for _ in range(5):
         break
     vsm.step()
 check("migrate_trv1_stream 跨长指令分支", vsm.regs[10] == 7, vsm.regs[10])
+
+# C 编译器对象输入：.trvo LINE 的 FMA 长指令（ITAB fmt=6，双槽）→ TRV2/TRV1 执行
+def test_cc_fma_object():
+    if not os.path.isfile(CVM):
+        check("C 编译器 FMA 对象输入（CVM 存在）", False, CVM)
+        return
+    ccbin = build_host_cc()
+    d = tempfile.mkdtemp(prefix="fma_cc_")
+    try:
+        libp = os.path.join(d, "fma_lib.trvo")
+        mainp = os.path.join(d, "fma_main.c")
+        open(libp, "w", encoding="utf-8").write(
+            "TRVO 1\nFUNC tf_fma 0\n"
+            "LINE ADDI t0, x0, 2\n"
+            "LINE ADDI t1, x0, 3\n"
+            "LINE ADDI t2, x0, 4\n"
+            "LINE FCVT.F f0, t0\n"
+            "LINE FCVT.F f1, t1\n"
+            "LINE FCVT.F f2, t2\n"
+            "LINE FMADD.TF40 f3, f0, f1, f2, rne\n"
+            "LINE FCVT.W.T a0, f3\n"
+            "LINE JALR zero, 0(ra)\n"
+            "ENDFUNC\nEND\n")
+        open(mainp, "w", encoding="utf-8").write(
+            "int tf_fma(void);\nint main(void){ return tf_fma(); }\n")
+        for tag, fmt_env in (("TRV2", None), ("TRV1", "1")):
+            outp = os.path.join(d, "fma_main_%s.trv" % tag)
+            env = dict(os.environ)
+            env.pop("TRV_FORMAT", None)
+            env.pop("TRV_PACK12", None)
+            env.pop("TRV_COMPACT", None)
+            if fmt_env:
+                env["TRV_FORMAT"] = fmt_env
+            r = subprocess.run([ccbin, mainp, outp, "-l", libp], env=env,
+                               capture_output=True, text=True, timeout=90)
+            check("C 编译器 .trvo FMA 编译（%s）" % tag, r.returncode == 0,
+                  (r.stderr or r.stdout)[-200:])
+            if r.returncode == 0 and os.path.exists(outp):
+                rc = subprocess.run([CVM, outp, "/dev/null"], capture_output=True,
+                                    timeout=30).returncode
+                check("C 编译器 .trvo FMA CVM 执行（%s）" % tag, rc == 10, rc)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+test_cc_fma_object()
 
 
 # ===========================================================================

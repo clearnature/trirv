@@ -133,13 +133,14 @@ static int sym_parse_lbl(const char*line,char*sym,int symcap,long long*val,int*r
  *   普通指令行  → -1，由调用方编码并按弛豫标记占槽 */
 static int asm_txt_count(char*s,int idx,int add){
     if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=0; if(add) add_label(s,idx); *colon=':';
-        char*t=colon+1; while(*t==' ')t++; return *t?1:0; }
+        char*t=colon+1; while(*t==' '||*t=='\t')t++; return *t?(asm_long_is(t)?2:1):0; }
     else if(*s&&strchr(s,'&')){
         char sym[128]; long long v; int rd;
         if(sym_parse(s,sym,sizeof(sym),&v,&rd))
             return 7;                     /* 未命中（首轮前向引用）：保守上界 */
         return sym_emit(NULL,idx,rd,v)-idx; /* 仅计数 */
     }
+    else if(*s&&asm_long_is(s)) return 2;  /* ADR-63：长指令占 2 槽 */
     return -1;
 }
 

@@ -288,6 +288,13 @@ static const InstDef ITAB[] = {
        口径 = isa/isa.py:169-178 与 vm/c/vm.c:267-272。 */
     {"FLW",20,1,0,1},{"FLW.S",20,0,0,1},{"FSW",20,3,0,2},{"FSW.S",20,2,0,2},
     {"FCVT.W",20,5,0,0},{"FCVT.F",20,7,0,0},{"FCVT.W.T",20,8,0,0},
+    /* ADR-63 长指令 FMA（opcode 26/class 0，40 trit=双 20-trit 槽）：fmt=6；
+       fu=var(0..3)、f2=prec(0=TF20,1=TF40)。C 源码 codegen 不发射 FMA；对象输入
+       的 .trvo LINE 由 asm_long_parse() 解析为低/高两槽。 */
+    {"FMADD.TF20",26,0,0,6},{"FMADD.TF40",26,0,1,6},
+    {"FMSUB.TF20",26,1,0,6},{"FMSUB.TF40",26,1,1,6},
+    {"FNMSUB.TF20",26,2,0,6},{"FNMSUB.TF40",26,2,1,6},
+    {"FNMADD.TF20",26,3,0,6},{"FNMADD.TF40",26,3,1,6},
 
     /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
        （vm/c/vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
@@ -445,6 +452,81 @@ static int asm_imm_reg(char *s,long *imm,const char *op){
     *par='(';
     *imm=v;
     return r;
+}
+/* ADR-63 长指令（opcode 26/class 0 FMA）：仅供 .trvo/文本对象输入的汇编直写通道。
+ * 返回 1=成功写 lo/hi；0=非长指令；-1=识别到 FMA 行但语法/寄存器/rm 非法。
+ * 低半字：op(26)+class(0)+rd/rs1/rs2+rs3 低 2 trit；高半字：rs3 高 2 trit+
+ * var(2)+rm(2)+prec(1)+reserved(13=0)。与 isa.py 的 40-trit 排布逐位一致。 */
+static int asm_long_is(const char *line){
+    while(*line==' '||*line=='\t') line++;
+    char op[32];
+    if(sscanf(line,"%31s",op)!=1) return 0;
+    const InstDef*d=find_inst(op);
+    return d && d->fmt==6;
+}
+static int asm_long_parse(const char*line,uint32_t*lo,uint32_t*hi){
+    while(*line==' '||*line=='\t') line++;
+    char op[32];
+    if(sscanf(line,"%31s",op)!=1) return 0;
+    const InstDef*d=find_inst(op);
+    if(!d||d->fmt!=6) return 0;
+    const char*p=line+strlen(op);
+    while(*p==' '||*p=='\t') p++;
+    char ops[5][64]; int no=0;
+    while(*p){
+        while(*p==' '||*p=='\t') p++;
+        if(!*p) break;
+        if(no>=5){
+            if(ASM.ASM_FINAL) fprintf(stderr,"[asm] %s 操作数过多（line: %s）\n",op,line);
+            return -1;
+        }
+        int k=0;
+        while(*p && *p!=',' && k<63) ops[no][k++]=*p++;
+        while(k>0 && (ops[no][k-1]==' '||ops[no][k-1]=='\t')) k--;
+        ops[no][k]=0;
+        if(k==0){
+            if(ASM.ASM_FINAL) fprintf(stderr,"[asm] %s 空操作数（line: %s）\n",op,line);
+            return -1;
+        }
+        no++;
+        while(*p==' '||*p=='\t') p++;
+        if(*p==','){ p++; continue; }
+        if(*p){
+            if(ASM.ASM_FINAL) fprintf(stderr,"[asm] %s 操作数后有多余内容（line: %s）\n",op,line);
+            return -1;
+        }
+    }
+    if(no<4||no>5){
+        if(ASM.ASM_FINAL)
+            fprintf(stderr,"[asm] %s 需要 4 个 freg 和可选 rm（实得 %d，line: %s）\n",op,no,line);
+        return -1;
+    }
+    int rd=freg_ck(ops[0],op), rs1=freg_ck(ops[1],op);
+    int rs2=freg_ck(ops[2],op), rs3=freg_ck(ops[3],op);
+    if(rd<0||rs1<0||rs2<0||rs3<0) return -1;
+    int rm=0;
+    if(no==5){
+        char low[32]; int k=0;
+        while(ops[4][k] && k<31){ low[k]=(char)tolower((unsigned char)ops[4][k]); k++; }
+        low[k]=0;
+        if(!strcmp(low,"rne")) rm=0;
+        else if(!strcmp(low,"rtz")) rm=1;
+        else if(!strcmp(low,"rdn")) rm=2;
+        else if(!strcmp(low,"rup")) rm=3;
+        else if(!strcmp(low,"rmm")) rm=4;
+        else {
+            char *end=NULL; long v=strtol(low,&end,0);
+            if(end==low || (end&&*end) || v<0 || v>4){
+                if(ASM.ASM_FINAL) fprintf(stderr,"[asm] %s 非法 rm=%s（line: %s）\n",op,ops[4],line);
+                return -1;
+            }
+            rm=(int)v;
+        }
+    }
+    *lo = 26u + (uint32_t)rd*729u + (uint32_t)rs1*59049u
+              + (uint32_t)rs2*4782969u + (uint32_t)(rs3%9)*387420489u;
+    *hi = (uint32_t)(rs3/9) + (uint32_t)d->fu*9u + (uint32_t)rm*81u + (uint32_t)d->f2*729u;
+    return 1;
 }
 static const char* regname(int r){
     static char buf[8];

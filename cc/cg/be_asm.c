@@ -214,6 +214,13 @@ static uint32_t asm_line(const char*line,int idx){
         }
         return 0;
     }
+    if(d->fmt==6){
+        /* ADR-63 长指令须由 RAW 双槽通道（asm_long_parse）处理；走到 asm_line
+         * 说明调用点漏了长指令分派——显式报错，不静默变 NOP。 */
+        if(ASM.ASM_FINAL)
+            fprintf(stderr,"[asm] %s 是 ADR-63 长指令，不能走单槽 asm_line（line: %s）\n",op,line);
+        return 0;
+    }
     /* 无操作数系统指令 */
     if(!strcmp(op,"ECALL")) return encI(O_SYSTEM,0,0,0,0);
     if(!strcmp(op,"FENCE.I")) return encI(O_FENCE,1,0,0,0);   /* ADR-05 */
