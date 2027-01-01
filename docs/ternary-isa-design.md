@@ -1,6 +1,8 @@
 # ternary-isa-design
 状态：进行中（ADR-32 批次 2.15 统一补标——该文档未逐份定稿，收官时更新）
 
+> **现行规范指针（2027-01-01）**：成文规范见 [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md)，契约审查见 [trirv-isa-contract-review.md](trirv-isa-contract-review.md)。本文为设计/历史记录，参数与指令计数以 `isa/isa.py` + ADR-01 v2 为准；正文残留的 45-trit/9-tryte 与旧计数属历史叙述。
+
 # TriRV——基于 RISC-V 哲学的原生三进制 ISA 设计
 
 > 目标：在 40-trit 字长（8 tryte）、非平衡三进制（0/1/2）的原生 VM 上，定义一套类 RISC-V 的精简指令集。
@@ -602,12 +604,13 @@ PyVM × C VM）；`fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` 与
 | 20 | F-MEM（FLW/FSW） | I/S |
 | 21 | F-CMP（FEQ/FLT/FLE） | R |
 | 22 | T-LIT（文字运算 x^a，LIT0/1/2，2026-11-23 实现） | R |
-| 23–26 | 保留（TC 压缩扩展预留） | — |
+| 23 | TC（压缩，变长；6 子格式，2026-11 落地） | 变长/槽制见规范 §7 |
+| 24–26 | 预留 | — |
 
-> **分配现状（以代码为唯一真相源，2026-11-23 核对）**：3-trit opcode 共 27 个槽位
-> （0..26），已用 23 个（0–22，22 = T-LIT 文字运算），余 4 个（23–26）留给 TC。
-> 明细见 `isa.py` 的 `OPCODE` / `INST` 表，当前共 **99 条指令**。
-> 校验：`python3 -c "import isa as i; print(len(i.INST))"` → `99`。
+> **分配现状（以代码为唯一真相源，2027-01-01 核对）**：3-trit opcode 共 27 个槽位
+> （0..26），已用 **24 个**（0–23，23 = TC 压缩），余 3 个（24–26）预留。
+> 明细见 `isa.py` 的 `OPCODE` / `INST` 表，当前共 **109 条指令编码**（含 TF20 `.S` 档与 6 条高区 Zicsr 别名）。
+> 校验：`python3 -c "import sys;sys.path.insert(0,'isa');import isa;print(len(isa.INST))"` → `109`。
 >
 > 漂移记档（2026-11-23）：旧版把 19–26 整段标"保留（TC）"——F 扩展（P2）
 > 落地时占用 19/20/21 但未回写本表，且指令计数停在 74；TERNARY_COMPAT_PLAN
@@ -627,7 +630,7 @@ Post 文字运算 literal `x^a`（a∈{0,1,2}，逐 trit 循环）——Kleene �
 
 - **编码**：opcode=22（T-LIT），R 型，funct=a（0/1/2），funct2=0，
   rd=目的，rs1=源（rs2 忽略）；助记符 **LIT0/LIT1/LIT2**
-- **现状（2026-11-23 已实现 ISA+双 VM）**：INST 三条（102 条总量）、
+- **现状（2026-11-23 已实现 ISA+双 VM）**：INST 三条（当前总量 109，见 §6 与 `trirv-isa-spec-v1.0.md`）、
   trirv_asm 助记符、PyVM `_tritwise` lit1/lit2、CVM LUT_LIT1/2（tryte 表，
   tritwise mode 4/5，switch+goto 双路径）、trirv_cc ITAB、tri-isa.h 再生。
   契约 `tlit_e2e`：35 值扫描 ×双 VM 字节一致 + 汇编文本路径 +
@@ -760,12 +763,12 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 
 ---
 
-## 11. 实现状态（2026-11-18 更新）
+## 11. 实现状态（2026-11-18 更新；历史记录，参数以 ADR-01 v2 的 40-trit/8-tryte 为准）
 
 设计文档与代码已对齐，`isa.py`（编码真源）、`trirv_vm.py`（Python VM）、
 `vm.c`（C VM）、`asm.py`（汇编器）四者一致。要点：
 
-- **指令编码**：`INST` 共 99 条（TI/TT/M/A/Zicsr/PRIV/F 全扩展，以 trirv_isa.INST 为准；2026-11-23 +LW4/SW4），全部
+- **指令编码**：`INST` 共 109 条编码（TI/TT/M/A/Zicsr/PRIV/F/T-PACK/T-LIT 全扩展，以 `isa/isa.py` 为准；2027-01-01 核对），全部
   encode→decode 往返自洽。`EBREAK` 用 `funct=1`（t7..t8）区分，不占用与 imm 高位
   重叠的 funct2 区；`TSEXT` 落为 `opcode=11,funct=2` 的单操作数 R 型指令。
 - **SRA/SRAI**：定义为有符号值 ÷ 3^sh **向零取整**（与 DIV 及 C VM `divmod_word`
