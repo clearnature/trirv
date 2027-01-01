@@ -72,7 +72,7 @@ P0 目标冻结/盘点 (W1-2)
 
 | ID | 任务 | 依赖/验收 | 估算 |
 |---|---|---|---|
-| **P3-1** | **TriRV40G 收口**：A 缺的 `AMOMINU/AMOMAXU`、PMP 范围裁决与实现（或修订 Profile）、TF 缺项、TC 可选包 G-06、D-05/D-06/D-07 收口 | 40G Profile 测试清单全过；软件数据（步数/堆/回归）记录 | 6–10 d |
+| **P3-1** | **TriRV40G 收口**：PMP 范围裁决与实现（或修订 Profile）、TF 缺项、TC 可选包 G-06、D-05/D-06/D-07 收口（A 扩展 11 条已补齐；D-05 私有过渡与 40-trit ACLINT MMIO 已实现） | 40G Profile 测试清单全过；软件数据（步数/堆/回归）记录 | 6–10 d |
 | **P3-2** | **TriRV20E / TriRV20-MCU**：20-trit XLEN、TI-E 16 GPR/编码、TM/TT/T-PACK/T-LIT/TC/M-U/PMP（按 P0 裁决）；20E 的极小面积路径 | 20E/20-MCU 软件矩阵（PyVM/CVM/编译器）；FPGA 小面积候选评估 | 8–12 d |
 | **P3-3** | **TriRV40A**：完整特权（HS/VS/VU/H）、SvT26/32/38、PMP/Smepmp、AIA/Sstc/ACLINT、Smstateen、Sscofpmf、Smrnmi、Sdext/Sdtrig、SBI、TB | 按特权规范子集分批验收；每扩展独立测试/状态标注，不一次性打包 | 8–14 w（拆子批） |
 | **P3-4** | **TriRV80**：80-trit XLEN/数据通路/原生全 64 位、TF80、80-trit satp/PTE 同构扩宽、TB 等 | 80 目标软件矩阵；与 40 金样分离 | 8–12 w（独立立项） |

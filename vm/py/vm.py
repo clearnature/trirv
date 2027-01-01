@@ -35,6 +35,16 @@ NREG = _PROFILE.nreg if _PROFILE.nreg is not None else 32
 WORD_TRYTES = _PROFILE.word_trytes
 MISA = _misa_value(_PROFILE)
 
+# D-07 豁免集合（模块级只建一次）：S/B 的 rd 槽是立即数片段；CSR?I 的 rs1
+# 是 uimm；ECALL/EBREAK/FENCE/MRET/WFI 不使用 rs1 寄存器。rd 的非寄存器槽
+# 从 isa.INST 程序化派生，避免新增 S/B 指令时手补集合漏名（FSW.S 曾漏）。
+_I_NO_RS1_REG = frozenset({
+    "ECALL", "EBREAK", "FENCE", "FENCE.I", "MRET", "WFI",
+    "CSRRWI", "CSRRSI", "CSRRCI",
+    "CSRRWI.H", "CSRRSI.H", "CSRRCI.H",
+})
+_RD_NONREG = frozenset(n for n, spec in isa.INST.items() if spec[3] in ("S", "B"))
+
 def s(v):            # 无符号 -> 有符号
     v %= MOD
     return v if v <= HALF else v - MOD
@@ -817,11 +827,6 @@ class VM:
         # 立即数片段；CSR 立即数版（CSR?I）的 rs1 是 uimm；ECALL/EBREAK/FENCE/
         # MRET/WFI 不使用 rs1 寄存器——这些都不按寄存器检查。
         fmt = isa.INST[name][3]
-        _I_NO_RS1_REG = {
-            "ECALL", "EBREAK", "FENCE", "FENCE.I", "MRET", "WFI",
-            "CSRRWI", "CSRRSI", "CSRRCI",
-            "CSRRWI.H", "CSRRSI.H", "CSRRCI.H",
-        }
         rs1_is_reg = fmt in ("R", "S", "B") or (fmt == "I" and name not in _I_NO_RS1_REG)
         if ((rs1_is_reg and rs1 >= NREG) or
                 (fmt in ("R", "S", "B") and rs2 >= NREG)):
@@ -832,10 +837,6 @@ class VM:
         # ADR-35 补口（审计 2026-11-24）：rd 作寄存器的指令越 32 界 → 非法指令
         # 陷入（与 CVM fmt 条件同口径；原行为 IndexError 崩溃）。B/S 的 rd 槽是
         # 立即数片段（下方 rs1/rs2 钳制覆盖），豁免。
-        _RD_NONREG = {"BEQ","BNE","BLT","BGE","BLTU","BGEU",
-                      "SB","SH","SW","SW4","FSW","FSW.S"}  # S 格式全集（isa.INST fmt=S）：
-        # rd 槽=立即数片段；集合来源=INST 表程序化枚举，勿手补单名（FSW 漏
-        # FSW.S 曾致浮点 SW 全数误陷，浮点差分转红实证）
         if rd >= NREG and name not in _RD_NONREG:
             self._take_trap(isa.CAUSE_ILLEGAL, inst, old_pc)
             self.steps += 1

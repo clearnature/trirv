@@ -142,4 +142,4 @@ RISC-V 的设计哲学是「**一个简单固定的基础 ISA + 模块化标准�
 - **与 RISC-V 名字/角色对应但语义须校正**：RV32I 40 个同名指令；`AND/OR/XOR` 是逐 trit min/max/(a+b) mod 3；移位是 ×3^k/÷3^k；访存宽度是 5/10/20/40 trit（无 `LWU`）；浮点是 TF20/TF40（非 IEEE 754）。
 - **TriRV 私有**：TT 三值逻辑 7 条、T-PACK 2 条、T-LIT 3 条、`LW4/SW4`、TC 压缩、TF20/TF40、CSR 高区与 `mtime/mtimecmp` 私有 CSR。
 - **当前特权范围**：仅 M + U（`priv` 0/3），无 S 态、H 扩展、PMP、页表；ADR-24 明文“不做 S 态与 PMP；RVV 向量不立项”。不要把 RVA23/Server Platform 或“特权规范 v1.0 审核意见”中的 S/H/PMP 属性写成现行 TriRV 承诺。
-- **当前实现/待拍板**：`misa`（0x301）已于 2027-01-01 实现（D-06，只读扩展发现）；`mtime/mtimecmp` 已迁到私有过渡区 `0x1000/0x1001`，`0xB00=mcycle`/`0xB02=minstret`/`0xC01=time` 只读归位（D-05 私有过渡；ACLINT MMIO 待平台）；TC+JALR 的 IALIGN 方案、空洞字节 trap 策略、纯 trit CSR 切换均未拍板（见契约审查 D-01..D-12）。
+- **当前实现/待拍板**：`misa`（0x301）已于 2027-01-01 实现（D-06，只读扩展发现）；`mtime/mtimecmp` 已迁到私有过渡区 `0x1000/0x1001`，`0xB00=mcycle`/`0xB02=minstret`/`0xC01=time` 只读归位（D-05 私有过渡；ACLINT MMIO 已按 40-trit 平台适配实现，标准 64-bit 宽度未实现）；TC+JALR 的 IALIGN 方案、空洞字节 trap 策略、纯 trit CSR 切换均未拍板（见契约审查 D-01..D-12）。

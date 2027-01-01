@@ -57,7 +57,7 @@
 | M/U 其他实现细节（`mstatus`/`mip`/`mtvec`/`mepc`/`mcause`/`mtval`） | 必须（见 §5） | **已实现**：当前二进制位布局（D-02） |
 | `misa`（CSR 0x301，扩展发现） | **v1.0 必须项（D-06）** | **已实现（2027-01-01）**：只读固定值；MXL=TriRV40；扩展位按实现集合置位；写忽略；`tests/vm_misa.py` 21 PASS |
 | `mtime`/`mtimecmp` 迁出 0xB01/0xB02 | **v1.0 必须项（D-05）** | **私有过渡与 ACLINT MMIO 均已实现（2027-01-01）**：私有 CSR mtime=0x1000/mtimecmp=0x1001；ACLINT MMIO MTIME=0x10000000/MTIMECMP=0x10001000（40-trit VM 平台适配）；0xB02 已归还 `minstret`；标准 64-bit ACLINT 宽度未实现 |
-| `mcycle=0xB00` / `minstret=0xB02` 归位、`time=0xC01` | v1.0 迁移要求（D-05）；实现可分批 | **已实现（2027-01-01）**：mcycle/minstret 可写计数器（steps+偏移），time 只读；ACLINT MMIO 仍待后续 |
+| `mcycle=0xB00` / `minstret=0xB02` 归位、`time=0xC01` | v1.0 迁移要求（D-05）；实现可分批 | **已实现（2027-01-01）**：mcycle/minstret 可写计数器（steps+偏移），time 只读；ACLINT MMIO 已按 40-trit 平台适配实现（标准 64-bit 宽度未实现） |
 | TC 12-tryte 取指/译码包（**TRV2 可选契约 opt-in**：启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然） | D-03 可选包契约；槽制不适用 | **部分实现**：Python `isa.pack_stream(..., require_12tryte=True)` 校验可选包；C `TRV_PACK12=1` 输出纯 TI 12-tryte 包（关闭 TC、尾部 NOP 补齐；`tests/tc_pack12.py` 12 PASS）；纯 TC 包/混合规则未实现；默认仍支持混合流；槽制 TC 占 4 tryte 槽、无压缩收益；**D-13=A 已拍板** |
 | 保留寄存器码（`rs1/rs2/rd` 32..80）与 TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION` | **v1.0 必须项（D-07，Bug 修复）** | **已实现（2027-01-01）**：CVM/PyVM 按格式检查 R/I/S/B 合法寄存器字段（I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段；CSR?I 的 rs1 为 uimm；ECALL/EBREAK/FENCE/MRET/WFI 不用 rs1 寄存器）；TC sf6..8 两 VM 均触发非法指令；`tests/vm_illegal_d07.py` 33 PASS |
 | 空洞字节/非法 tryte：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125） | **v1.0 冻结 ADR-40（D-04）** | **已实现**（默认 VM；`TRV_AUDIT_CANONICAL` 构建 exit125） |
@@ -136,7 +136,7 @@
 | `2` | `CAUSE_ILLEGAL`：未定义 opcode/funct 组合；`rd/rs1/rs2` 合法寄存器字段越界与 TC sf6..8（D-07 已实现） | **已实现** |
 | `3` | `CAUSE_BREAKPOINT`：`EBREAK` | **已实现** |
 | `11` | `CAUSE_ECALL_U`：U 态 `ECALL` | **已实现** |
-| `(1<<63)\|7` | 机器定时器中断（MTIMER） | **已实现**（D-05 私有过渡区 `mtime/mtimecmp` 接线；ACLINT MMIO 待平台） |
+| `(1<<63)\|7` | 机器定时器中断（MTIMER） | **已实现**（D-05 私有过渡区 `mtime/mtimecmp` 接线；ACLINT MMIO 已按 40-trit 平台适配实现） |
 | `(1<<63)\|3` | 机器软件中断（MSI/`mipi`） | **已实现**（AMP/CLINT MSIP 模型） |
 
 - 未实现/规划：标准 RISC-V 的 instruction/load/store misaligned、access fault、ECALL_S、ECALL_M 等陷阱码；S/H 的 trap cause/delegation；自定义 `CAUSE_ILLEGAL_TRYTE`/`CAUSE_NONCANON_VA`/`CAUSE_ILLEGAL_2BT`（后两者属 v2.0 讨论，见 D-04）。
@@ -275,7 +275,7 @@
 - **已冻结位布局**（D-02）：`mstatus.MIE=bit3`、`MPIE=bit4`、`MPP=bits[12:11]`；`mip.MTIP=bit7`；`CAUSE` 中断 bit63。
 - **v1.0 必须新增/迁移**（D-05 私有过渡/D-06/D-07 已落地；其余待代码批次）：
   - `misa = 0x301`（D-06，只读扩展发现；编码见 §11；**已于 2027-01-01 实现**）；
-  - `mtime/mtimecmp` 迁出 `0xB01/0xB02`（D-05，目标见 §10；**2027-01-01 私有过渡已实现**，ACLINT MMIO 待平台）；
+  - `mtime/mtimecmp` 迁出 `0xB01/0xB02`（D-05，目标见 §10；**2027-01-01 私有过渡已实现**，ACLINT MMIO 已按 40-trit 平台适配实现）；
   - `mcycle=0xB00`、`minstret=0xB02` 地址归位并支持写入；`time=0xC01` 标准只读（D-05；**2027-01-01 已实现**）；
   - `rs1/rs2>=32` 与 TC sf6..8 的非法指令陷阱（D-07，已于 2027-01-01 修复；见 §12）；
   - TC 12-tryte 取指/译码包（**TRV2 可选契约 opt-in**；D-03；见 §12）；槽制不适用；槽制 TC 处置已拍板 A（D-13：保留、无压缩收益，编译器推荐槽制 TI/流制 TC）。
@@ -299,9 +299,9 @@
 
 ### 10.1 当前状态与冲突
 
-- 当前实现（2027-01-01）：`mtime` 放在 CSR `0xB01`（2817），只读=VM 步进钟；`mtimecmp` 放在 CSR `0xB02`（2818），deadline（`mtime >= mtimecmp` 且 `mstatus.MIE=1` 时步末挂 `irq_timer`；触发后解除武装）。
+- 当前实现（2027-01-01）：`mtime`/`mtimecmp` 已迁出 `0xB01/0xB02`，私有过渡 CSR 位于 `0x1000/0x1001`；另有 ACLINT MMIO `MTIME=0x10000000`、`MTIMECMP=0x10001000`（40-trit VM 平台适配，见 `isa/platform.py`）；`mtime >= mtimecmp` 且 `mstatus.MIE=1` 时步末挂 `irq_timer`，触发后解除武装。
 - **冲突**：RISC-V 标准中 `0xB02 = minstret`（`0xB00 = mcycle`）；`mtime/mtimecmp` 不是标准 CSR（`mtime/mtimecmp` 在 RISC-V 是 CLINT/ACLINT MMIO；`time` CSR 是 `0xC01`）。因此 `mtimecmp=0xB02` 与标准 `minstret` 冲突（审核发现，已核对）。
-- **D-05 判决（部分落地）**：v1.0 必须迁出 `0xB01/0xB02`；2027-01-01 已完成私有 CSR 过渡区 `0x1000/0x1001` 与标准计数器/时间归位，ACLINT MMIO 待平台基址/设备模型实现，不得把私有过渡当最终 ACLINT 实现。
+- **D-05 判决（已落地）**：v1.0 必须迁出 `0xB01/0xB02`；2027-01-01 已完成私有 CSR 过渡区 `0x1000/0x1001`、标准计数器/时间归位，以及 ACLINT MTIMER MMIO 的 40-trit VM 平台适配（`tests/vm_aclint_d05.py` 9 PASS）；标准 64-bit ACLINT 宽度仍未实现，不得把私有过渡当作最终 ACLINT 实现。
 
 ### 10.2 v1.0 迁移目标
 
@@ -319,8 +319,8 @@
 
 | 旧项 | 地址 | v1.0 动作 | 目标 |
 |---|---|---|---|
-| `mtime` | `0x1000`（私有过渡） | **D-05 已迁出 0xB01**：只读指令步进钟；ACLINT MMIO 待平台实现 |
-| `mtimecmp` | `0x1001`（私有过渡） | **D-05 已迁出 0xB02**：deadline；触发后解除武装；ACLINT MMIO 待平台实现 |
+| `mtime` | `0x1000`（私有过渡） | **D-05 已迁出 0xB01**：只读指令步进钟；ACLINT MMIO `0x10000000`（40-trit 平台适配） |
+| `mtimecmp` | `0x1001`（私有过渡） | **D-05 已迁出 0xB02**：deadline；触发后解除武装；ACLINT MMIO `0x10001000`（40-trit 平台适配） |
 | `mcycle` | `0xB00` | **已实现可写计数器**（steps+偏移） | 标准 machine cycle counter；完整标准语义后续 |
 | `minstret` | `0xB02` | **已实现可写计数器**（steps+偏移） | 标准 machine instret counter；完整标准语义后续 |
 | `time` | `0xC01` | **已实现只读过渡**（读=步进钟、写忽略） | 平台时间（与 `mtime` 同源可） |
@@ -352,7 +352,7 @@
 |---|---|---|---|
 | **G-01** | `misa` | **已修复（2027-01-01）**：`0x301` 只读扩展发现，双 VM 一致 | D-06 已关闭；`tests/vm_misa.py` 21 PASS |
 | **G-02** | `mtime/mtimecmp` 迁移 | **私有过渡已实现（2027-01-01）**：0x1000/0x1001；ACLINT MMIO 已按 40-trit 平台适配实现（`tests/vm_aclint_d05.py` 9 PASS）；标准 64-bit 宽度未实现 | D-05：`0xB01/0xB02` 已释放；平台基址见 `isa/platform.py` |
-| **G-03** | 标准计数器/时间 | **已实现（2027-01-01）**：mcycle/minstret 可写、time/cycle/instret 只读；ACLINT MMIO 未实现 | D-05：MMIO 平台化后续 |
+| **G-03** | 标准计数器/时间 | **已实现（2027-01-01）**：mcycle/minstret 可写、time/cycle/instret 只读；ACLINT MMIO 已按 40-trit 平台适配实现（标准 64-bit 宽度未实现） | D-05：MMIO 平台化后续 |
 | **G-04** | 保留寄存器码 | **已修复（2027-01-01）**：CVM/PyVM 按格式检查合法寄存器字段，`rs1/rs2/rd` 越界触发非法指令；立即数片段不误判 | D-07：已关闭；`tests/vm_illegal_d07.py` 33 PASS |
 | **G-05** | TC 子格式 6..8 | **已修复（2027-01-01）**：C/Py VM 对 sf6..8 触发非法指令陷阱 | D-07：已关闭；`tests/vm_illegal_d07.py` 33 PASS |
 | **G-06** | TC 12-tryte 包（TRV2 可选契约） | **部分实现（2027-01-01）**：Python `isa.pack_stream(..., require_12tryte=True)` 校验可选包；C `TRV_PACK12=1` 输出纯 TI 12-tryte 包（关闭 TC、尾部 NOP 补齐；`tests/tc_pack12.py` 12 PASS）；纯 TC 包/混合规则未实现；槽制 TC 占 4-tryte 槽 | D-03：TRV2 可选取指/译码包契约；槽制不适用；**D-13=A 已拍板**；剩余纯 TC/混合包规则 |
@@ -364,7 +364,7 @@
 | **G-12** | 空洞/非法 tryte | ADR-40 规范化读（不 trap）；审计构建 exit125 | D-04：v1.0 冻结 ADR-40；F9/F10 trap 要求移 v2.0 |
 | **G-13** | 完整 S/H/PMP/AIA/... | 均未实现 | D-01：规范列出完整架构；实现=v2.0 目标，不阻塞 v1.0 |
 
-**迁移/实现顺序建议（后续代码批次）**：G-04/G-05 Bug 与 G-01 `misa` 已于 2027-01-01 修复/实现；G-02/G-03 已落私有 CSR 过渡（ACLINT MMIO 待平台）→ G-06 TC 包（Python 校验已落，C write_trv2 待接） → 文档/生成物同步（`isa.py`/`csr_defs.py`/`priv_defs.py` 若建立）；S/H/PMP/AIA 等按 v2.0 立项另行推进。
+**迁移/实现顺序建议（后续代码批次）**：G-04/G-05 Bug 与 G-01 `misa` 已于 2027-01-01 修复/实现；G-02/G-03 已落私有 CSR 过渡与 ACLINT MMIO 平台适配 → G-06 TC 包（Python 校验与 C 纯 TI opt-in 已落，纯 TC/混合规则待） → 文档/生成物同步（`isa.py`/`csr_defs.py`/`priv_defs.py` 若建立）；S/H/PMP/AIA 等按 v2.0 立项另行推进。
 
 ---
 

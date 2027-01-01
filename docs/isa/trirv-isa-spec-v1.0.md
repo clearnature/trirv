@@ -139,8 +139,8 @@
 - `x0` 硬连 0：C VM 每步末 `v->reg[0]=0`（`vm/c/vm.c:2025`）；PyVM 每步末 `self.regs[0]=0`（`vm/py/vm.py:1135-1136`）。
 
 **与草稿的偏差/缺口（待补实现或待裁决）**：
-- **D-07 合法寄存器字段检查（已实现，2027-01-01）**：CVM 与 PyVM 均按指令格式检查合法寄存器字段；R 检查 `rd/rs1/rs2`，I 检查 `rd/rs1`，S/B 检查 `rs1/rs2`，U/J 检查 `rd`；落在 32..80 触发 `CAUSE_ILLEGAL_INSTRUCTION`。I 的 `rs2`、S/B 的 `rd`、U/J 的 `rs1/rs2` 是立即数片段；`CSR?I` 的 `rs1` 是 uimm；`ECALL/EBREAK/FENCE/MRET/WFI` 不使用 rs1 寄存器，均不按寄存器检查（`CSR?I` uimm=40 正例已锁）。回归：`tests/vm_illegal_d07.py`（27 PASS）。
-- **TC 无效子格式 6/7/8（已实现，2027-01-01）**：CVM 在 `decode_one` 的 TC 路径、PyVM 在 `step` 的 TC 分支对 `subformat > 5` 触发 `CAUSE_ILLEGAL_INSTRUCTION`；sf 0..5 语义不变。回归：`tests/vm_illegal_d07.py`（27 PASS）。
+- **D-07 合法寄存器字段检查（已实现，2027-01-01）**：CVM 与 PyVM 均按指令格式检查合法寄存器字段；R 检查 `rd/rs1/rs2`，I 检查 `rd/rs1`，S/B 检查 `rs1/rs2`，U/J 检查 `rd`；落在 32..80 触发 `CAUSE_ILLEGAL_INSTRUCTION`。I 的 `rs2`、S/B 的 `rd`、U/J 的 `rs1/rs2` 是立即数片段；`CSR?I` 的 `rs1` 是 uimm；`ECALL/EBREAK/FENCE/MRET/WFI` 不使用 rs1 寄存器，均不按寄存器检查（`CSR?I` uimm=40 正例已锁）。回归：`tests/vm_illegal_d07.py`（33 PASS）。
+- **TC 无效子格式 6/7/8（已实现，2027-01-01）**：CVM 在 `decode_one` 的 TC 路径、PyVM 在 `step` 的 TC 分支对 `subformat > 5` 触发 `CAUSE_ILLEGAL_INSTRUCTION`；sf 0..5 语义不变。回归：`tests/vm_illegal_d07.py`（33 PASS）。
 - 草稿写“opcode 17 待核查（保留）”：实际 opcode 17 = **PRIV**（`MRET/WFI`，`isa.py` INST 表）；已实现。
 
 ---
@@ -280,11 +280,11 @@
 
 ### 6.2 TA（原子，11 条，opcode 18）
 
-`LRW, SCW, AMOADD, AMOSWAP, AMOAND, AMOOR, AMOXOR, AMOMIN, AMOMAX`。
+`LRW, SCW, AMOADD, AMOSWAP, AMOAND, AMOOR, AMOXOR, AMOMIN, AMOMAX, AMOMINU, AMOMAXU`（共 11 条）。
 
 - 当前实现为单 40-trit 字宽，无 `.W/.D` 区分；`LRW/SCW` 是 RISC-V `LR.W/SC.W` 角色的三进制命名。
-- **缺** `AMOMINU/AMOMAXU`（`isa.INST` 无）；草稿已标注，但保密。
-- **`aq/rl` 内存序位**：`isa.INST` 的 A 指令只用 `funct/funct2` 选操作（`LRW` funct2=0、`SCW` funct2=1、AMO funct2=0..6），**没有 aq/rl 字段实现**；VM 用共享内存锁/版本号实现单核/AMP 保留语义（`vm/c/vm.c:1447`、`vm/py/vm.py` `lr_valid`），没有 RISC-V A 的 aq/rl 内存序语义。D-09 裁定：v1.0 明确记录“单核——`aq/rl` 未实现”；多核版本再实现（草稿 §6.2 的“必须按 RISC-V A 定义”不作为 v1.0 要求）。
+- **已补齐** `AMOMINU/AMOMAXU`（2027-01-01；有符号 min/max 与无符号 min/max 各两条），A 扩展现为完整 11 条；回归 `tests/vm_amo_extra.py` 6 PASS。
+- **`aq/rl` 内存序位**：`isa.INST` 的 A 指令只用 `funct/funct2` 选操作（`LRW` funct2=0、`SCW` funct2=1、AMO funct2=0..8），**没有 aq/rl 字段实现**；VM 用共享内存锁/版本号实现单核/AMP 保留语义（`vm/c/vm.c:1447`、`vm/py/vm.py` `lr_valid`），没有 RISC-V A 的 aq/rl 内存序语义。D-09 裁定：v1.0 明确记录“单核——`aq/rl` 未实现”；多核版本再实现（草稿 §6.2 的“必须按 RISC-V A 定义”不作为 v1.0 要求）。
 
 ### 6.3 TF（三进制浮点，23 条编码，opcode 19/20/21）
 
@@ -497,7 +497,7 @@
 |---|---|---|---|---|
 | **TriRV20E**（可选） | 20 | TI-E（16 GPR）+ TM + TT + M/U + PMP | 极小面积 MCU/协处理器 | **规划（未实现）**；当前 `NREG=32`、`XLEN=40` 硬编码，无 TI-E/PMP |
 | **TriRV20-MCU** | 20 | TI + TM + TT + T-PACK + T-LIT + TC + M/U + PMP | 32 位对标嵌入式 MCU | **规划（未实现）**；无 20-trit XLEN、无 PMP |
-| **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF + TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U + PMP | 64 位量级自举/裸机宿主 | **部分实现**；但表中 `TA(11)` 与现状不符：当前 A 已补齐 **11 条**；**PMP 未实现**；TF 缺 FMA/符号注入等；**不能声称已满足 40G** |
+| **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF + TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U + PMP | 64 位量级自举/裸机宿主 | **部分实现**；`TA(11)` 已补齐（A=11 条）；**PMP 未实现**（v2.0 目标）；TF 缺 FMA/符号注入等；TC 可选包部分实现；**不能声称已满足 40G** |
 | **TriRV40A**（服务器/OS 主线） | 40 | TriRV40G + 6 态完整特权（HS/VS/VU/H）+ SvT26/32/38 + 64 PMP/Smepmp + ACLINT/Sstc/AIA + Smstateen + Zicntr/Zihpm/Sscofpmf + Sdext/Sdtrig + SBI + TB | 类 Unix OS/虚拟化/服务器 | **规划（未实现）**；当前 M/U-only（ADR-24），无 S/H/PMP/AIA/Sv*/TB；与 D-01 的 v1.0 实现范围不冲突（规范列出、v2.0 实现） |
 | **TriRV80** | 80 | TriRV40A 超集（80-trit satp/PTE 同构扩宽）+ 原生全 64 位覆盖 + TF80 | HPC/全 64-bit·128-bit 对标 | **规划（未实现）**；无 80-trit XLEN、无 `TF80`/`TV`/`TB`；当前 bootstrap `long long` 仅 `bin_mod(64)=2^63` 受限 |
 | **TriRV320V** | 320（8×40） | TriRV40A/80 + TV（64 B base-243） | 512-bit 宽 SIMD 对标 | **规划（未实现）**；无 TV/向量/320-trit 支持 |
@@ -505,7 +505,7 @@
 
 **核对注记（必须保留）**：
 - **7 家族均未完成“软件模拟 + 虚拟机 + 编译器”全验证**；当前唯一可用实现是 **TriRV40 的已实现子集**（不是完整 40G/40A）。上表是规划，任何 Profile 声明在实现/ADR/验证落地前不得当作承诺。
-- **TriRV40G 的模块表与现状冲突**：`TA(11)` 已补齐（2027-01-01 新增 AMOMINU/AMOMAXU）；`PMP` → 当前未实现且属于 v2.0 目标（D-01/ADR-24 的 v1.0 实现范围是 M/U-only）。若要按上表宣称 40G，仍需实现或调整 PMP 范围，并改判/补 ADR。
+- **TriRV40G 的模块表与现状差距**：`TA(11)` 已于 2027-01-01 补齐（新增 AMOMINU/AMOMAXU）；`PMP` → 当前未实现且属于 v2.0 目标（D-01/ADR-24 的 v1.0 实现范围是 M/U-only）；TF 缺项与 TC 可选包规则仍未闭环。若要按上表宣称 40G，仍需实现或调整 PMP 范围，并改判/补 ADR。
 - **TriRV20E 的 16 GPR/TI-E**、**TriRV20 系列**、**TriRV80+ 的 80/320/640-trit 数据通路、TF80、TV、TB** 均无代码；现有 ISA 编码/VM/编译器/ABI 都按 40-trit 写死。
 - 本表补入原规范 §12 遗漏的 **TriRV320V**（原表仅写到 TriRV640V；现按 2027-01-01 用户规划表完整登记）。
 
@@ -521,7 +521,7 @@
   2. VM 的算术域、访存宽度、CSR/特权/浮点/向量按 family 分档，保留 TriRV40 现有 golden 不漂移；
   3. 编译器类型尺寸/帧布局/ABI/调用约定/指令选择按 family target 参数化（当前 `be_shared.h` 等按 8-tryte 硬编码）；
   4. 为每个 Profile 建独立契约测试与 cross-VM 差分；未通过前不得宣称支持。
-- 即使只做 TriRV40G 目标，也需先补 A 缺项/PMP/TF 缺项/TC 可选包等（见 §1.3 与契约审查 D 表）。
+- 即使只做 TriRV40G 目标，也需先补 PMP/TF 缺项/TC 可选包等（见 §1.3 与契约审查 D 表）。
 
 ### 12.2 验证状态与硬件数据门槛（数据必须实测）
 
@@ -561,7 +561,7 @@
 **① 名字/角色一一对应（编码全部不同）**
 - RV32I 40 个同名基础整数指令（§5.1）；Zifencei `FENCE.I`；Zicsr 6 条；M 扩展 8 条（RV32M）；PRIV `MRET/WFI`；A 扩展 11 条（LR/SC + 9 AMO，名称角色对应）。
 - 语义需按 §4 校正：`AND/OR/XOR` 三值、移位 ×3^k、访存宽度、`LW` 无扩展、`SRA` 截断、除零停机。
-- 缺项：`FENCE.TSO`/`PAUSE`；RV64I 的 `*W`/`LD`/`SD`/`LWU` 等；RV64M 的 `*W`；A 的 `AMOMINU/AMOMAXU`；F 的 FMA/符号注入/min-max/class/moves/无符号转换/fcsr 等；D/Q（非 IEEE TF）；RVA23/B/V/H/Sv*/Zic*/crypto/CFI 等未实现。
+- 缺项：`FENCE.TSO`/`PAUSE`；RV64I 的 `*W`/`LD`/`SD`/`LWU` 等；RV64M 的 `*W`；F 的 FMA/符号注入/min-max/class/moves/无符号转换/fcsr 等；D/Q（非 IEEE TF）；RVA23/B/V/H/Sv*/Zic*/crypto/CFI 等未实现。
 
 **② TriRV 私有**
 - TT 7 条（TMIN/TMAX/TNOT/TAND/TOR/TNEG/TSEXT，opcode 11）；T-PACK 2 条（TPACK/TUNPACK，opcode 12）；T-LIT 3 条（LIT0/1/2，opcode 22）；`LW4/SW4` 20-trit 窄访存；TC 压缩（opcode 23，15-trit/6 子格式/8 寄存器窗口）；TF20/TF40 三进制浮点（opcode 19–21）；M/A/F/CSR 高区等自定义 opcode 分配；CSR 高区映射与 `mtime/mtimecmp` 私有 CSR。
