@@ -2,9 +2,9 @@
 """TriRV 固件定时器契约（批次 5，ADR-24）：CLINT 模型 mtime/mtimecmp + ISR 向量表。
 
 双 VM 同构（PyVM/CVM 逐语义镜像，全部期望值手算，ADR-28②）：
-  - mtime（0xB01 高区）= 指令步进钟，只读；读出值 = 已执行指令数（steps 在
+  - mtime（0x1000 私有过渡区）= 指令步进钟，只读；读出值 = 已执行指令数（steps 在
     指令提交后自增——slot n 执行期间读 = n，确定性等值，非不等式）
-  - mtimecmp（0xB02 高区）= deadline；mtime ≥ mtimecmp 且 MIE=1 → 步末挂起
+  - mtimecmp（0x1001 私有过渡区）= deadline；mtime ≥ mtimecmp 且 MIE=1 → 步末挂起
     MTIP → 既有 mtimer 陷入路径；触发后 mtimecmp 解除武装（诚实重装语义）
   - 向量模式：mtvec 低 2 tryte 位 = 模式位（0=direct 1=vectored，旧实现被
     4 对齐抹掉、批次 5 起保留）；中断按 cause 低位散转 base+4*cause
@@ -44,9 +44,9 @@ def check(name, got, want):
 
 E = isa.encode
 PAD = E("ADDI", rd=0, rs1=0, imm=0)
-MTVEC, MSTATUS, MTIMECMP = 773, 768, 2818
-MTIME_H = 2817 - 2187                     # 高区 imm：630
-MTIMECMP_H = 2818 - 2187                  # 高区 imm：631（低区写 2818 会静默回绕——坑）
+MTVEC, MSTATUS = 773, 768
+MTIME_H = 0x1000 - 2187                   # D-05 私有过渡区（高区 imm=1909）
+MTIMECMP_H = 0x1001 - 2187                # D-05 私有过渡区（高区 imm=1910）
 
 
 def load_const(rd, val):
@@ -85,7 +85,7 @@ check("mtime·PyVM 读出=已执行步数（确定性等值 4）", (c.exit_code,
 check("mtime·CVM 等值一致", run_cvm(prog), 4)
 
 # ================ §2 mtime 写忽略 ================
-# slot0 对 mtime **真地址**（2817=2187+630）发 CSRRW.H（写值=x0=0，只读必须忽略），
+# slot0 对 mtime **真地址**（0x1000=4096，高区 imm=1909）发 CSRRW.H（写值=x0=0，只读必须忽略），
 # slot1 读回 → =1（步进钟未受扰）。
 # 勘误（2026-12-29 B3 加固暴露）：旧用例写 imm=12345-2187=10158——既超 7-trit
 # 位模式也不是任何 CSR 地址，靠 encode 静默截断成 1410（= 不存在的 CSR 3597）
@@ -106,7 +106,7 @@ main_.append(E("CSRRW", rd=0, rs1=5, imm=MTVEC))          # mtvec ← handler
 main_.append(E("CSRRSI", rd=0, rs1=8, imm=MSTATUS))       # MIE=1
 main_.append(E("CSRRS.H", rd=9, rs1=0, imm=MTIME_H))      # x9 = mtime（=3）
 main_.append(E("ADDI", rd=11, rs1=9, imm=10))             # deadline = +10
-main_.append(E("CSRRW.H", rd=0, rs1=11, imm=MTIMECMP_H))  # 武装（.H：2818 超低区窗）
+main_.append(E("CSRRW.H", rd=0, rs1=11, imm=MTIMECMP_H))  # 武装（.H：0x1001 超低区窗）
 main_ += [PAD] * 10                                       # 自旋（第 10 步末触发）
 main_.append(E("ADDI", rd=10, rs1=0, imm=1))              # 未触发则 exit 1
 main_ += [E("ADDI", rd=17, rs1=0, imm=93), E("ECALL")]

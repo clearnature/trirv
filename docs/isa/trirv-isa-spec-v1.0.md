@@ -13,7 +13,7 @@
 > 4) 修正 `TNEG`（词级 3 补码取负，不是逐 trit `(3-a) mod 3`）、`SRA/SRAI`（向零截断，`sh>=XLEN` 返回 0）、`DIV/REM` 除零（两 VM 停机 exit=136，不是 RISC-V 结果值）。
 > 5) 删除未实现的 `LWU`（`isa.INST` 无此指令）；`LW` 是 40-trit 全宽装载、无符号扩展，符号扩展只属 `LB/LH/LW4`。
 > 6) 修正 TF 符号编码（实现是 s=0 正 / s=1 负；±0/±Inf/NaN 由 E/M 分类，不是 s=1 保留）；现行格式是 TF20/TF40，`1+7+32` 只是 ADR-03 候选。
-> 7) 修正 `mhartid`（已实现，0xF14 只读），补 `misa`（D-06 已实现，0x301 只读扩展发现）、`mtime/mtimecmp` 与 RISC-V `minstret` 的地址冲突；D-02 冻结现行二进制位布局（纯 trit CSR 移 ADR-60/原拟 ADR-26 待议）。
+> 7) 修正 `mhartid`（已实现，0xF14 只读），补 `misa`（D-06 已实现，0x301 只读扩展发现）、`mtime/mtimecmp` 与 RISC-V `minstret` 的地址冲突（D-05：mtime/mtimecmp 已迁私有过渡区 0x1000/0x1001，0xB00=mcycle、0xB02=minstret、0xC01=time 已归位）；D-02 冻结现行二进制位布局（纯 trit CSR 移 ADR-60/原拟 ADR-26 待议）。
 > 8) 明确 `T-PACK`/空洞字节、TC 无效子格式、保留寄存器码、`aq/rl`、`JALR/IALIGN` 等处的实现缺口与待决状态；`TriRV20/80/320V/640V` 与 `TriRV40G/A` 标注为**规划（未实现）**。
 
 ---
@@ -409,12 +409,15 @@
 | `mcause` | `0x342` | 已实现 |
 | `mtval` | `0x343` | 已实现 |
 | `mip` | `0x344` | 已实现（`MIP_MTIP=1<<7` 挂起定时器） |
-| `mtime` | `0xB01`（2817） | **TriRV 私有**：只读指令步进钟（`steps`）；不在 RISC-V 标准 CSR 表 |
-| `mtimecmp` | `0xB02`（2818） | **TriRV 私有**：deadline；但 `0xB02` 在 RISC-V 中是 **`minstret`**，冲突（见下） |
+| `mcycle` | `0xB00`（2816） | **已实现（D-05，只读过渡）**：读=VM 步进钟（`steps`）；写忽略 |
+| `minstret` | `0xB02`（2818） | **已实现（D-05，只读过渡）**：读=VM 步进钟（`steps`）；写忽略 |
+| `time` | `0xC01`（3073） | **已实现（D-05，只读）**：读=VM 步进钟；写忽略 |
+| `mtime` | `0x1000`（4096，私有过渡） | **D-05 已迁出 0xB01**：只读指令步进钟；ACLINT MMIO 待平台实现 |
+| `mtimecmp` | `0x1001`（4097，私有过渡） | **D-05 已迁出 0xB02**：deadline；触发后解除武装；ACLINT MMIO 待平台实现 |
 | `mhartid` | `0xF14` | **已实现**：只读核号（高区访问，`csr_op` 特判）；草稿“缺失 mhartid”错误 |
 
-- **缺失（当前未实现）**：`mcycle`、`minstret`、`mvendorid`、`marchid`、`mimpid`、`stimecmp`、`vstimecmp`、`menvcfg/henvcfg`、`fflags/frm/fcsr` 等。草稿 §9.1 把 `mhartid` 列入缺失应更正；`misa` 已按 D-06 补齐（`tests/vm_misa.py` 21 PASS）。
-- **`0xB02` 冲突（审核意见的真实发现）**：RISC-V Privileged CSR 分配中 `mcycle=0xB00`、`minstret=0xB02`；`mtimecmp` 目前放 `0xB02` 与之冲突。`mtime` 本身也不是标准 CSR（标准 `time` 在 `0xC01`，`mtime/mtimecmp` 为 CLINT MMIO）。`docs/DECISIONS.md` ADR-24 自述“RISC-V 的 mtimecmp 是 CLINT MMIO 无 CSR 号，TriRV 取相邻空号”，该“空号”假设与 RISC-V 标准表冲突。**D-05 裁定 v1.0 必须迁移**（推荐 ACLINT MMIO；过渡可私有 CSR 0x1000..0x1115；`0xB02` 归还 `minstret`，`0xB00` 归 `mcycle`，补 `time=0xC01`）；代码未迁，属 v1.0 实现缺口。官方核对来源：[RISC-V Privileged Architecture, CSRs (v20260120)](https://docs.riscv.org/reference/isa/v20260120/priv/priv-csrs.html)（`mcycle=0xB00`、`minstret=0xB02`、`mhartid=0xF14`、`misa=0x301`、`stimecmp=0x14D`、`vstimecmp=0x24D`）。
+- **缺失（当前未实现）**：`mvendorid`、`marchid`、`mimpid`、`stimecmp`、`vstimecmp`、`menvcfg/henvcfg`、`fflags/frm/fcsr` 等。草稿 §9.1 把 `mhartid` 列入缺失应更正；`misa` 已按 D-06 补齐（`tests/vm_misa.py` 21 PASS）；`mcycle/minstret/time` 已按 D-05 补只读过渡（`tests/vm_csr_d05.py` 20 PASS）。
+- **`0xB02` 冲突（已按 D-05 迁移）**：RISC-V 标准 `mcycle=0xB00`、`minstret=0xB02`、`time=0xC01`；代码已把 `mtime/mtimecmp` 迁到私有过渡区 `0x1000/0x1001`，`0xB02` 归还 `minstret`；`tests/vm_csr_d05.py` 20 PASS。ACLINT MTIMER MMIO 仍待平台基址/设备模型实现。
 - 草稿 §9.1 的“`CSR 地址空间 2×2187=4374 > 4096` 可容纳全部标准 CSR”作为地址容量表述成立；但“可容纳”不等于“已实现”或“不冲突”（编号与标准语义仍须对齐）。
 - **纯 trit CSR 切换（审核意见选项 A）**：D-02 裁定 v1.0 **维持现行二进制位布局**（`1<<3`、`(1<<63)|7`、`priv∈{0,3}`）；纯 trit CSR（含 `CAUSE_INT_FLAG=2×3^39`、2-trit priv 等）作为 ADR-60（原拟 ADR-26，编号冲突见该文件）待议；**未改 `vm.c`**（本轮纯 docs）。
 

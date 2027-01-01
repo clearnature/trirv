@@ -52,6 +52,6 @@
 - **D-03**：TC/JALR 冻结现行（槽制 JALR 取整 4 / 流制精确命中）；**12-tryte 包为 TRV2 可选（opt-in）取指/译码包契约**（启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然）；槽制不适用；当前可选包契约未实现/未启用（G-06）。
 - **D-13（已拍板 A）**：槽制 TC 保留（语法兼容），但无压缩收益（4-tryte 槽 + 5-trit 填充）；编译器推荐槽制输出 TI、流制输出 TC。
 - **D-04**：冻结 ADR-40（无 trap；审计 exit125）；F9/F10 移 v2.0。
-- **D-05**：`mtime/mtimecmp` 必须迁——仍属代码待实现缺口；**D-06** `misa=0x301` 已于 2027-01-01 实现（`tests/vm_misa.py` 21 PASS）；**D-07** 保留码/TC sf6..8 非法陷阱也已修复（`tests/vm_illegal_d07.py` 27 PASS）。
+- **D-05**：`mtime/mtimecmp` 已迁私有过渡区 `0x1000/0x1001`，`mcycle/minstret/time` 只读归位（`tests/vm_csr_d05.py` 20 PASS）；ACLINT MMIO 仍待平台。**D-06** `misa=0x301` 已于 2027-01-01 实现（`tests/vm_misa.py` 21 PASS）；**D-07** 保留码/TC sf6..8 非法陷阱也已修复（`tests/vm_illegal_d07.py` 27 PASS）。
 - **D-08/D-09/D-10**：无 misaligned 异常、单核 `aq/rl` 未实现、栈向高地址且不强制 8 对齐——均冻结现行。
 - 完整判决表：[trirv-isa-contract-review.md](trirv-isa-contract-review.md) §4.1；实现缺口清单：[../trirv-privileged-spec-v1.0.md](../trirv-privileged-spec-v1.0.md) §12。

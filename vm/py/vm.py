@@ -242,6 +242,8 @@ class VM:
             return self.core_id
         if addr == isa.CSR["misa"]:           # D-06：只读扩展发现（§11）
             return MISA
+        if addr in (isa.CSR["mcycle"], isa.CSR["minstret"], isa.CSR["time"]):
+            return self.steps % MOD            # D-05：标准计数器/时间（VM 步进钟口径）
         if addr == isa.CSR["mtime"]:          # ADR-24：指令步进钟，只读（触发前=steps）
             return self.steps % MOD
         return self.csr.get(addr, 0)
@@ -252,7 +254,7 @@ class VM:
             return                              # 未实现 CSR：写入忽略（RISC-V 允许）
         if addr == isa.CSR["misa"]:           # D-06：只读固定值，写忽略
             return
-        if addr == isa.CSR["mtime"]:
+        if addr in (isa.CSR["mtime"], isa.CSR["mcycle"], isa.CSR["minstret"], isa.CSR["time"]):
             return                              # 步进钟只读（ADR-24）
         if addr == isa.CSR["mtvec"] or addr == isa.CSR["mepc"]:
             val = s(u(val))                     # 规整到有符号字

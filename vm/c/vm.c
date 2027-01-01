@@ -76,8 +76,11 @@ typedef struct {
 #define CSR_MTVAL    835   /* 0x343 */
 #define CSR_MIP      836   /* 0x344 */
 /* ADR-24（批次 5）：CLINT 模型定时器（高区 2187+630=2817 / 2187+631=2818） */
-#define CSR_MTIME    2817  /* 0xB01 指令步进钟，只读 */
-#define CSR_MTIMECMP 2818  /* 0xB02 deadline，触发后解除武装 */
+#define CSR_MCYCLE   2816  /* 0xB00 标准 cycle counter（D-05 归位） */
+#define CSR_MINSTRET 2818  /* 0xB02 标准 instret counter（D-05 归位） */
+#define CSR_TIME     3073  /* 0xC01 标准只读时间（D-05） */
+#define CSR_MTIME    4096  /* 0x1000 D-05 私有过渡区：指令步进钟，只读 */
+#define CSR_MTIMECMP 4097  /* 0x1001 D-05 私有过渡区：deadline，触发后解除武装 */
 #define CSR_MISA     769   /* 0x301 扩展发现，只读（D-06） */
 #define MSTATUS_MIE      (1<<3)
 #define MSTATUS_MPIE     (1<<4)
@@ -1150,9 +1153,13 @@ static inline void csr_op(VM *v,Op op,int rd,int rs1,__uint128_t csr_addr){
     /* mhartid（ADR-23②）：本核号，只读——早于 NCSR 检查（0xF14=3860 超数组界），
      * 读旧值=核号、写路径整体跳过（高区归一化后直达同一入口） */
     if(csr_addr==0xF14){ v->reg[rd]=umod_M((__uint128_t)v->core_id); return; }
-    /* mtime（ADR-24）：指令步进钟，只读（steps 在指令提交后自增，读出=已执行条数） */
+    /* D-05：标准 mcycle/minstret/time 归位/补齐，读=VM 步进钟；写忽略 */
+    if(csr_addr==CSR_MCYCLE||csr_addr==CSR_MINSTRET||csr_addr==CSR_TIME){
+        v->reg[rd]=umod_M((__uint128_t)v->steps); return;
+    }
+    /* mtime（D-05 私有过渡区 0x1000）：指令步进钟，只读（steps 在指令提交后自增） */
     if(csr_addr==CSR_MTIME){ v->reg[rd]=umod_M((__uint128_t)v->steps); return; }
-    /* mtimecmp（ADR-24）：deadline 存 VM 字段（2818 超 csr 数组界），全操作语义 */
+    /* mtimecmp（D-05 私有过渡区 0x1001）：deadline 存 VM 字段，全操作语义 */
     if(csr_addr==CSR_MTIMECMP){
         __uint128_t old=umod_M(v->mtimecmp),src2;
         switch(op){
