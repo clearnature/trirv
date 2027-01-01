@@ -187,7 +187,7 @@ SUITES = [
     ("vm_csr_d05.py", "VM D-05 定时器/计数器 CSR 迁移（双 VM）", False, None),
     ("vm_aclint_d05.py", "VM D-05 ACLINT MTIMER MMIO（双 VM）", False, None),
     ("vm_amo_extra.py", "VM A 扩展 AMOMINU/AMOMAXU（双 VM）", False, None),
-    ("tc_pack12.py", "D-03/G-06 可选 12-tryte 包校验", False, None),
+    ("tc_pack12.py", "D-03/G-06 可选 12-tryte 包校验（含 C 纯 TI/纯 TC/混合纯包）", False, None),
     ("tdd_contract.py",     "契约测试（TDD 89 项）",    False, None),
     ("tritlogic_e2e.py",    "AND/OR/XOR 逐 trit 锁定",  False, None),
     ("atomic_e2e.py",       "C11 _Atomic 全语义差分（M6 第一刀）", False, None),

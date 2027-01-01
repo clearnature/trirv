@@ -309,6 +309,96 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         fprintf(stderr,"trirv_cc: out of memory（write_trv2: n=%d）\n",n);
         return 1;
     }
+    /* D-03/G-06：TRV_PACK12=1 要求流由 12-tryte 包组成。
+     * - 仅 PACK12：tc_compact() 已关闭 TC，流为纯 TI 包（3 槽/包）；
+     * - PACK12+TRV_COMPACT：TC 与 TI 可共存，但每个包必须纯：4 个 TC 槽
+     *   （12 tryte）或 3 个 TI 槽（12 tryte）。这里按槽位做 3/4 步长 DP，
+     *   选出可保留的 4 连 TC 组；其余原 TC 槽展开成等义全宽 TI 指令。
+     * 不插入中段填充槽，槽号/标签/分支目标不变；尾部仍只补 NOP 到整包。
+     * 槽宽选择在分支重写与 chk 表构建之前完成，后续 tryte 距离按最终宽度算。 */
+    int pack12=getenv("TRV_PACK12")!=NULL;
+    int pack12_pad=0;
+    if(pack12){
+        int has_tc=0;
+        for(int i=0;i<n;i++)
+            if(((PGW(i)%243)%27)>=23){ has_tc=1; break; }
+        int allow_tc=getenv("TRV_COMPACT")!=NULL;
+        if(has_tc && !allow_tc){
+            fprintf(stderr,"TRV2: TRV_PACK12 要求纯 TI 流（发现 TC；启用 TRV_COMPACT 才允许纯 TC 包）\n");
+            return 1;
+        }
+        if(has_tc){
+            static const int tc_rg[8]={5,6,7,8,9,10,11,12}; /* tc_reg 的逆映射 */
+            unsigned char *reach=(unsigned char*)malloc((size_t)n+1);
+            if(!reach){
+                fprintf(stderr,"trirv_cc: out of memory（TRV_PACK12 reach n=%d）\n",n);
+                return 1;
+            }
+            reach[0]=1;
+            for(int i=1;i<=n;i++){
+                int r=0;
+                if(i>=3 && reach[i-3]) r=1;             /* 3 TI 包 */
+                if(i>=4 && reach[i-4]){                  /* 4 TC 包（当前仍是 TC） */
+                    int alltc=1;
+                    for(int k=i-4;k<i;k++)
+                        if(((PGW(k)%243)%27)<23){ alltc=0; break; }
+                    if(alltc) r=1;
+                }
+                reach[i]=(unsigned char)r;
+            }
+            int end=n;
+            while(end>0 && !reach[end]) end--;
+            int pos=end;
+            while(pos>0){
+                int took=0;
+                if(pos>=4 && reach[pos-4]){
+                    int alltc=1;
+                    for(int k=pos-4;k<pos;k++)
+                        if(((PGW(k)%243)%27)<23){ alltc=0; break; }
+                    if(alltc){
+                        for(int k=pos-4;k<pos;k++) reach[k]=2; /* 2=保留为 TC */
+                        pos-=4; took=1;
+                    }
+                }
+                if(!took) pos-=3;
+            }
+            pack12_pad=(3-(n-end))%3;
+            for(int i=0;i<n;i++){
+                if(((PGW(i)%243)%27)>=23 && reach[i]!=2){
+                    uint32_t v=PGW(i);
+                    int sf=tc_getf(v,3,4);
+                    uint32_t nw=0;
+                    if(sf==0){                            /* C-ADDI → ADDI */
+                        int rd_s=tc_getf(v,5,7), rs1_s=tc_getf(v,8,10), im=tc_getf(v,11,14);
+                        if(im>40) im-=81;
+                        nw=encI(O_OPIMM, im, tc_rg[rs1_s], 0, tc_rg[rd_s]);
+                    } else if(sf==1 || sf==2){            /* C-LW/SW → LW/SW (s0) */
+                        int r_s=tc_getf(v,5,7), im=tc_getf(v,8,14);
+                        if(im>1093) im-=2187;
+                        nw=(sf==1) ? encI(O_LOAD, im, TC_FP, 2, tc_rg[r_s])
+                                   : encS(O_STORE, im, tc_rg[r_s], TC_FP, 2);
+                    } else if(sf==3 || sf==4){            /* C-BEQ/BNE → BEQ/BNE rs,0 */
+                        int r_s=tc_getf(v,5,7), im=tc_getf(v,8,14);
+                        if(im>1093) im-=2187;
+                        nw=encS(O_BRANCH, im, 0, tc_rg[r_s], sf==3?0:1);
+                    } else if(sf==5){                     /* C-J/C-JAL → JAL */
+                        int link=tc_getf(v,5,5), im=tc_getf(v,6,14);
+                        if(im>9841) im-=19683;
+                        nw=encU(O_JAL, im, link?1:0);
+                    } else {
+                        fprintf(stderr,"TRV2: TRV_PACK12 无法展开 TC sf%d slot%d\n",sf,i);
+                        free(reach);
+                        return 1;
+                    }
+                    PGW(i)=nw;
+                }
+            }
+            free(reach);
+        } else {
+            pack12_pad=(3-(n%3))%3;
+        }
+    }
+    int pad_slots=pack12_pad;
     long long off_total0=0;       /* 重写前的总长（写检查点表时顺带算） */
     {   /* 检查点表：chk[c] = 槽 c*OFF_CHK 的累计 tryte 偏移 */
         long long acc=0;
@@ -319,17 +409,6 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         }
         off_total0=acc;
     }
-    /* D-03/G-06：TRV_PACK12=1 时只接受纯 TI 流，并在流尾部补 NOP 到 3 槽/包
-     * （12 tryte）；包边界仅约束打包/取指对齐，不改变分支目标语义。 */
-    int pack12=getenv("TRV_PACK12")!=NULL;
-    if(pack12){
-        for(int i=0;i<n;i++)
-            if((PGW(i)%243)%27>=23){
-                fprintf(stderr,"TRV2: TRV_PACK12 要求纯 TI 流（发现 TC slot%d）\n",i);
-                return 1;
-            }
-    }
-    int pad_slots=pack12?((3-(n%3))%3):0;
     const uint32_t P8=6561u,P17=129140163u,P7=2187u,P3=27u;   /* 3^8 3^17 3^7 3^3 */
     long long offi=0, offprev=0;     /* 槽 i 的累计偏移（宽度重写前后稳定，按槽累加） */
     for(int i=0;i<n;i++){

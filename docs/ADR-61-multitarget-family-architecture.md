@@ -80,7 +80,7 @@ tests/targets/<id>/...        # 仅该 Profile 的软件矩阵/负例/ABI 测试
 ### D-61-D Profile/扩展到实现与验证分层
 
 - 扩展集合（TM/TA/TF/TT/T-PACK/T-LIT/TC/Zicsr/Zifencei/PMP/Smepmp/AIA/Sstc/Sv*/TB/TV/TF80 等）按 Profile 做**编译期 feature gate + 运行时 CSR/misa 发现 + 对应测试**；不允许“编出来但静默不支持”。
-- 先补齐 TriRV40G 表的缺口（PMP 范围裁决、TF 缺项、TC 可选包 G-06；A 扩展 11 条已补齐、D-05 私有过渡与 40-trit ACLINT MMIO 已实现），再谈 40A 的完整特权/虚拟化/TB/TV。
+- 先补齐 TriRV40G 表的缺口（PMP 范围裁决、TF 缺项；A 扩展 11 条已补齐、D-05 私有过渡与 40-trit ACLINT MMIO 已实现、G-06 可选 12-tryte 包已实现），再谈 40A 的完整特权/虚拟化/TB/TV。
 - 20E/20-MCU 需 16 GPR/TI-E/20-trit XLEN；80/320V/640V 需 80/320/640-trit 数据通路、TF80/TV/向量 ABI；均为独立里程碑。
 
 ### D-61-E 分阶段实施与验收门（不阻塞当前 TriRV40 修复，但不拖延架构）

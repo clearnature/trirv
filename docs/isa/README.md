@@ -49,7 +49,7 @@
 
 - **D-01**：v1.0 特权规范列出完整架构（M/U/S/H + H + PMP + AIA + ...）；v1.0 实现仍 M/U-only（ADR-24 维持）。完整见 [`../trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)。
 - **D-02**：v1.0 维持二进制位布局；纯 trit CSR 待议 → [`../ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（原称 ADR-26，编号冲突见文内）。
-- **D-03**：TC/JALR 冻结现行（槽制 JALR 取整 4 / 流制精确命中）；**12-tryte 包为 TRV2 可选（opt-in）取指/译码包契约**（启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然）；槽制不适用；Python `pack_stream(..., require_12tryte=True)` 已实现可选包校验（`tests/tc_pack12.py` 12 PASS）；C `TRV_PACK12=1` 纯 TI 包已实现（G-06 部分实现）。
+- **D-03**：TC/JALR 冻结现行（槽制 JALR 取整 4 / 流制精确命中）；**12-tryte 包为 TRV2 可选（opt-in）取指/译码包契约**（启用时 4 TC 或 3 TI，不混合；非 4/3 数学必然）；槽制不适用；Python `pack_stream(..., require_12tryte=True)` 已实现可选包校验（`tests/tc_pack12.py` 32 PASS）；C `TRV_PACK12=1` 输出纯 TI 包，`TRV_PACK12=1`+`TRV_COMPACT=1` 输出纯 TI/纯 TC 包混合流（均 12-tryte 整包、包内不混用；G-06 已实现）。
 - **D-13（已拍板 A）**：槽制 TC 保留（语法兼容），但无压缩收益（4-tryte 槽 + 5-trit 填充）；编译器推荐槽制输出 TI、流制输出 TC。
 - **D-04**：冻结 ADR-40（无 trap；审计 exit125）；F9/F10 移 v2.0。
 - **D-05**：`mtime/mtimecmp` 已迁私有过渡区 `0x1000/0x1001`，`mcycle/minstret` 可写归位、`time` 只读（`tests/vm_csr_d05.py` 27 PASS）；ACLINT MMIO 已按 40-trit 平台适配实现（`tests/vm_aclint_d05.py` 9 PASS）。**D-06** `misa=0x301` 已于 2027-01-01 实现（`tests/vm_misa.py` 21 PASS）；**D-07** 保留码/TC sf6..8 非法陷阱也已修复（`tests/vm_illegal_d07.py` 33 PASS）。

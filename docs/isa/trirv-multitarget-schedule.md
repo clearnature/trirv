@@ -55,7 +55,7 @@ P0 目标冻结/盘点 (W1-2)
 
 **门 G1（W5 末）**：单一真源可生成 TriRV40 等价配置；40 golden/双 VM 回归零漂移；目标矩阵骨架可运行；7 个 Profile 的 VM 目录/ID 隔离落地（未实现的 Profile 目录只挂配置/测试槽，不伪报已实现）。
 
-> **进度（2027-01-01，P1-6 第一批及后续）**：已落地 `isa/targets/`（7 Profile 目标表）、`vm/core/`（目标运行时）、`vm/py/`（PyVM 参考引擎）、`vm/c/`（CVM 独立目录）、`vm/targets/`（7 Profile 入口）、`tests/targets/` 与 TriRV40G 兼容绑定；CVM 路径已同步到构建/测试/文档，并接入 `isa/gen_cvm_targets.py` 生成的 C 目标表与 `--target` 目标门禁；CVM 编译期 `XLEN/NREG/WORD_TRYTES/POW3 表容量` 与 16 个 CSR 地址已从生成头读取（静态断言锁 40/32），字读写/三值运算/乘法/寄存器保存恢复/SYS_CLOCK/argv/mmap 对齐/watch/snoop 等字长偏移改用 `WORD_TRYTES/NREG`；PyVM 数据常量改由 `tri_rv40g` ProfileSpec 派生；新增 `tests/vm_target_matrix.py` 最小 PyVM/CVM 退出对拍（13 PASS）；**D-07 已修复**（`tests/vm_illegal_d07.py` 33 PASS）；**D-06 `misa` 已实现**（`isa/misa.py` + 两 VM 只读扩展发现，`tests/vm_misa.py` 21 PASS）；**D-05 私有过渡已实现**（`mtime/mtimecmp`→`0x1000/0x1001`，`mcycle/minstret` 可写归位、`time` 只读，`tests/vm_csr_d05.py` 27 PASS；ACLINT MMIO 已按 40-trit 平台适配实现（`tests/vm_aclint_d05.py` 9 PASS））；**D-03/G-06 可选 12-tryte 包校验已落 Python**（`tests/tc_pack12.py` 12 PASS；C `TRV_PACK12=1` 纯 TI 包已接（纯 TC/混合规则待））。当前只 `tri_rv40g` 可运行 TriRV40 子集，**指令编码/特权/扩展与 CVM 其余执行常量的完整参数化、非 40 Profile 执行矩阵尚未完成**；其余 6 个 Profile 明确 `planned`，调用 `VM(...)` 抛 `ProfileNotImplementedError`。
+> **进度（2027-01-01，P1-6 第一批及后续）**：已落地 `isa/targets/`（7 Profile 目标表）、`vm/core/`（目标运行时）、`vm/py/`（PyVM 参考引擎）、`vm/c/`（CVM 独立目录）、`vm/targets/`（7 Profile 入口）、`tests/targets/` 与 TriRV40G 兼容绑定；CVM 路径已同步到构建/测试/文档，并接入 `isa/gen_cvm_targets.py` 生成的 C 目标表与 `--target` 目标门禁；CVM 编译期 `XLEN/NREG/WORD_TRYTES/POW3 表容量` 与 16 个 CSR 地址已从生成头读取（静态断言锁 40/32），字读写/三值运算/乘法/寄存器保存恢复/SYS_CLOCK/argv/mmap 对齐/watch/snoop 等字长偏移改用 `WORD_TRYTES/NREG`；PyVM 数据常量改由 `tri_rv40g` ProfileSpec 派生；新增 `tests/vm_target_matrix.py` 最小 PyVM/CVM 退出对拍（13 PASS）；**D-07 已修复**（`tests/vm_illegal_d07.py` 33 PASS）；**D-06 `misa` 已实现**（`isa/misa.py` + 两 VM 只读扩展发现，`tests/vm_misa.py` 21 PASS）；**D-05 私有过渡已实现**（`mtime/mtimecmp`→`0x1000/0x1001`，`mcycle/minstret` 可写归位、`time` 只读，`tests/vm_csr_d05.py` 27 PASS；ACLINT MMIO 已按 40-trit 平台适配实现（`tests/vm_aclint_d05.py` 9 PASS））；**D-03/G-06 可选 12-tryte 包**：Python 校验、C `TRV_PACK12=1` 纯 TI 包与 `TRV_PACK12=1`+`TRV_COMPACT=1` 纯 TI/纯 TC 混合纯包流已实现（`tests/tc_pack12.py` 32 PASS；包内不混用）。当前只 `tri_rv40g` 可运行 TriRV40 子集，**指令编码/特权/扩展与 CVM 其余执行常量的完整参数化、非 40 Profile 执行矩阵尚未完成**；其余 6 个 Profile 明确 `planned`，调用 `VM(...)` 抛 `ProfileNotImplementedError`。
 
 ### Phase 2：编译器后端 target 抽象（W5–W9）
 
@@ -72,7 +72,7 @@ P0 目标冻结/盘点 (W1-2)
 
 | ID | 任务 | 依赖/验收 | 估算 |
 |---|---|---|---|
-| **P3-1** | **TriRV40G 收口**：PMP 范围裁决与实现（或修订 Profile）、TF 缺项、TC 可选包 G-06、D-05/D-06/D-07 收口（A 扩展 11 条已补齐；D-05 私有过渡与 40-trit ACLINT MMIO 已实现） | 40G Profile 测试清单全过；软件数据（步数/堆/回归）记录 | 6–10 d |
+| **P3-1** | **TriRV40G 收口**：PMP 范围裁决与实现（或修订 Profile）、TF 缺项、D-05/D-06/D-07 收口（A 扩展 11 条已补齐；D-05 私有过渡与 40-trit ACLINT MMIO 已实现；G-06 可选 12-tryte 包已实现） | 40G Profile 测试清单全过；软件数据（步数/堆/回归）记录 | 6–10 d |
 | **P3-2** | **TriRV20E / TriRV20-MCU**：20-trit XLEN、TI-E 16 GPR/编码、TM/TT/T-PACK/T-LIT/TC/M-U/PMP（按 P0 裁决）；20E 的极小面积路径 | 20E/20-MCU 软件矩阵（PyVM/CVM/编译器）；FPGA 小面积候选评估 | 8–12 d |
 | **P3-3** | **TriRV40A**：完整特权（HS/VS/VU/H）、SvT26/32/38、PMP/Smepmp、AIA/Sstc/ACLINT、Smstateen、Sscofpmf、Smrnmi、Sdext/Sdtrig、SBI、TB | 按特权规范子集分批验收；每扩展独立测试/状态标注，不一次性打包 | 8–14 w（拆子批） |
 | **P3-4** | **TriRV80**：80-trit XLEN/数据通路/原生全 64 位、TF80、80-trit satp/PTE 同构扩宽、TB 等 | 80 目标软件矩阵；与 40 金样分离 | 8–12 w（独立立项） |
