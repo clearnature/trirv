@@ -55,6 +55,8 @@ P0 目标冻结/盘点 (W1-2)
 
 **门 G1（W5 末）**：单一真源可生成 TriRV40 等价配置；40 golden/双 VM 回归零漂移；目标矩阵骨架可运行；7 个 Profile 的 VM 目录/ID 隔离落地（未实现的 Profile 目录只挂配置/测试槽，不伪报已实现）。
 
+> **进度（2027-01-01，P1-6 第一批）**：已落地 `isa/targets/`（7 Profile 目标表）、`vm/core/`、`vm/targets/`（7 Profile 入口）、`tests/targets/` 与 TriRV40G 兼容绑定；`tests/vm_target_layout.py` 实测 99 PASS / 0 FAIL。当前只 `tri_rv40g` 可运行 TriRV40 子集，**引擎按 XLEN/NREG 的参数化（P1-3）与 CVM 目标化尚未完成**；其余 6 个 Profile 明确 `planned`，调用 `VM(...)` 抛 `ProfileNotImplementedError`。
+
 ### Phase 2：编译器后端 target 抽象（W5–W9）
 
 | ID | 任务 | 产出/验收 | 估算 |

@@ -4,7 +4,7 @@
 日期：2027-01-01
 关联：[任务分解与排期](isa/trirv-multitarget-schedule.md)、[ISA 规范 v1.0](isa/trirv-isa-spec-v1.0.md) §12、[特权架构规范 v1.0](trirv-privileged-spec-v1.0.md)、[DECISIONS.md](DECISIONS.md)、[ADR-01 v2](ADR-01-v2-trit40.md)、[ADR-24](DECISIONS.md)（实现范围）。
 
-> 教训（本 ADR 的直接原因）：当前实现把 **TriRV40** 硬编码在 `isa/isa.py`、`vm/vm.c`、`vm/vm.py`、`cc/cg/*` 与 ABI/帧布局中；7 个 Profile 只有 TriRV40 的部分子集，其他家族没有参数化通道。若继续按“先做 40、以后再说”推进，编译器/VM/ABI/RTL 会在多硬件阶段返工。软件模拟便宜（可先完成全家族/Profile 的目标矩阵验证），但**软件便宜不是架构延迟的理由**；相反，先在软件里把多目标语义与编译器后端矩阵打通，才能避免硬件阶段返工。
+> 教训（本 ADR 的直接原因）：当前实现把 **TriRV40** 硬编码在 `isa/isa.py`、`vm/vm.c`、`vm/core/vm.py`、`cc/cg/*` 与 ABI/帧布局中；7 个 Profile 只有 TriRV40 的部分子集，其他家族没有参数化通道。若继续按“先做 40、以后再说”推进，编译器/VM/ABI/RTL 会在多硬件阶段返工。软件模拟便宜（可先完成全家族/Profile 的目标矩阵验证），但**软件便宜不是架构延迟的理由**；相反，先在软件里把多目标语义与编译器后端矩阵打通，才能避免硬件阶段返工。
 
 ## 1. 背景：7 个 Profile 与当前硬编码事实
 
@@ -13,7 +13,7 @@
 当前源码事实（2027-01-01 核对）：
 
 - `isa/isa.py`：`NREG=32`、`XLEN=40`、`MOD_X=3**40`；无 family/profile 参数。
-- `vm/vm.c`：`#define XLEN 40`、`POW3[46]`、`MOD_X=POW3[40]`；`vm/vm.py`：`XLEN=isa.XLEN`、`WORD_TRYTES=8`。
+- `vm/vm.c`：`#define XLEN 40`、`POW3[46]`、`MOD_X=POW3[40]`；`vm/core/vm.py`：`XLEN=isa.XLEN`、`WORD_TRYTES=8`（`vm/vm.py` 为兼容入口）。
 - `cc` 后端按 TriRV40/8-tryte 字布局（如 `cc/cg/be_shared.h:349`“int 与指针 = 8 tryte”）；`isa/`、`vm/`、`cc/` 中无 TriRV20/80/320V/640V/TriRV40A/TriRV40G 的实现符号，`tests/` 无这些 family 用例。
 - 因此当前 **编译器后端、PyVM、CVM、ABI/帧布局都不支持 7 家族**；这是需要从架构上解决的公共目标，不是某个后续批次的孤立优化。
 
@@ -46,7 +46,7 @@
 | TriRV320V | 320 | `tri_rv320v` / `vm/targets/tri_rv320v/` |
 | TriRV640V | 640 | `tri_rv640v` / `vm/targets/tri_rv640v/` |
 
-`vm/` 的目标布局（P1 实施，不要求本轮改代码）：
+`vm/` 的目标布局（P1 第一批已落地目录/目标表/Python 引擎迁移；参数化与 C 引擎迁移待后续）：
 
 ```text
 isa/targets/<id>/...          # 目标事实单一真源（字段/Profile/ABI，由 isa 生成/校验）
@@ -56,9 +56,9 @@ tests/targets/<id>/...        # 仅该 Profile 的软件矩阵/负例/ABI 测试
 ```
 
 - 共享 `vm/core` 不得出现 `if profile == TriRV40...` 或硬编码的 40-trit/8-tryte/32-GPR；Profile 差异只能通过 TargetSpec/ProfileSpec 与 `vm/targets/<id>` 的适配层注入。
-- 现有 `vm/vm.py`、`vm/vm.c`（及 `import vm`）在 P1 作为 **TriRV40 兼容入口**保留（wrapper/alias 或迁移后的默认 target 入口），不另立第二份目标事实；迁移期间既有测试路径不得静默改变。
+- `vm/vm.py` 现为 **TriRV40 兼容入口**（re-export `vm/core/vm.py`）；`vm/vm.c` 仍是 C 参考引擎（TriRV40 蓝本，CVM target 化待后续）；`import vm` 兼容路径保留，不另立第二份目标事实。
 - TRV1 槽制 / TRV2 流制是**封装格式**，归 `vm/core`；不能把“格式模式”当成“家族目录”。7 个 Profile 才是一级命名/隔离边界。
-- **当前状态（2027-01-01）**：`/data/trit/trirv/vm` 只有 `vm.c`/`vm.py` 这一套 **TriRV40 实现**（同时支持 TRV1/TRV2）；其余 6 个 Profile 未实现，因此当前不是“7 家族混在一起”，但也**没有**按 Profile 命名/目录隔离；本 ADR 将其列为 P1 必须补的架构项。
+- **当前状态（2027-01-01，P1-6 第一批后）**：已建立 `isa/targets/<7 id>/`、`vm/targets/<7 id>/`、`vm/core/`、`tests/targets/<7 id>/`；Python 引擎已迁入 `vm/core/vm.py`（`vm/vm.py` 兼容），仅 `tri_rv40g` 可绑定现有 TriRV40 子集；其余 6 个 Profile 显式 `planned`（调用 `VM(...)` 抛 `ProfileNotImplementedError`）。**不是 7 家族混放，但引擎尚未按 20/80/320/640 参数化，CVM 尚未目标化**；这两项仍是 P1 后续。
 
 ### D-61-B 软件仿真矩阵先行（低成本、可先拿数据）
 
@@ -117,5 +117,5 @@ tests/targets/<id>/...        # 仅该 Profile 的软件矩阵/负例/ABI 测试
 ## 6. 与现有状态的关系
 
 - 当前 TriRV40 已实现子集是唯一可运行目标，但**不是 7 家族支持**；`isa/trirv-isa-spec-v1.0.md` §12 已逐条标注规划/部分实现。
-- 当前 `/data/trit/trirv/vm` 只有一套 TriRV40 VM（`vm.c`/`vm.py`，TRV1/TRV2 两种封装），**没有 7 家族混放**，但也**尚未**实现 D-61-F 的 Profile 命名/目录隔离；这是 P1 必须项。
+- 当前 `/data/trit/trirv/vm` 的共享执行实现只有一套 TriRV40 VM（Python `vm/core/vm.py` + C `vm/vm.c`，均支持 TRV1/TRV2 封装）；D-61-F 的 7 Profile 目录/目标表/入口已建立（P1-6 第一批），但只有 `tri_rv40g` 可绑定；没有 7 家族混放，但引擎参数化尚未完成。
 - 本 ADR 是**全局原则与分阶段计划**；不改动当前源码/测试；P1 若获批准，才进入目标描述与 40-等价重构代码批次。

@@ -180,6 +180,7 @@ SUITES = [
     ("e2e.py",              "汇编端到端",              False, None),
     ("../debugger/test_dbg.py", "调试器 MVP 18 项",       False, None),
     ("test_isa_completeness.py",  "ISA 完整性 86 项",        False, None),  # 仓库根（目录重组后路径）
+    ("vm_target_layout.py", "VM 7 Profile 目录/命名/绑定契约", False, None),
     ("tdd_contract.py",     "契约测试（TDD 89 项）",    False, None),
     ("tritlogic_e2e.py",    "AND/OR/XOR 逐 trit 锁定",  False, None),
     ("atomic_e2e.py",       "C11 _Atomic 全语义差分（M6 第一刀）", False, None),

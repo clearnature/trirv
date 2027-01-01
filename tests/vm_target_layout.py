@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""VM 多 Profile 目录/目标绑定契约（P1-6 第一批）。
+
+锁定：
+  1. 7 个 Profile 的 isa/targets、vm/targets、tests/targets 目录与文件齐全；
+  2. 目标 ID 与规范名一一对应，宽度/word_trytes 与 ISA 规范 §12 一致；
+  3. 只有既有 TriRV40 子集可运行（tri_rv40g）；其余 Profile 显式拒绝，
+     不得静默降级到 TriRV40；
+  4. 旧 `import vm; vm.VM(...)` 兼容入口保持不变。
+"""
+import os
+import sys
+
+import _bootstrap  # noqa: F401
+import isa
+import vm
+from isa import targets as target_registry
+from vm.core.errors import ProfileNotImplementedError, UnknownTargetError
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+EXPECTED = {
+    # id: (规范名, XLEN, word_trytes, nreg, 当前状态)
+    "tri_rv20e": ("TriRV20E", 20, 4, 16, "planned"),
+    "tri_rv20_mcu": ("TriRV20-MCU", 20, 4, None, "planned"),
+    "tri_rv40g": ("TriRV40G", 40, 8, 32, "partial"),
+    "tri_rv40a": ("TriRV40A", 40, 8, 32, "planned"),
+    "tri_rv80": ("TriRV80", 80, 16, 32, "planned"),
+    "tri_rv320v": ("TriRV320V", 320, 64, 32, "planned"),
+    "tri_rv640v": ("TriRV640V", 640, 128, 32, "planned"),
+}
+
+
+def main():
+    checks = []
+
+    def check(name, cond, detail=""):
+        checks.append((name, bool(cond), detail))
+
+    profiles = vm.list_targets()
+    check("Profile 数 = 7", len(profiles) == 7, str(len(profiles)))
+    check("Profile 顺序/ID", [p.id for p in profiles] == list(EXPECTED), str([p.id for p in profiles]))
+    check("注册表一致", tuple(vm.TARGET_IDS) == target_registry.TARGET_IDS, str(vm.TARGET_IDS))
+
+    for p in profiles:
+        exp_name, exp_xlen, exp_trytes, exp_nreg, exp_status = EXPECTED[p.id]
+        check(f"{p.id}.name", p.name == exp_name, p.name)
+        check(f"{p.id}.xlen/word", p.xlen_trit == exp_xlen and p.word_trytes == exp_trytes,
+              f"{p.xlen_trit}/{p.word_trytes}")
+        check(f"{p.id}.nreg", p.nreg == exp_nreg, str(p.nreg))
+        check(f"{p.id}.status", p.implementation_status == exp_status, p.implementation_status)
+
+        isa_dir = os.path.join(ROOT, "isa", "targets", p.id)
+        vm_dir = os.path.join(ROOT, "vm", "targets", p.id)
+        test_dir = os.path.join(ROOT, "tests", "targets", p.id)
+        check(f"{p.id}.isa dir", os.path.isfile(os.path.join(isa_dir, "__init__.py")), isa_dir)
+        for fn in ("__init__.py", "vm.py", "README.md"):
+            check(f"{p.id}.vm/{fn}", os.path.isfile(os.path.join(vm_dir, fn)), vm_dir)
+        check(f"{p.id}.tests README", os.path.isfile(os.path.join(test_dir, "README.md")), test_dir)
+
+        mod = __import__(f"vm.targets.{p.id}", fromlist=["VM", "PROFILE"])
+        check(f"{p.id}.bind", mod.PROFILE == p and mod.VM is not None, p.id)
+        check(f"{p.id}.name lookup", vm.get_target(p.name).id == p.id, p.name)
+
+    check("已登记 ID 查询", vm.get_target("tri_rv40g").name == "TriRV40G", "tri_rv40g")
+    try:
+        vm.get_target("tri_rv9999x")
+        unknown_ok = False
+    except UnknownTargetError:
+        unknown_ok = True
+    check("未知目标拒绝", unknown_ok, "tri_rv9999x")
+
+    for p in profiles:
+        should = p.id == "tri_rv40g"
+        check(f"{p.id}.available", vm.target_available(p) is should, str(vm.target_available(p)))
+        if should:
+            check(f"{p.id}.backend", vm.backend_for(p) == "legacy_tri_rv40", str(vm.backend_for(p)))
+        else:
+            try:
+                vm.create_vm(p, [])
+                rejected = False
+            except ProfileNotImplementedError:
+                rejected = True
+            check(f"{p.id}.reject", rejected and vm.backend_for(p) is None, p.id)
+
+    # TriRV40G 复用既有 TriRV40 子集：必须能执行最小程序。
+    prog = [isa.encode("ADDI", rd=1, rs1=0, imm=5),
+            isa.encode("ADDI", rd=2, rs1=1, imm=1)]
+    from vm.targets.tri_rv40g import VM as VM40G
+    cpu = VM40G(prog)
+    cpu.run(max_steps=2)
+    check("TriRV40G 可执行", cpu.regs[2] == 6 and getattr(cpu, "profile", None) == profiles[2],
+          f"regs2={cpu.regs[2]}")
+    legacy = vm.VM(prog)
+    legacy.run(max_steps=2)
+    check("legacy vm.VM 兼容", legacy.regs[2] == 6, f"regs2={legacy.regs[2]}")
+
+    # 导入 vm.targets 聚合入口不产生副作用/错误。
+    import vm.targets as target_pkg
+    check("vm.targets 聚合入口", hasattr(target_pkg, "VM40G"), "VM40G")
+
+    for name, ok, detail in checks:
+        print("%-4s %-30s %s" % ("PASS" if ok else "FAIL", name, detail))
+    passed = sum(1 for _, ok, _ in checks if ok)
+    failed = len(checks) - passed
+    print("VM_TARGET_LAYOUT %s: %d PASS / %d FAIL" %
+          ("OK" if failed == 0 else "FAIL", passed, failed))
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
