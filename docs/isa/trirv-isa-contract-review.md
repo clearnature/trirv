@@ -36,7 +36,7 @@
 | **CR-13** | §6.3：TF 符号 `0` 正 / `2` 负 / `1` 保留（用于 ±0、±Inf、NaN）；尾数隐含信息 | `float/float.h`：`tf_dec` `v.sign = p.s ? -1 : 1`；`tf_compose`/`tf_from_i128` 只写 `sign<0 ? 1 : 0` × `P_SIGN`；`ZERO_NEG=P_SIGN`、`INF_NEG=P_SIGN+INF_POS`；`NaN` 由 `E=max_exp,M!=0` / `QNAN=INF_POS+1` 编码。即 **0 正、1 负**；s=2 不解码为合法来源（任何非 0 都按负处理） | 修订版 §6.3 改正符号与特殊值编码；标 s=2 非规范 |
 | **CR-14** | §6.6/F9/F10：T-PACK 5-trit↔1 byte；“非法字节 243..255 必须触发陷阱” | `vm/c/vm.c:1988-1989` TPACK/TUNPACK 按方案 C 的算术实现；默认 VM **不 trap**；`ADR-40` D1/D2：写规范化、读逐 tryte `%243`（243→0…255→12）；`TRV_AUDIT_CANONICAL` 审计构建命中 243..255 才 exit125（`tests/audit_canonical.py`）；`ternary-abi-minimal.md` D1 亦选择归一化。**另：按 TPACK 公式，其 243 个输出中 13 个落在 ≥243（243..255），补集 13 个空洞字节为 `1,20,40,60,79,99,119,138,158,178,197,217,237`；TUNPACK 对 0..255 全部有定义、不 trap** | 修订版 §6.6 改写为现行/ADR-40；trap 提案标待拍板（D-04），并指出 TPACK 输出与“非法字节”的冲突 |
 | **CR-15** | §9.1 缺失列表包含 `mhartid`；`misa` 说必须补 | `mhartid=0xF14` 一直已实现；**2027-01-01 已补 `misa=0x301`**（双 VM 只读写忽略，`tests/vm_misa.py` 21 PASS）；`mcycle`/`minstret`/`mvendorid` 等仍缺 | `mhartid`/`misa` 已闭合；其余计数器/身份 CSR 留后续 |
-| **CR-16** | §9.1：`mtime=0xB01`、`mtimecmp=0xB02`（无冲突提示） | **2027-01-01 已按 D-05 迁移私有过渡**：mtime=0x1000、mtimecmp=0x1001；0xB00=mcycle、0xB02=minstret、0xC01=time 只读归位；`tests/vm_csr_d05.py` 20 PASS；ACLINT MMIO 未实现 | 0xB02 冲突已解除；MMIO 待平台 |
+| **CR-16** | §9.1：`mtime=0xB01`、`mtimecmp=0xB02`（无冲突提示） | **2027-01-01 已按 D-05 迁移私有过渡**：mtime=0x1000、mtimecmp=0x1001；0xB00=mcycle、0xB02=minstret 可写归位、0xC01=time 只读；`tests/vm_csr_d05.py` 21 PASS；ACLINT MMIO 未实现 | 0xB02 冲突已解除；MMIO 待平台 |
 | **CR-17** | §2.4/§3.2：`rd/rs1/rs2` 32..80 必须触发非法指令 | **2027-01-01 已修（D-07）**：CVM `decode_one` 按格式检查 R/I/S/B 合法寄存器字段；PyVM `step` 同步按格式检查；I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 仍按立即数片段处理。`tests/vm_illegal_d07.py` 双 VM 27 PASS。 | 已关闭；保留跨 VM 回归锁 |
 | **CR-18** | §7：TC 子格式 6 个（0..5）；未提无效子格式；§2.4 称未定义组合必须非法指令 | **2027-01-01 已修（D-07）**：CVM `decode_one` 的 TC 路径与 PyVM `step` 的 TC 分支对 sf 6/7/8 触发 `CAUSE_ILLEGAL_INSTRUCTION`；sf 0..5 行为不变。`tests/vm_illegal_d07.py` 27 PASS。 | 已关闭 |
 | **CR-19** | §9.2 列 `CAUSE_ILLEGAL_TRYTE`、`CAUSE_ILLEGAL_2BT`、`CAUSE_LOAD_MISALIGNED`、`CAUSE_STORE_MISALIGNED`、`CAUSE_ECALL_M` 等 | 当前仅实现/使用：`CAUSE_ILLEGAL=2`、`CAUSE_BREAKPOINT=3`、`CAUSE_ECALL_U=11`、`CAUSE_MTIMER=(1<<63)|7`、`CAUSE_MSI=(1<<63)|3`（`vm/c/vm.c:79-85`、`isa/isa.py:105-108`）；无 misalign/hole/2bt trap；M 态 ECALL 直连 `syscall_vm`，无 `CAUSE_ECALL_M` | 修订版 §9.2 只列已实现；其余标“未实现” |
@@ -70,7 +70,7 @@
 
 | 审核要点 | 核实结果 | 结论/待决 |
 |---|---|---|
-| **`0xB02` 与 RISC-V `minstret` 冲突** | **2027-01-01 已解除（D-05）**：`mtimecmp` 迁到 0x1001，`0xB02` 现为只读 `minstret`；`mtime` 迁到 0x1000 | 已修复；`tests/vm_csr_d05.py` 20 PASS；ACLINT MMIO 待平台 |
+| **`0xB02` 与 RISC-V `minstret` 冲突** | **2027-01-01 已解除（D-05）**：`mtimecmp` 迁到 0x1001，`0xB02` 现为可写 `minstret`；`mtime` 迁到 0x1000 | 已修复；`tests/vm_csr_d05.py` 21 PASS；ACLINT MMIO 待平台 |
 | **现行 `mstatus.MIE=1<<3`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`** | 已核实：`isa/isa.py:102-108`；`vm/c/vm.c:76-85`；`priv` 注释 `0=U,3=M`（`vm/c/vm.c:393`），`take_trap` 写 M、`mret` 从 MPP 恢复 | 与审核建议的“纯 trit CSR / `CAUSE_INT_FLAG=2×3^39` / priv 2-trit”冲突；**D-02 待用户拍板**；当前按二进制位布局 |
 | **`CAUSE_INT_FLAG = 2×3^39` 的数字** | `3^39=4052555153018976267`；`2×3^39=8105110306037952534`；`HALF=(3^40−1)/2=6078832729528464400`；前者 > HALF（按有符号为负） | 算术成立（审核所说“负域”方向一致）；**代码未实现**，不冲突于数学但冲突于现行编码 |
 | **`mhartid` 缺失** | 审核意见（及 ISA 草稿 §9.1）将 `mhartid` 列入缺失；实际 **`0xF14` 只读核号已实现**（`vm/c/vm.c:1132-1134`；`tests/amp_e2e.py:217-218,361-366`）；`misa` 等确实缺 | **`mhartid` 缺项说法错误**；审核意见若指正文则需修正；D-06 只需补 `misa` 等 |
@@ -109,7 +109,7 @@
 | **D-02** | CSR 表示体系 | 现行：`mstatus`/中断/异常用二进制位（`1<<3`、`(1<<63)|7`）、`priv` 0/3；审核建议 **A：纯 trit CSR + `2×3^39` 中断标志 + 2-trit priv**（B：保留二进制位布局） | 审核推荐 A，但这是**破坏性变更**：要重写 `vm.c` CSR 读写、全部 CSR 测试、ADR-01 v2 迁移清单；当前**未拍板**。建议单列 ADR 后再实施（若 A，需完整旧→新字段迁移表） |
 | **D-03** | TC + JALR/IALIGN | 现行：槽制 JALR 取整到 4；流制精确命中否则停机；草稿/审核隐含方案 A：`IALIGN=1 tryte`、不取整；备选 B：TC 打包在 12-tryte 包内 | 需用户拍板；若选 A 需修改 `cvm_align_target`/`vm.py`/汇编器与全部 TC/JALR 契约测试；不选则保持现行并修订草案 F6 |
 | **D-04** | 空洞字节/非法 tryte 策略 | 现行 ADR-40 D1/D2：写规范化、读逐 tryte `%243`（不 trap），审计构建仅诊断 exit125；草稿 F9/F10 要求 `243..255` 与 `2b=11` **必须陷阱**（`CAUSE_ILLEGAL_TRYTE` 等未实现） | 变更会破坏既有 ABI D1/ADR-40；需单独 ADR 与测试矩阵；注意 TPACK 输出包含 ≥243 值（CR-14），不能只改 trap 句而不定义分层 |
-| **D-05** | `mtime/mtimecmp` 地址 | **2027-01-01 私有过渡已实现**：mtime=0x1000、mtimecmp=0x1001；mcycle=0xB00/minstret=0xB02/time=0xC01 只读步进钟；`tests/vm_csr_d05.py` 20 PASS；ACLINT MMIO 未实现 | 冲突已解除；MMIO 待平台基址/设备模型 |
+| **D-05** | `mtime/mtimecmp` 地址 | **2027-01-01 私有过渡已实现**：mtime=0x1000、mtimecmp=0x1001；mcycle=0xB00/minstret=0xB02 可写计数器、time=0xC01 只读；`tests/vm_csr_d05.py` 21 PASS；ACLINT MMIO 未实现 | 冲突已解除；MMIO 待平台基址/设备模型 |
 | **D-06** | `misa` 与计数器/身份 CSR | **2027-01-01 已实现 `misa=0x301`**（只读扩展发现；`tests/vm_misa.py` 21 PASS）；`mcycle`/`minstret`/`mvendorid` 等仍缺；`mhartid` 已有 | `misa` 已关闭；计数器/身份 CSR 与 D-05 迁移继续后续批次 |
 | **D-07** | 非法指令完整性 | **2027-01-01 已实现**：CVM/PyVM 对 R/I/S/B 合法寄存器字段 `>=32` 与 TC sf 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；I 的 rs2、S/B 的 rd、U/J 的 rs1/rs2 为立即数片段不误判；`tests/vm_illegal_d07.py` 27 PASS | 已关闭（代码+测试落盘） |
 | **D-08** | 草稿 §4.5 的 misaligned 异常 | 当前无对齐检查/无 `CAUSE_LOAD_MISALIGNED`/`STORE_MISALIGNED`；草稿自相矛盾 | 决定“无对齐要求”还是新增异常；若新增需 VM + 编译器 + 测试；建议先声明当前无检查，不要写成已实现 |
@@ -126,7 +126,7 @@
 | D-02 | v1.0 **维持现行二进制位布局**（`mstatus.MIE=1<<3`、`MPIE=1<<4`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`）；**纯 trit CSR 移 ADR-60**（原拟 ADR-26（因既有 ADR-26 为 TF40 libm，用户接受 ADR-60 编号））待议（v2.0 或后续）。|
 | D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**12-tryte 包 = TRV2 可选（opt-in）取指/译码包契约**（启用时 4 TC 或 3 TI，不混合；不是 4/3 数学必然）；槽制不适用（TC 占 4-tryte 槽，无对齐问题）；方案 A 作为 v2.0 讨论。Python `isa.pack_stream(..., require_12tryte=True)` 已实现可选包校验（`tests/tc_pack12.py` 8 PASS）；C `write_trv2` 尚未启用 opt-in（G-06 部分开放）。算术/槽制 TC caveat 见 ISA 规范 §7.1；原讨论稿“槽制 JALR 取整到 12-tryte 包边界”是口误，D-03 最终句为准。|
 | D-04 | v1.0 冻结 ADR-40：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0。|
-| D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；**2027-01-01 私有过渡已实现**（0x1000/0x1001），`0xB00=mcycle`、`0xB02=minstret`、`time=0xC01` 只读归位；ACLINT MTIMER MMIO 仍待平台实现。`tests/vm_csr_d05.py` 20 PASS。|
+| D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；**2027-01-01 私有过渡已实现**（0x1000/0x1001），`0xB00=mcycle`、`0xB02=minstret` 可写归位、`time=0xC01` 只读；ACLINT MTIMER MMIO 仍待平台实现。`tests/vm_csr_d05.py` 21 PASS。|
 | D-06 | v1.0 **至少补 `misa=0x301`**（扩展发现唯一入口；按 §11 二进制位图）；**2027-01-01 已实现**（`tests/vm_misa.py` 21 PASS）；`mcycle/minstret/vendor id` 等后续批次。|
 | D-07 | **v1.0 修 Bug（2027-01-01 已实现）**：C VM/PyVM 对 `rs1/rs2>=32` 与 TC 子格式 6..8 均触发 `CAUSE_ILLEGAL_INSTRUCTION`；双 VM 回归 `tests/vm_illegal_d07.py` 27 PASS。|
 | D-08 | v1.0 **维持现行**（不报 misaligned 异常）；v2.0 讨论。|

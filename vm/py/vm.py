@@ -155,6 +155,8 @@ class VM:
         self.pc = 0
         self.halted = False
         self.steps = 0
+        self.mcycle_off = 0                    # D-05 标准计数器写入偏移（相对 steps）
+        self.minstret_off = 0
         self.regs[2] = 262144                  # sp: tryte 地址，向高地址增长（6.3b stdio 数据面扩容）
         self.syscalls = []                    # 记录 (号, a0, a1, a2) 历史
         # --- glibc 启动所需的最小进程状态 ---
@@ -242,8 +244,12 @@ class VM:
             return self.core_id
         if addr == isa.CSR["misa"]:           # D-06：只读扩展发现（§11）
             return MISA
-        if addr in (isa.CSR["mcycle"], isa.CSR["minstret"], isa.CSR["time"]):
-            return self.steps % MOD            # D-05：标准计数器/时间（VM 步进钟口径）
+        if addr == isa.CSR["mcycle"]:
+            return (self.steps + self.mcycle_off) % MOD
+        if addr == isa.CSR["minstret"]:
+            return (self.steps + self.minstret_off) % MOD
+        if addr == isa.CSR["time"]:
+            return self.steps % MOD            # time 只读
         if addr == isa.CSR["mtime"]:          # ADR-24：指令步进钟，只读（触发前=steps）
             return self.steps % MOD
         return self.csr.get(addr, 0)
@@ -254,7 +260,13 @@ class VM:
             return                              # 未实现 CSR：写入忽略（RISC-V 允许）
         if addr == isa.CSR["misa"]:           # D-06：只读固定值，写忽略
             return
-        if addr in (isa.CSR["mtime"], isa.CSR["mcycle"], isa.CSR["minstret"], isa.CSR["time"]):
+        if addr == isa.CSR["mcycle"]:
+            self.mcycle_off = (u(val) - self.steps) % MOD
+            return
+        if addr == isa.CSR["minstret"]:
+            self.minstret_off = (u(val) - self.steps) % MOD
+            return
+        if addr in (isa.CSR["mtime"], isa.CSR["time"]):
             return                              # 步进钟只读（ADR-24）
         if addr == isa.CSR["mtvec"] or addr == isa.CSR["mepc"]:
             val = s(u(val))                     # 规整到有符号字

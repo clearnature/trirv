@@ -298,7 +298,7 @@
   （M/U/S/H + H 扩展、PMP、AIA、Smepmp、Sstc、Svnapot、Svpbmt、Smstateen、Sscofpmf、Smrnmi、Sdext、Sdtrig、SBI），
   逐条标注实现状态：**v1.0 实现范围保持 M/U-only**；S/H/PMP/AIA 等为 **v2.0 实现目标**，不阻塞 v1.0。
   D-05 另判决：`mtime/mtimecmp` 必须从 0xB01/0xB02 迁走（推荐 ACLINT MMIO；过渡可私有 CSR 0x1000..0x1115），
-  0xB00=`mcycle`、0xB02=`minstret` 归位，补 `time=0xC01`；**2027-01-01 私有过渡已实现**：mtime=0x1000、mtimecmp=0x1001、mcycle/minstret/time 只读步进钟（`tests/vm_csr_d05.py` 20 PASS；ACLINT MMIO 仍待平台）；`misa=0x301` 为 v1.0 必须项（D-06，已于 2027-01-01 实现：只读扩展发现，`tests/vm_misa.py` 21 PASS）；
+  0xB00=`mcycle`、0xB02=`minstret` 归位，补 `time=0xC01`；**2027-01-01 私有过渡已实现**：mtime=0x1000、mtimecmp=0x1001、mcycle/minstret 可写计数器、time 只读（`tests/vm_csr_d05.py` 21 PASS；ACLINT MMIO 仍待平台）；`misa=0x301` 为 v1.0 必须项（D-06，已于 2027-01-01 实现：只读扩展发现，`tests/vm_misa.py` 21 PASS）；
   `rs1/rs2>=32` 与 TC sf6..8 的非法指令陷阱为 v1.0 Bug 修复项（D-07，已于 2027-01-01 修复：CVM/PyVM 按格式校验，`tests/vm_illegal_d07.py` 27 PASS）；纯 trit CSR 移到 ADR-60（编号已获用户 2027-01-01 接受；原拟 ADR-26 因冲突未采用）待议（D-02）。
   本轮只落规范/决策文档，代码未改（实现批次待排）。
 

@@ -2,7 +2,7 @@
 """D-05 CSR 迁移回归：mcycle/minstret/time 归位 + mtime/mtimecmp 私有过渡区。
 
 检查（PyVM/CVM 双跑）：
-  - mcycle=0xB00、minstret=0xB02、time=0xC01 读出 VM 步进钟（写忽略）；
+  - mcycle=0xB00、minstret=0xB02 可写（写成 steps+偏移语义），time=0xC01 只读；
   - mtime=0x1000 只读、mtimecmp=0x1001 可写可读；
   - 旧 mtime 地址 0xB01 已不再是定时器（读 0），0xB02 已是 minstret；
   - 0xB02 不再被 mtimecmp 占用（读取为步进钟而非 deadline）。
@@ -90,7 +90,7 @@ def main():
     add("CVM mtimecmp=0x1001 写读", ce == 7, "exit=%d" % ce)
     add("双 VM mtimecmp 一致", pe == ce, "py=%d c=%d" % (pe, ce))
 
-    # 只读计数器写忽略：写 99 后读回仍为步进钟
+    # mcycle/minstret 可写：写 99 后下一拍读回 100（计数器经过 1 条指令）
     prog = [
         E("ADDI", rd=1, rs1=0, imm=99),
         E("CSRRW.H", rd=0, rs1=1, imm=C["minstret"] - 2187),
@@ -99,8 +99,9 @@ def main():
         E("ECALL"),
     ]
     pe, ce = run_py(prog), run_cvm(prog)
-    add("PyVM minstret 写忽略", pe == 2, "exit=%d" % pe)
-    add("CVM minstret 写忽略", ce == 2, "exit=%d" % ce)
+    add("PyVM minstret 可写", pe == 100, "exit=%d" % pe)
+    add("CVM minstret 可写", ce == 100, "exit=%d" % ce)
+    add("双 VM minstret 写一致", pe == ce, "py=%d c=%d" % (pe, ce))
 
     for name, ok, detail in checks:
         print("%-4s %-28s %s" % ("PASS" if ok else "FAIL", name, detail))

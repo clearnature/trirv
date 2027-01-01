@@ -414,6 +414,7 @@ typedef struct {
     int irq_timer;                      /* 定时器中断挂起（供固件/测试注入） */
     int irq_mipi;                       /* ADR-23①：核间软中断挂起（mipi 5014 置位） */
     __uint128_t mtimecmp;               /* ADR-24：CLINT deadline（0 装置=未武装） */
+    __uint128_t mcycle_off, minstret_off; /* D-05 标准计数器写入偏移（相对 steps） */
     /* A 扩展：LR/SC 保留集 + 共享内存多核模式 */
     __int128_t lr_addr;                 /* 保留地址（-1=无） */
     int lr_valid;                       /* 保留有效性 */
@@ -688,6 +689,7 @@ typedef struct {
     __int128_t brk_ptr, heap_base, mmap_ptr, stack_limit;
     __int128_t clock_sec, clock_nsec, lr_addr;
     __uint128_t mtimecmp;
+    __uint128_t mcycle_off, minstret_off;
     __uint128_t reg[NREG];
     __uint128_t freg[32];
     __uint128_t csr[NCSR];
@@ -760,6 +762,8 @@ static int snap_save(VM *v, const char *path, Inst *in, int oldpc)
     h.clock_nsec = v->clock_nsec;
     h.lr_addr = v->lr_addr;
     h.mtimecmp = v->mtimecmp;
+    h.mcycle_off = v->mcycle_off;
+    h.minstret_off = v->minstret_off;
     memcpy(h.reg, v->reg, sizeof h.reg);
     memcpy(h.freg, v->freg, sizeof h.freg);
     memcpy(h.csr, v->csr, sizeof h.csr);
@@ -899,6 +903,8 @@ static int snap_load(VM *v, const char *path)
     v->clock_nsec = h.clock_nsec;
     v->lr_addr = h.lr_addr;
     v->mtimecmp = h.mtimecmp;
+    v->mcycle_off = h.mcycle_off;
+    v->minstret_off = h.minstret_off;
     memcpy(v->reg, h.reg, sizeof v->reg);
     memcpy(v->freg, h.freg, sizeof v->freg);
     memcpy(v->csr, h.csr, sizeof v->csr);
@@ -1153,8 +1159,25 @@ static inline void csr_op(VM *v,Op op,int rd,int rs1,__uint128_t csr_addr){
     /* mhartid（ADR-23②）：本核号，只读——早于 NCSR 检查（0xF14=3860 超数组界），
      * 读旧值=核号、写路径整体跳过（高区归一化后直达同一入口） */
     if(csr_addr==0xF14){ v->reg[rd]=umod_M((__uint128_t)v->core_id); return; }
-    /* D-05：标准 mcycle/minstret/time 归位/补齐，读=VM 步进钟；写忽略 */
-    if(csr_addr==CSR_MCYCLE||csr_addr==CSR_MINSTRET||csr_addr==CSR_TIME){
+    /* D-05：mcycle/minstret 可写标准计数器（值为 steps+写入偏移）；time 只读 */
+    if(csr_addr==CSR_MCYCLE||csr_addr==CSR_MINSTRET){
+        __uint128_t *off=csr_addr==CSR_MCYCLE?&v->mcycle_off:&v->minstret_off;
+        __uint128_t st=umod_M((__uint128_t)v->steps);
+        __uint128_t old=umod_M(*off+st),src2;
+        switch(op){
+            case OP_CSRRWI:case OP_CSRRSI:case OP_CSRRCI: src2=(__uint128_t)rs1; break;
+            default: src2=(rs1<NREG)?v->reg[rs1]:0; break;
+        }
+        __uint128_t nw;
+        if(op==OP_CSRRW||op==OP_CSRRWI) nw=src2;
+        else if(op==OP_CSRRS||op==OP_CSRRSI) nw=old|src2;
+        else nw=old&~src2;
+        nw=umod_M(nw);
+        __uint128_t noff=(nw>=st)?(nw-st):(nw+MOD_X-st);
+        if(noff>=MOD_X) noff-=MOD_X;
+        *off=noff; v->reg[rd]=old; return;
+    }
+    if(csr_addr==CSR_TIME){
         v->reg[rd]=umod_M((__uint128_t)v->steps); return;
     }
     /* mtime（D-05 私有过渡区 0x1000）：指令步进钟，只读（steps 在指令提交后自增） */
