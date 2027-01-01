@@ -1271,7 +1271,7 @@ static inline void trv_watch_hit(VM *v, __int128_t addr, __uint128_t val){
     if (trv_watch_n <= 0 || v->steps < trv_watch_from || v->steps > trv_watch_to) return;
     long a = (long)addr;
     for (int i = 0; i < trv_watch_n; i++)
-        if (a <= trv_watch_addrs[i] && trv_watch_addrs[i] < a + 8)
+        if (a <= trv_watch_addrs[i] && trv_watch_addrs[i] < a + WORD_TRYTES)
             fprintf(stderr, "[WATCH] step=%ld pc=%d addr=%ld target=%ld val=%lld ra=%lld\n",
                     v->steps, v->pc_, a, trv_watch_addrs[i], (long long)val, (long long)v->reg[1]);
 }
@@ -1776,12 +1776,12 @@ static int syscall_vm(VM *v,__int128_t oldpc){
     else if(num==SYS_GETTID||num==SYS_SET_TID)ret=1;
     else if(num==SYS_CLOCK){
         /* clk_id=0(CLOCK_REALTIME)→宿主 epoch；其余 clk_id 走 +1ms 单调钟(确定性) */
-        if(a0==0&&a1>=0&&a1<MEMSZ-16){
-            store_word(v,a1,(__uint128_t)(uint32_t)time(0));store_word(v,a1+8,0);ret=0;
+        if(a0==0&&a1>=0&&a1<MEMSZ-2*WORD_TRYTES){
+            store_word(v,a1,(__uint128_t)(uint32_t)time(0));store_word(v,a1+WORD_TRYTES,0);ret=0;
         } else {
             v->clock_nsec+=1000000;
             if(v->clock_nsec>=1000000000){v->clock_nsec-=1000000000;v->clock_sec++;}
-            if(a1>=0&&a1<MEMSZ-16){store_word(v,a1,(__uint128_t)v->clock_sec);store_word(v,a1+8,(__uint128_t)v->clock_nsec);ret=0;}
+            if(a1>=0&&a1<MEMSZ-2*WORD_TRYTES){store_word(v,a1,(__uint128_t)v->clock_sec);store_word(v,a1+WORD_TRYTES,(__uint128_t)v->clock_nsec);ret=0;}
             else ret=E_INVAL;
         }
     } else if(num==SYS_GETRANDOM){
@@ -1791,7 +1791,7 @@ static int syscall_vm(VM *v,__int128_t oldpc){
             ret=n;
         } else ret=E_INVAL;
     } else if(num==SYS_MMAP){
-        __int128_t len=((a1+7)/8)*8,addr=v->mmap_ptr-len;  /* 8 tryte 对齐 */
+        __int128_t len=((a1+WORD_TRYTES-1)/WORD_TRYTES)*WORD_TRYTES,addr=v->mmap_ptr-len;  /* word 对齐 */
         if(len>0&&v->brk_ptr<addr){v->mmap_ptr=addr;ret=addr;}else ret=E_NOMEM;
     } else if(num==SYS_LSEEK){
         /* 6.3b：fd≥3 宿主 lseek；whence=Linux 值（0/1/2 两宿同值） */
@@ -1948,10 +1948,10 @@ static inline void step(VM *v){
 #endif
             break;
         }
-        case OP_SW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,8);}break;
+        case OP_SW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,WORD_TRYTES);}break;
         /* ---- F 扩展（P2）：freg 存 TF raw，算术时穿透宿主 FPU ---- */
         case OP_FLW:v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X;break;
-        case OP_FSW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,8);}break;
+        case OP_FSW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,WORD_TRYTES);}break;
         case OP_FADD:case OP_FSUB:case OP_FMUL:case OP_FDIV:case OP_FSQRT:{
             /* P3：档位由 funct2 选（0=TF20,1=TF40）；TFFmt 已参数化 bias/max_exp/mant_trits。 */
             TFFmt *fm = in->funct2 ? &v->tf : &v->tf20;
@@ -2257,7 +2257,7 @@ L_LHU:   {__int128_t a=s(v->reg[rs1]);v->reg[rd]=(__uint128_t)load_tryte(v,a+imm
 L_LW:    {__int128_t a=s(v->reg[rs1]);TRI_PROF_LOAD(a+imm,v->steps); v->reg[rd]=load_word(v,a+imm);} NEXT();
 L_SB:    {__int128_t a=s(v->reg[rs1]);store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1);} NEXT();
 L_SH:    {__int128_t a=s(v->reg[rs1]);uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);} NEXT();  /* 无除法器 */
-L_SW:    {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,8); TRI_PROF_STORE(a+imm,v->steps);} NEXT();
+L_SW:    {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,WORD_TRYTES); TRI_PROF_STORE(a+imm,v->steps);} NEXT();
 L_LW4:   {__int128_t a=s(v->reg[rs1]);__uint128_t t=0;for(int k=3;k>=0;k--)t=t*243+load_tryte(v,a+imm+k);v->reg[rd]=sx20(t);} NEXT();   /* __tint2：4-tryte 合成+符号扩展 */
 L_SW4:   {__int128_t a=s(v->reg[rs1]);__uint128_t w=v->reg[rs2];for(int k=0;k<4;k++){uint8_t tr;w=divmod243(w,&tr);store_tryte(v,a+imm+k,tr);}snoop_store(v,a+imm,4);} NEXT();  /* __tint2：低 20-trit 截断 */
 L_LRW:   amo_exec(v,OP_LRW,rd,rs1,rs2); NEXT();
@@ -2271,7 +2271,7 @@ L_AMOMIN:amo_exec(v,OP_AMOMIN,rd,rs1,rs2); NEXT();
 L_AMOMAX:amo_exec(v,OP_AMOMAX,rd,rs1,rs2); NEXT();
 /* F 扩展（P2/P3）：与 step() 同语义；算术/比较档位由 in->funct2 选（0=TF20,1=TF40） */
 L_FLW:   v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X; NEXT();
-L_FSW:   {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,8);} NEXT();
+L_FSW:   {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,WORD_TRYTES);} NEXT();
 L_FADD:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1],v->freg[rs2],0,fm->max_exp,POW3)%MOD_X;} NEXT();
 L_FSUB:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1],v->freg[rs2],1,fm->max_exp,POW3)%MOD_X;} NEXT();
 L_FMUL:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_mul(fm,v->freg[rs1],v->freg[rs2],fm->max_exp)%MOD_X;} NEXT();
@@ -2476,22 +2476,22 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
      * 对应参数字符串（同样在高地址带，按 8 tryte 对齐，NUL 结尾）。 */
     if(gargc>0&&gargv){
         __int128_t base=v->mmap_ptr-16;         /* 参数区顶部（mmap 之下） */
-        __int128_t arr=base-(__int128_t)(gargc+1)*8;   /* argv 数组（字对齐天然成立） */
-        arr=((arr)/8)*8;
+        __int128_t arr=base-(__int128_t)(gargc+1)*WORD_TRYTES;   /* argv 数组（字对齐天然成立） */
+        arr=((arr)/WORD_TRYTES)*WORD_TRYTES;
         store_word_nl(v,0,(__uint128_t)gargc);
-        store_word_nl(v,8,(__uint128_t)arr);
-        store_word_nl(v,16,0);                  /* envp=NULL */
-        __int128_t sp=arr-(__int128_t)gargc*8*12;  /* 字符串区：每参数最多 8*12 tryte */
+        store_word_nl(v,WORD_TRYTES,(__uint128_t)arr);
+        store_word_nl(v,2*WORD_TRYTES,0);       /* envp=NULL */
+        __int128_t sp=arr-(__int128_t)gargc*WORD_TRYTES*12;  /* 字符串区：每参数最多 WORD_TRYTES*12 tryte */
         int argv8=getenv("TRV_ARGV8")!=0;          /* binary_c：每字符 [lo,hi] */
-        if(argv8) sp=arr-(__int128_t)gargc*8*24;
-        sp=(sp/8)*8;
+        if(argv8) sp=arr-(__int128_t)gargc*WORD_TRYTES*24;
+        sp=(sp/WORD_TRYTES)*WORD_TRYTES;
         for(int i=0;i<gargc;i++){
             size_t sl=strlen(gargv[i]);
             int per=argv8?2:1;
-            __int128_t need=(((__int128_t)sl*per+1+7)/8)*8;   /* 串+NUL，8 对齐 */
+            __int128_t need=(((__int128_t)sl*per+1+WORD_TRYTES-1)/WORD_TRYTES)*WORD_TRYTES;   /* 串+NUL，word 对齐 */
             if(sp-need<4096) break;             /* 安全下界：不碰代码/栈区 */
             __int128_t sentry=sp-need;          /* 先减后写：串占 [sentry,sp)，互不重叠 */
-            store_word_nl(v,arr+(__int128_t)i*8,(__uint128_t)sentry);
+            store_word_nl(v,arr+(__int128_t)i*WORD_TRYTES,(__uint128_t)sentry);
             for(size_t k=0;k<sl;k++){
                 uint8_t c=(uint8_t)(gargv[i][k]%243);
                 if(argv8){
@@ -2504,7 +2504,7 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
             if(argv8) v->mem_ref[sentry+sl*per+1]=0;
             sp=sentry;
         }
-        store_word_nl(v,arr+(__int128_t)gargc*8,0);    /* argv[argc]=NULL */
+        store_word_nl(v,arr+(__int128_t)gargc*WORD_TRYTES,0);    /* argv[argc]=NULL */
     } else {
         /* 无 guest 参数：完全不动内存（零页可能被数据段占用，
          * wasm hello 的 data 段从 0 起，写零会把段数据清掉）。 */
