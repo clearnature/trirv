@@ -58,7 +58,7 @@
 | `misa`（CSR 0x301，扩展发现） | **v1.0 必须项（D-06）** | **未实现**（代码缺失；实现待代码批次） |
 | `mtime`/`mtimecmp` 迁出 0xB01/0xB02 | **v1.0 必须项（D-05）** | **未实现**：当前仍在 0xB01/0xB02（与 `minstret=0xB02` 冲突） |
 | `mcycle=0xB00` / `minstret=0xB02` 归位、`time=0xC01` | v1.0 迁移要求（D-05）；实现可分批 | **未实现**：标准计数器/时间 CSR 缺失 |
-| TC 打包成 12-tryte（4×15-trit = 3×20-trit）对齐包 | **v1.0 必须项（D-03）** | **未实现**：当前 `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte，未强制包对齐 |
+| TC 12-tryte 对齐包（**流制专属**：4 TC 或 3 TI，不混合） | **v1.0 必须项（D-03）** | **未实现**：当前 `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte，未强制流制包对齐；**槽制不适用**（TC 占 4 tryte 槽、无压缩收益；处置待 D-13） |
 | 保留寄存器码（`rs1/rs2/rd` 32..80）与 TC 子格式 6..8 必须触发 `CAUSE_ILLEGAL_INSTRUCTION` | **v1.0 必须项（D-07，Bug 修复）** | **部分实现/缺口**：C VM 只检查 `rd`（R/I/U/J）；`rs1/rs2` 多数路径未检查；PyVM 把 `rs` 钳 0；TC sf6..8 无动作（非陷阱） |
 | 空洞字节/非法 tryte：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125） | **v1.0 冻结 ADR-40（D-04）** | **已实现**（默认 VM；`TRV_AUDIT_CANONICAL` 构建 exit125） |
 | `misaligned` load/store 异常 | **v1.0 维持现行：不报异常（D-08）** | **已实现现行行为**：VM 不检查对齐 |
@@ -278,7 +278,7 @@
   - `mtime/mtimecmp` 迁出 `0xB01/0xB02`（D-05，目标见 §10）；
   - `mcycle=0xB00`、`minstret=0xB02` 地址归位；`time=0xC01` 标准只读（D-05；实现分批）；
   - `rs1/rs2>=32` 与 TC sf6..8 的非法指令陷阱（D-07，Bug 修复；见 §12）；
-  - TC 12-tryte 对齐包（D-03；见 §12）。
+  - TC 12-tryte 对齐包（**流制专属**；D-03；见 §12）；槽制不适用；槽制 TC 处置 A/B/C 待 D-13。
 - **当前已实现 CSR**：§5.1 表；未列出的标准 CSR 视为未实现（当前读 0/写忽略，非非法指令；完整兼容模式留 v2.0 讨论）。
 
 ### 9.2 规划 CSR 地址（标准参考，供 v2.0 实现登记；当前均未实现）
@@ -355,7 +355,7 @@
 | **G-03** | 标准计数器/时间 | `mcycle`/`minstret`/`time` 缺失 | D-05：地址归位 + `time` 补；实现分批 |
 | **G-04** | 保留寄存器码 | C VM 只查 `rd>31`（R/I/U/J），`rs1/rs2` 多数路径不查；PyVM 将 `rs>=32` 钳 0 而非 trap | D-07：**Bug**，v1.0 修；`rd/rs1/rs2` 落在 32..80 必须 `CAUSE_ILLEGAL_INSTRUCTION` |
 | **G-05** | TC 子格式 6..8 | C/Py VM 无动作（非 trap） | D-07：**Bug**，v1.0 修；无效 TC 子格式必须非法指令陷阱 |
-| **G-06** | TC 12-tryte 对齐包 | `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte，未强制定长对齐包；槽制 TC 占 4-tryte 槽（20 trit，高 5 trit 零填充），只有逻辑/流制按 15-trit/3-tryte 计 | D-03：v1.0 规范要求 12-tryte 对齐包（逻辑：4 TC 或 3 TI；算术/槽制 caveat 见 ISA 规范 §7.1）；槽制 JALR 仍取整到 4、流制精确命中；实现待补（本轮纯 docs） |
+| **G-06** | TC 12-tryte 对齐包（流制专属） | `isa.pack_stream`/`write_trv2` 顺序打包 3/4 tryte，未强制流制包对齐；槽制 TC 占 4-tryte 槽（20 trit，高 5 trit 零填充），与 TI 同宽 | D-03：12-tryte 对齐包仅要求流制（4 TC 或 3 TI，不混合）；槽制不适用（无对齐问题、无压缩收益）；槽制 TC 处置 A/B/C 待拍板（D-13）；槽制 JALR 取整到 4、流制精确命中；实现待补（本轮纯 docs） |
 | **G-07** | `mstatus` S/U/H 字段、`MPIE` 位差异 | 只有 M 的 bit3/4/11-12；MPIE=bit4 与 RISC-V bit7 不同 | D-02：v1.0 冻结现行；v2.0 位布局须 ADR 协调 |
 | **G-08** | 中断门控 | `mie` 不参与当前派发门控（以 `mstatus.MIE` 为准） | 记录为现状；v2.0 按 RISC-V `mie` 完整对齐 |
 | **G-09** | `misaligned` | 不产生异常 | D-08：v1.0 维持现行；v2.0 讨论 |

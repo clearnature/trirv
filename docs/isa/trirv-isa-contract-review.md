@@ -10,8 +10,8 @@
 1. 可能的交付物已落盘：修订版规范 [trirv-isa-spec-v1.0.md](trirv-isa-spec-v1.0.md)；本文件为契约审查与待决登记。
 2. 粘贴的 ISA 草案与实现有 **20 余处事实性偏差**（opcode 表、S/B 字段、立即数单位、PRIV 编码、LWU、SRA、TNEG、除零、TF 符号、mhartid、栈方向/对齐等）；修订版逐条改正并把“未实现/待拍板”与“现行实现”分开。详见 §1。
 3. 特权审核意见中**可在代码侧核实**的事项已核对：`0xB02=minstret` 冲突、`mstatus.MIE=1<<3` 等当前二进制位布局、`priv∈{0,3}`、`mhartid` 其实已实现（0xF14）等，见 §2。`satp/hgatp/pmpaddr/SvT38/SvB39/AIA/Smepmp/Sstc/...` 的正文与实现均不在当前仓库，**无法验证/无法补钉**。
-4. 风险排序：(a) 特权规范审核意见的范围（M/S/U + H + 页表 + PMP + 多扩展）与 ADR-24（M/U-only、无 S/PMP、RVV 不立项）及当前代码**冲突**（D-01）；(b) 纯 trit CSR 切换（审核推荐 A）是破坏性变更，**尚未拍板**（D-02）；(c) TC/JALR/IALIGN（D-03）、空洞字节 trap vs ADR-40 归一化（D-04）、`mtimecmp` 0xB02 冲突（D-05）、`misa` 缺失（D-06）等。
-5. 未修改任何源码，也未代为拍板；所有待决项集中在 §4。
+4. **2027-01-01 更新**：D-01..D-12 已由用户判决（§4.1）：D-01 规范完整列出特权架构、实现仍 M/U-only（ADR-24 补充）；D-02 维持二进制位布局、纯 trit CSR 移 ADR-60；D-03 槽制取整到 4 / 流制精确命中 + 流制 12-tryte 对齐包（槽制不适用）；D-04 ADR-40 冻结；D-05 必须迁移 mtime/mtimecmp；D-06 必须补 misa；D-07 Bug 修复等。**新增待拍板 D-13**（槽制 TC 处置 A/B/C，§4.2）。
+5. 未修改任何源码；判决结果见 §4.1，新待拍板 D-13 见 §4.2。本轮（2027-01-01 判决后）只落文档，未改源码/生成器。
 
 ---
 
@@ -97,7 +97,7 @@
 
 - 核对轮只做核对/登记；未改 `isa/`、`vm/`、`cc/`、`cpp/` 源码；未重构建 VM/编译器；未运行完整门禁套件。
 - 核对轮未改 `mstatus`/`CAUSE`/`priv` 编码，未新增 `misa`/`mcycle`/`minstret`/`mtime` 迁移实现（本轮仍是纯 docs）。
-- **2027-01-01 判决后已落盘**：按用户 D-01..D-12 编写 [`trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)（完整特权架构 + 逐条实现状态），并新增 [`ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（纯 trit CSR 待议；原判决称 ADR-60，编号冲突说明见该文件）；同步 ADR-24 补充、DECISIONS 索引、ISA 规范 D 判决状态。**仍纯 docs，未改源码/生成器**；`isa.py`/`csr_defs.py`/`priv_defs.py` 的同步属后续实现批次（后两者当前不存在）。
+- **2027-01-01 判决后已落盘**：按用户 D-01..D-12 编写 [`trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)（完整特权架构 + 逐条实现状态），并新增 [`ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（纯 trit CSR 待议；原拟 ADR-26（因既有 ADR-26 为 TF40 libm，用户接受 ADR-60 编号）说明见该文件）；同步 ADR-24 补充、DECISIONS 索引、ISA 规范 D 判决状态。**仍纯 docs，未改源码/生成器**；`isa.py`/`csr_defs.py`/`priv_defs.py` 的同步属后续实现批次（后两者当前不存在）。
 
 ---
 
@@ -123,8 +123,8 @@
 | ID | 判决 |
 |---|---|
 | D-01 | v1.0 规范**完整列出**特权架构（M/U/S/H + H + PMP + AIA + Smepmp + Sstc + Svnapot + Svpbmt + Smstateen + Sscofpmf + Smrnmi + Sdext + Sdtrig + SBI），逐条标注实现状态：M/U + Zicsr + PRIV + 基础异常 = 已实现；S/H/PMP/AIA 等 = **规划中（v2.0 目标）**。ADR-24 是实现范围决策，维持 M/U-only；S/H/PMP/AIA 不阻塞 v1.0。|
-| D-02 | v1.0 **维持现行二进制位布局**（`mstatus.MIE=1<<3`、`MPIE=1<<4`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`）；**纯 trit CSR 移 ADR-60**（原判决称 ADR-60，编号冲突）待议（v2.0 或后续）。|
-| D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**TC 必须打包成 12-tryte（4×15-trit = 3×20-trit）对齐包**；方案 A（IALIGN=1 tryte、不取整）作为 v2.0 讨论。当前 `pack_stream`/`write_trv2` 未强制包对齐（实现缺口）。算术与槽制 TC=4-tryte 槽的 caveat 见 ISA 规范 §7.1；§四“槽制 JALR 取整到 12-tryte 包边界”与 D-03 最终句冲突，不采用，需另立 ADR 才能改。|
+| D-02 | v1.0 **维持现行二进制位布局**（`mstatus.MIE=1<<3`、`MPIE=1<<4`、`CAUSE_MTIMER=(1<<63)|7`、`priv∈{0,3}`）；**纯 trit CSR 移 ADR-60**（原拟 ADR-26（因既有 ADR-26 为 TF40 libm，用户接受 ADR-60 编号））待议（v2.0 或后续）。|
+| D-03 | v1.0 冻结现行：槽制 JALR 取整到 4 / 流制精确命中；**12-tryte 对齐包 = 流制专属**（4 TC 或 3 TI，不混合）；槽制不适用（TC 占 4-tryte 槽，无对齐问题）；方案 A 作为 v2.0 讨论。当前 `pack_stream`/`write_trv2` 未强制流制包对齐（G-06）。算术/槽制 TC = 4-tryte 槽 caveat 见 ISA 规范 §7.1；原讨论稿“槽制 JALR 取整到 12-tryte 包边界”是口误，D-03 最终句为准。|
 | D-04 | v1.0 冻结 ADR-40：写规范化、读逐 tryte `%243`（不 trap；审计构建 exit125）；F9/F10 的 trap 要求移 v2.0。|
 | D-05 | **v1.0 必须迁** `mtime/mtimecmp`（0xB01/0xB02）；推荐 ACLINT MTIMER MMIO，过渡可私有 CSR `0x1000..0x1115`；`0xB00=mcycle`、`0xB02=minstret` 归位；补 `time=0xC01`。当前代码未迁（实现缺口）。|
 | D-06 | v1.0 **至少补 `misa=0x301`**（扩展发现唯一入口；按 §11 二进制位图）；`mcycle/minstret/vendor id` 等后续批次；当前 `misa` 缺失。|
@@ -137,21 +137,22 @@
 
 > 判决后的新落盘：`docs/trirv-privileged-spec-v1.0.md`、`docs/ADR-60-pure-trit-csr.md`；本轮未改源码。
 
+### 4.2 新待拍板（2027-01-01 核对后；未决）
+
+| ID | 议题 | 选项 | 建议/状态 |
+|---|---|---|---|
+| **D-13** | 槽制下 TC 的压缩收益/处置 | **A** 槽制下 TC 存在（语法兼容），规范明确“无压缩，仅语法兼容”；**B** 槽制下禁用 TC（触发 `CAUSE_ILLEGAL_INSTRUCTION`）；**C** 保留但编译器优先 TI、推荐避免 | 事实：槽制 TC 占 4-tryte 槽（15 trit 内容 + 5 trit 填充），与 TI 同宽，**无压缩收益**。建议 A（不破坏 `encode_c_word` 兼容）；**待用户拍板**，本轮未选、未改代码/编译器。|
+
+> D-13 未决前：不得把 A/B/C 任一写成现行规范，也不得改编译器输出或禁用 TC；下次实现批次先按用户拍板落文档，再评估代码。
+
 ---
 
-## 5. 下一步（2027-01-01 已判决后；原“待拍板”建议保留为历史）
+## 5. 下一步
 
-> D-01..D-12 已判决（§4.1），本节原条目保留作历史。当前下一步是**代码实现批次**（本轮硬边界仍为纯 docs）：优先 D-07 Bug → D-06 `misa` → D-05 定时器迁移 → D-03 TC 12-tryte 打包 → 生成器/文档同步；S/H/PMP/AIA 等留 v2.0。
-
-1. 用户先拍板 **D-01（特权范围）** 与 **D-02（纯 trit CSR 是否切换）**；同时决定 **D-03（TC/JALR）**、**D-04（空洞 trap vs 归一化）**、**D-05（mtime 迁移）**。
-2. 提供 `/docs/trirv-privileged-spec-v1.0.md` 正文（或所在路径/分支）；我按审核意见的 7 处补钉 + 2 建议在新裁决下生成修订版并落盘，再核对 `misa` 的 0x301/编码。
-3. 代码批次（等规范拍板后）：
-   - C VM 补齐 `rs1/rs2>=32`、TC sf 6..8 的非法指令处理（对齐 PyVM）；
-   - 若选纯 trit CSR：按 ADR-01 v2 增 CSR 迁移清单，重写 `vm.c/vm.py` CSR/中断/异常路径与测试；
-   - `misa`（若要求）、`mtime/mtimecmp` 迁移及其测试；
-   - 若要求对齐：`cc/cg` 帧对齐 + ABI 文档；
-   - 同步 `isa.py`、生成器（`isa/gen_isa_h.py`）、`csr_defs.py`/`priv_defs.py`（目前后者不存在，审核意见提的是未来文件）。
-4. 文档漂移清理：`ternary-isa-design.md`（99/102→109、opcode 23 TC、45-trit 残留）、`ADR-01-v2`（102→109/24 主 opcode）与本轮发现的 `RISCV-ISA-BINARY-REFERENCE` 计数（详见 §6）。
+- **待拍板 D-13**：槽制下 TC 处置 A/B/C（§4.2）；用户拍板后按结果落 ISA 规范 §7.1 并评估编译器/测试；未拍板前不选、不改。
+- **代码实现批次**（等用户安排；本轮硬边界纯 docs）：D-07 Bug（`rs1/rs2>=32`、TC sf6..8 非法陷阱）→ D-06 `misa=0x301` → D-05 `mtime/mtimecmp` 迁移与计数器/`time` 归位 → D-03 流制 12-tryte 包对齐（G-06）→ 生成器/文档同步；S/H/PMP/AIA 等留 v2.0。
+- **规范同步**：实现前先更新 `isa/isa.py` 真源与测试，再同步 `isa/gen_isa_h.py` 与 `tri-isa.h`；`csr_defs.py`/`priv_defs.py` 当前不存在，若建立则同批登记。
+- **非阻塞记录**：文档漂移清理（`ternary-isa-design.md` 旧 45-trit 残留、`ADR-01-v2` 计数）已在 2027-01-01 做过关键修正，余下为历史叙述清理，不阻塞 D-13/代码批次。
 
 ---
 
@@ -173,4 +174,4 @@
 
 ---
 
-**一句话**：规范草案已按实现改到“可成文”的底子（opcode/字段/语义/浮点/CSR/ABI 关键错误已纠）；但**特权规范正文缺失、特权范围与 ADR-24 冲突、纯 trit CSR 切换与 TC/JALR/空洞策略尚未拍板**——本轮把冲突和待决项完整登记，未擅自改代码或代替裁决。
+**一句话（2027-01-01 判决后）**：ISA 规范已按实现核对/修正；D-01..D-12 已判决并落盘（完整特权规范 + M/U-only 实现范围、二进制 CSR 布局、槽制 4/流制精确命中 + 流制 12-tryte 包、ADR-40 冻结、mtime 迁移、`misa`、D-07 Bug、单核 `aq/rl`、栈 ABI 等）；**D-13（槽制 TC 处置 A/B/C）待拍板**。本轮只落文档，未改源码。
