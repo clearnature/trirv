@@ -10,6 +10,10 @@ C 源里的整数字面量只能写成十进制 / 八进制 / 十六进制 / 二
 宿主容器不能代替目标字域：unsigned __int128 只容纳到 3^80，3^81 起本身回绕，
 所以每次乘加前都必须按 3^40-1 预检。
 
+ADR-65（D-21b，2027-01-02）在此之上补四段域与后缀口径：ULL 上限 2^63-1；
+LL 有符号上限 2^62-1；L/UL 走原生 40-trit 域（3^40-1 合法）；无后缀/其他
+字面量仍按 3^40-1 字的字域。越界统一报 literal overflow。
+
 用法：python3 tests/cc_int_lit.py [--red]
 环境变量 TRV_INTLIT_CC / TRV_INTLIT_CC_SRC 可指定被测二进制 / 源码。
 """
@@ -29,6 +33,8 @@ VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 MARK = "literal overflow"
 WORD = 3 ** 40            # 第一个越界值（41 trit）
 MAX_WORD = WORD - 1       # 40 trit 全 2
+ULL_MAX = (1 << 63) - 1   # ADR-65 E1 上界（unsigned long long 精确域）
+LL_MAX = (1 << 62) - 1    # ADR-65 E0 上界（signed long long 精确域）
 MAX_PRECHECK = "if(uv > (litlim-ud)/ub){ ovf=1; }"
 # 宿主 unsigned __int128 的容量边界（trit）：3^80 装得下，3^81 起回绕
 HOST_TRIT_CAP = 80
@@ -50,10 +56,15 @@ VALID_RUN = [
     ("3^39 数字分隔符拼写", _group3(3 ** 39), (3 ** 39) % 251, "run"),
     ("12^17（十二进制幂，字域内）", str(12 ** 17), (12 ** 17) % 251, "run"),
     ("40 trit 全 2（无符号上界 3^40-1；有符号读数即 -1）", str(MAX_WORD), MAX_WORD % 251, "urun"),
+    ("2^63-1（ULL 精确域上界；E1）", "%dULL" % ULL_MAX, ULL_MAX % 251, "urun"),
+    ("2^62-1（LL 有符号精确域上界；E0）", "%dLL" % LL_MAX, LL_MAX % 251, "run"),
 ]
 VALID_COMPILE = [
-    ("40_trit_all_2_ull", "%dULL" % MAX_WORD),
     ("12^17_ull", "%dULL" % (12 ** 17)),
+    ("40_trit_all_2_long", "%dL" % MAX_WORD),
+    ("40_trit_all_2_ul", "%dUL" % MAX_WORD),
+    ("2^62-1_ll", "%dLL" % LL_MAX),
+    ("2^63-1_ull", "%dULL" % ULL_MAX),
 ]
 INVALID = [
     ("3^40（41 trit，首个越界）", str(WORD)),
@@ -64,6 +75,16 @@ INVALID = [
     ("3^40 的十六进制拼写", "0x%xULL" % WORD),
     ("3^40 的二进制拼写", "0b%sULL" % bin(WORD)[2:]),
     ("3^40 的八进制拼写", "0%sULL" % oct(WORD)[2:]),
+    ("3^40-1 的 ULL 后缀（E2 超 uint63）", "%dULL" % MAX_WORD),
+    ("2^63-1 的 LL 后缀（E1 有符号边界）", "%dLL" % ULL_MAX),
+    ("2^62 的 LL 后缀（E1 有符号精确域外）", "%dLL" % (LL_MAX + 1)),
+    ("2^63 的 ULL 后缀（E2 上界外）", "%dULL" % (ULL_MAX + 1)),
+]
+SUFFIX_TYPES = [
+    ("L -> long", "1L", 1),
+    ("UL -> unsigned long", "1UL", 2),
+    ("LL -> long long", "1LL", 3),
+    ("ULL -> unsigned long long", "1ULL", 4),
 ]
 
 
@@ -79,6 +100,9 @@ def compile_source(cc, scratch, name, literal, mode):
         body = "int main(void){ unsigned long long n=%s; return (int)(n %% 251); }\n" % literal
     elif mode == "compile":
         body = "unsigned long long n=%s; int main(void){ (void)n; return 0; }\n" % literal
+    elif mode == "type":
+        body = ("int main(void){ return _Generic(%s, long:1, unsigned long:2, "
+                "long long:3, unsigned long long:4, default:5); }\n" % literal)
     else:
         body = "int main(void){ volatile unsigned long long n=%s; return (int)(n == 0); }\n" % literal
     with open(src, "w") as f:
@@ -146,6 +170,12 @@ def main():
     for name, lit in VALID_COMPILE:
         rc, msg, out = compile_source(cc, scratch, "valid_" + name, lit, "compile")
         check("合法字域值 %s 仍可编译" % name, rc == 0 and os.path.exists(out), msg[-240:])
+    for name, lit, want in SUFFIX_TYPES:
+        rc, msg, out = compile_source(cc, scratch, "type_%d" % len(checks), lit, "type")
+        ok = rc == 0 and os.path.exists(out) and vm_exit(out) == want
+        check("后缀矩阵 %s 类型关联=%d" % (name, want), ok,
+              "rc=%r exit=%r diag=%s" % (rc, vm_exit(out) if os.path.exists(out) else None,
+                                         msg[-180:]))
     for name, lit in INVALID:
         rc, msg, out = compile_source(cc, scratch, "invalid_" + str(len(checks)), lit, "reject")
         check("越界 %s 明确报 literal overflow" % name,

@@ -1508,8 +1508,27 @@ static void lex_more(int need){
             }
             /* C 整型后缀 U/L/LL（宿主源码与自举互编都要）。2026-12-05：后缀串记入
              * t.s（TK_NUM 的 s 此前恒 NULL）——供 _Generic/typeof 区分 int/long/long long。 */
-            { const char*suf=end; while(*end=='u'||*end=='U'||*end=='l'||*end=='L') end++;
-              if(end>suf){ char*ss=malloc((size_t)(end-suf)+1); memcpy(ss,suf,(size_t)(end-suf)); ss[end-suf]=0; t.s=ss; } }
+            { const char*suf=end; int is_u=0, lcnt=0;
+              while(*end=='u'||*end=='U'||*end=='l'||*end=='L') end++;
+              if(end>suf){ char*ss=malloc((size_t)(end-suf)+1); memcpy(ss,suf,(size_t)(end-suf)); ss[end-suf]=0; t.s=ss; }
+              /* D-21b（ADR-65）：后缀域按四段域收口。
+               * ULL 精确域上界 2^63-1：uv/8 >= 2^60 即 uv >= 2^63；
+               * LL 有符号精确域上界 2^62-1：uv/4 >= 2^60 即 uv >= 2^62。
+               * 用除法比较避免大常数物化（host/guest 同口径；见 ADR-65 §5）。 */
+              for(const char*q=suf; q<end; q++){
+                  if(*q=='u'||*q=='U') is_u=1;
+                  else if(*q=='l'||*q=='L') lcnt++;
+              }
+              if(!ovf){
+                  tri_uw uv=(tri_uw)v;
+                  if(lcnt>=2 && is_u && uv/8 >= 1152921504606846976ULL)
+                      cx_errorf("literal overflow: %.*s suffix ULL exceeds unsigned long long domain (2^63-1)\n",
+                                (int)(end-lit_start), lit_start);
+                  else if(lcnt>=2 && !is_u && uv/4 >= 1152921504606846976ULL)
+                      cx_errorf("literal overflow: %.*s suffix LL exceeds signed long long domain (2^62-1)\n",
+                                (int)(end-lit_start), lit_start);
+              }
+            }
             {   /* 0.1.1a C1：字面量全程由每次乘加前的 litlim 守卫检查。
                  * host 分支保留这条最终比较作防御；溢出标记必须一起检查，不能让累加回绕逃过它。 */
 #ifdef __TRIRV__
