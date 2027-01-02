@@ -71,6 +71,13 @@ gate_fast.sh 仅在调用本工具时局部设 ASAN_OPTIONS=detect_leaks=0；不
             正确性由 tests/hir_enum_vla.py 31/0（--red 两变异 4/0；11 形态 × 宿主/模式 0/IR 三列）、hir_dual 1144/0、
             cpp_ir_dual 2100/0、L3 固定点与电池 29/0 交叉验证；diffid 只看字节差、不判对错，本笔差异面 = 修复面。
             前移后实测：成立——输入 53 例、基线接受 52、目标文件相同 52 / 不同 0、最终链接 4 / 4 相同、ASan/UBSan 0（基线从 72c1bc1 重建）。
+  37bc0c9   2027-01-02 因 P1-5a（asm_long_parse 去 strtol）并补做长期未前移的基线重锚。
+            旧基线 72c1bc1 自 2026-12-24 起未随 SPLIT-CC / W5.3 / D-03/G-06 / ADR-63/64 前移：以 37bc0c9 作候选、
+            72c1bc1 为旧基线实测——输入 42、基线接受 41（仍拒 declit_whitebox.c）、目标文件相同 0 / 不同 41、
+            最终链接接受 4 / 相同 0 / 不同 4、ASan/UBSan 0。旧基线差异面来自 102 文件变化（+26826/−26349：
+            SPLIT-CC、W5.3、D-03/G-06、ADR-63/64 等）与旧基线过期；不是新回归。修复 strtol 后 self 链接恢复。
+            新基线 37bc0c9 自检：输入 42、基线接受 41、目标文件 41/41 相同、最终链接 4/4 相同、ASan/UBSan 0
+            （同内容对比只作新回归起点，不当作旧基线已验通过；旧基线差异账见 docs/hard-gates.md G-DIFFID）。
 再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，登记接受数下限（旧基线可链接但语义错也可前移）；
 ② 目标文件层「成立」才改 BASE_COMMIT，并把旧版已知链接差异及数字记进 docs/hard-gates.md G-DIFFID。
 
@@ -105,7 +112,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
-BASE_COMMIT = "72c1bc1"                 # 现行基线（基线史见模块说明）；2026-12-24 因 W4.1d A-2 enum-VLA 前移（92937f5 → 72c1bc1）；2026-12-21 因 DEF-LEX-ESCAPE-01 前移到 92937f5
+BASE_COMMIT = "37bc0c9"                 # 现行基线（基线史见模块说明）；2027-01-02 因 P1-5a strtol + 长期未前移从 72c1bc1 重锚到 37bc0c9；2026-12-24 因 W4.1d A-2 enum-VLA 前移（92937f5 → 72c1bc1）
 RUNTIME_UNITS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
                  ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
 SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")

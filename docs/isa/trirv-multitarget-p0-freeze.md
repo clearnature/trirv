@@ -55,6 +55,7 @@
 - **D-1**：T-PACK/T-LIT/TC 加回 20E（作为 ISA 扩展）；20E 最终形态 = `nreg=16` + TI-E + TM + TT + T-PACK + T-LIT + TC + M/U；20-MCU 保持基于 20E 的平台 Profile（ISA 与 20E 相同，不新增指令；平台约定为中断/外设/ACLINT/Timer）。若用户要“最小 20E”，另立 `20E-min`，不影响当前 20E。
 - **D-2**：20E/20-MCU 的 PMP 后置到 v2.0（与 40G 同 D1 判决）；无 PMP 下 20-MCU 的 U-mode 不提供物理内存隔离保证。
 - **D-3**：3 个历史失败套件（`arena_unit`、`w53_hir_oracle`、`tcc_selfhost_probe`）**暂不登记 XFAIL**；先修 `strtol` 再复测。修复后：若 3 个恢复 → 记录为“strtol 修复连带”，不需 XFAIL；若仍 FAIL 且确认是长期缺陷 → 才登记 XFAIL + 退出条件 + 责任人；若仍 FAIL 且确认真 bug → 继续 FAIL。新读数单列，不覆盖 `85deff6` 原快照。
+- **P1-5c 执行结果（2027-01-02，编译器源码 `37bc0c9`）**：P1-5a `strtol` 与 P1-5b 包遮蔽已修；`hir_general_c` golden 仅 3 条预期变化后重冻并复测 221/0；unsafe 同批重锚 410/410；diffid 基线前移 `72c1bc1 → 37bc0c9`，复测对象 41/41 + 链接 4/4 + ASan 0；Tier1 **313 套 310 PASS / 3 FAIL**（剩余 `arena_unit`、`w53_hir_oracle`、`tcc_selfhost_probe`，按 D-3 未登记 XFAIL）；L3 仍为历史 75e9 步耗尽（pc=520644）。详见 [P1-0-baseline.md](P1-0-baseline.md) §8。
 
 ## 2. 目标字段表（P0-2 产出；冻结字段与目标模型字段）
 
@@ -191,7 +192,7 @@
 | 7 Profile 定义/字段冻结 | **是**：`isa/targets` 已更新并重新生成 `vm/c/cvm_targets.h`；`tests/vm_target_layout.py` 118 PASS / 0 FAIL；`tests/vm_misa.py` 21 PASS / 0 FAIL；`isa/gen_cvm_targets.py --check` OK |
 | 首目标确定 | **是**：TriRV40G 软件基线；H1/H2 范围见 §1.2/§5 |
 | P1-0 基线固化 | **是**：`85deff6` 上重跑 L3/Tier1 + selfhost_std_lock + diffid，读数和分类见 [P1-0-baseline.md](P1-0-baseline.md) |
-| 注意 | G0-SW 通过**不等于 v1.0 全绿**：P1-0 是带分类账的红基线；P1 代码修复/重构必须按该账推进，不得把历史 3 FAIL 或新增 9 项混为新老账 |
+| 注意 | G0-SW 通过**不等于 v1.0 全绿**：P1-0 是带分类账的红基线；P1-5c 已清 `strtol`/包遮蔽/golden/unsafe/diffid，Tier1 降为 310 PASS/3 FAIL，L3 仍 75e9；历史 3 FAIL 与新账分开 |
 
 ### 6.2 G0-HW：**未通过（独立跟进）**
 

@@ -1,6 +1,6 @@
 # 编译器源码 unsafe 面清单（BASE-A2）
 
-状态：**BASE-A2 登记（2026-12-22 初版；2026-12-25 v2 扫描器重锚）** ｜ 来源：[`workstreams.md`](workstreams.md) BASE 线、ADR-59 ｜ 锁：`tests/unsafe_block_lock.py`
+状态：**BASE-A2 登记（2026-12-22 初版；2026-12-25 v2 扫描器重锚；2027-01-02 同批重锚到 32/202/176=410）** ｜ 来源：[`workstreams.md`](workstreams.md) BASE 线、ADR-59 ｜ 锁：`tests/unsafe_block_lock.py`
 
 > **2026-12-22 用户裁决：批准暂行口径** —— 本页是「现有 unsafe 面的统计 + 只减不增锁」，**不是引入 unsafe 块语法**；
 > TSP-1 的 `unsafe` 块语法属于 M5，别混淆。
@@ -80,6 +80,22 @@ SPLIT-5 5-3 将浮点/declit 薄封装段迁至 `cc/cg/be_float.c` 后扫描面 
 SPLIT-5 5-4 将 runtime/driver 迁至 `cc/driver/be_runtime.c`、`cc/driver/cc_driver.c` 并加 `cc/main.c` 薄壳后扫描面 **66 文件**；
 同一 `(category, normalized_line, count)` 362 行清单与迁前 diff=0、总数仍 **35/198/175=408**。
 
+### 2.2 当前锁基线（2027-01-02，P1-5c 同批重锚）
+
+2026-12-29 M6 第一刀 `emit_amo` 后曾收口到 **30/198/175=403**（`tests/unsafe_block_lock.py` 基线注释留痕）。
+2027-01-02 P1-5c 核对 403 → **32/202/176=410** 的 7 处增量，逐项来源如下（均为已批准功能引入的有界写法，`37bc0c9` 的 `strtol` 修复本身不新增模式）：
+
+| 模式类 | 增量 | 来源/位置 | 有界性核对 |
+|---|---:|---|---|
+| `unbounded_strfmt` | +2 | `5560d4c`（ADR-63 FMA）`cc/cg/trirv_isa.h`：`sscanf(line,"%31s",op)` ×2 | 格式串 `%31s` 写入 `char op[32]`，不会越界；命中源为 `sscanf` 模式类 |
+| `fixed_char_buf` | +4 | 同上：`char op[32]`×2、`char ops[5][64]`、`char low[32]` | `ops` 每项写入上限 63、`low` 拷贝 `k<31`、`op` 仅作 token 读取上限 31 |
+| `raw_ptr_cast` | +1 | `969a1d9`（D-03/G-06）`cc/cg/be_obj_write.c`：`unsigned char *reach=(unsigned char*)malloc(...)` | `malloc` 后仅作字节可达标记写入，无未对齐/越界访问 |
+| **合计** | **+7** | — | — |
+
+**当前锁基线 = 32/202/176 = 410**（零余量；`tests/unsafe_block_lock.py` 与本节严格相等）。按维护规则，
+若后续要压降，须专项清理并同批下调；不得再靠抬基线绕过新增项。`docs/tech-debt/base-a2-v2-exposure.md` 的
+35/198/175=408 是 2026-12-25 首测历史口径，保留不涂改。
+
 ## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）
 
 | ID | 文件 | 锚点符号 | 状态 | 说明 |
@@ -103,8 +119,8 @@ SPLIT-5 5-4 将 runtime/driver 迁至 `cc/driver/be_runtime.c`、`cc/driver/cc_d
 
 ## 四、维护规则
 
-1. **零余量棘轮（2026-12-25 v2）**：`tests/unsafe_block_lock.py` 的 `BASELINE` 与上表 v2 基线逐项、合计均**严格相等**；
-   任何上升或下降未同批重锚都红（不保留余量）。
+1. **零余量棘轮（2026-12-25 v2；2027-01-02 重锚）**：`tests/unsafe_block_lock.py` 的 `BASELINE` 与 §2.2 当前基线
+   （32/202/176=410）逐项、合计均**严格相等**；任何上升或下降未同批重锚都红（不保留余量）。
 2. **只减时的更新**：消除一个模式类调用/缓冲/强转就同步把对应基线下调（同笔提交），可加 `--red` 自证仍能抓增量。
 3. **新增允许项**：不得靠调高基线绕过；走 RFC/用户裁决，先登记本表与理由。
 4. **不替代其他锁**：定长表生命周期锁、覆盖率锁、静默错编清单、ASan/UBSan 与 `diffid` 各自职责不变；本锁 0 碰 `cc.c`

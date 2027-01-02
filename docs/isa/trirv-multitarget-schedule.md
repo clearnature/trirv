@@ -1,6 +1,6 @@
 # TriRV 多硬件家族/Profile：任务分解与排期（提案）
 
-状态：**排期提案（2027-01-01；人力/硬件资源待确认）**；**2027-01-02 进度：用户已按微调版批准 P0-1，7 Profile 字段已冻结；P0 交接见 [P0 冻结文档](trirv-multitarget-p0-freeze.md)，P1-0 基线快照见 [P1-0-baseline.md](P1-0-baseline.md)；G0-SW 已放行（P1 可进入修复/重构），G0-HW 独立跟进、未通过。**
+状态：**排期提案（2027-01-01；人力/硬件资源待确认）**；**2027-01-02 进度：用户已按微调版批准 P0-1，7 Profile 字段已冻结（D-1/D-2 补钉：20E 加回 T-PACK/T-LIT/TC、20-MCU 平台 Profile；20E/20-MCU PMP 后置 v2.0）；P1-5a/b/c 已完成——`strtol`/包遮蔽/golden/unsafe/diffid 收口，Tier1 310 PASS/3 FAIL，L3 仍 75e9；G0-SW 已放行，G0-HW 独立跟进、未通过。**
 依据：[ADR-61](../ADR-61-multitarget-family-architecture.md)、[ISA 规范 v1.0 §12](trirv-isa-spec-v1.0.md)、[契约审查](trirv-isa-contract-review.md)。
 基线：`780e076`（文档；当前可运行代码同源 `392c69c`，仅 TriRV40 部分实现）。
 核心原则：**先做全局目标模型与软件目标矩阵（便宜、可复现）→ 首个目标 RTL/FPGA 功能验证 → 电路图/综合/板测硬件数据**；软件便宜不是延迟多目标架构的理由，硬件遥遥无期也不是把 40 硬编码拖到后期的理由。

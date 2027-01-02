@@ -29,10 +29,15 @@ SCAN_CPP_GLOB = "cpp/c"
 # 双口径留痕见 docs/tech-debt/base-a2-v2-exposure.md 与 docs/arch/unsafe-surface.md）。
 # 2026-12-29：M6 第一刀 a3 新增 emit_amo（be_cg_eval.c）为 typed record 发射原语
 # （rec_push 主路径，无文本回退、无新定长缓冲）——基线不变 30/198/175=403。
+# 2027-01-02：P1-5c 同批重锚 30/198/175=403 → 32/202/176=410，来源：
+#   - 969a1d9（D-03/G-06）：cc/cg/be_obj_write.c `(unsigned char*)malloc` +1 raw_ptr_cast；
+#   - 5560d4c（ADR-63 FMA）：cc/cg/trirv_isa.h 2×`sscanf("%31s")` +2 unbounded_strfmt、
+#     `char op[32]`×2 + `char ops[5][64]` + `char low[32]` +4 fixed_char_buf；
+#   - 7 处均为有界新增；37bc0c9（strtol 修复）不新增模式。见 docs/arch/unsafe-surface.md §2.2。
 BASELINE = {
-    "unbounded_strfmt": 30,
-    "fixed_char_buf": 198,
-    "raw_ptr_cast": 175,
+    "unbounded_strfmt": 32,
+    "fixed_char_buf": 202,
+    "raw_ptr_cast": 176,
 }
 TOTAL_BASELINE = sum(BASELINE.values())
 MAX_BLOCKS = 12

@@ -144,3 +144,47 @@ python3 isa/gen_cvm_targets.py --check
 ```
 
 > 日志在 `tmp/p1-0/`（不入库）；本文件引用的读数是 `85deff6` 上实跑所得。修复 `strtol` 等之后的读数必须另记，不得覆盖本快照。
+
+## 8. P1-5 后续记录（2027-01-02；不覆盖 §1–§7 的 `85deff6` 快照）
+
+### 8.1 授权决策（D-1/D-2/D-3）
+
+- **D-1**：T-PACK/T-LIT/TC 加回 20E（ISA 扩展，跟 ISA 走）；20E = `nreg=16` + TI-E + TM + TT + T-PACK + T-LIT + TC + M/U；20-MCU 保持基于 20E 的平台 Profile（ISA 相同、不新增指令；平台约定为中断/外设/ACLINT/Timer）。若需要“最小 20E”，另立 `20E-min`。
+- **D-2**：20E/20-MCU PMP 后置 v2.0；无 PMP 下 20-MCU 的 U-mode 为逻辑 U 态（CSR 权限 + trap 目标），不提供物理内存隔离保证。
+- **D-3**：3 个历史失败套件暂不登记 XFAIL；先修 `strtol` 再复测。修复后若恢复 → `strtol` 连带；若仍 FAIL 且确认长期缺陷 → XFAIL + 退出条件 + 责任人；若真 bug → 继续 FAIL。**新读数单列，不覆盖 `85deff6` 快照。**
+
+### 8.2 P1-5a：`strtol` 修复（提交 `37bc0c9`）
+
+- `cc/cg/trirv_isa.h` 的 `asm_long_parse` 不再调用 guest 链接单元没有的 `strtol`；改为有界十进制解析（`rm=0..4`，保留 `rne/rtz/rdn/rup/rmm`，拒绝负号/尾随垃圾/越界）。
+- 复测：`fma_e2e` 114/0；`cc_include_dotdot` 13/0；`cc_const_eval` 120/0；`cc_host_matrix` 15/0；`lex_escape` 336/0；`hir_ptrarith` 273/0；`selfhost_std_lock` 266/0；`vm_target_layout` 119/0；`vm_misa` 21/0；`gen_cvm_targets --check` OK。
+- **L3**（`timeout 2400 python3 tests/selfhost_l3.py`，日志 `tmp/p1-0/L3_after_strtol.log`）：`strtol` 构建错误已消失；stage1 构建后 master VM 运行至 **75e9 步耗尽**（`rc=124`、`实例=1 指令=302380 步数=75000000000 时间=1513.7932s 吞吐=49.54 MIPS exit=0 halted=0 pc=520644`）。这是历史步数耗尽的残余（历史 pc=516776 已变化），**不是 `strtol` 失败，也尚未修复**。
+
+### 8.3 P1-5b：`isa` 包遮蔽修复（同一提交 `37bc0c9`）
+
+- `tests/trit_algebra.py` 不再把 `ROOT/isa`、`ROOT/vm` 插到 `ROOT` 之前；`research/p_trit_lab.py` 不再插入 `ROOT/vm`，保留 `ROOT` 最前、并将 `vm` 先于 `asm` 导入。
+- 复测：`tests/trit_algebra.py` **27 PASS / 0 FAIL**；`tests/research_p_trit_e2e.py` **9 PASS / 0 FAIL**（实际 9 项）。
+
+### 8.4 P1-5c：golden 重冻与 unsafe 棘轮
+
+- **golden**：修复 `strtol` 后运行 `TRV_CC_STRICT=1 TRV_GOLDEN_RECORD=1 python3 tests/hir_general_c.py`（`rc=0`），再正常复测 **221 PASS / 0 FAIL**，golden **108/108** 匹配。新旧 golden 逐条比较**仅 3 条变化**：
+  - `S:cc/cc.c`：`src` 不变（`e8379b12cd3f0030`）；`out` `3fb9973f…` → `58e179ca…`。
+  - `S:cc/main.c`：`src` 不变（`b93d30c5b9176299`）；`out` `3fb9973f…` → `58e179ca…`。
+  - `S:cc/declit.c`：`out` 不变（`c2991d0a…`）；`src` `595d32f3…` → `cda7a362…`。
+  变化面证据：`26016e2..HEAD` 中 `cc/cc.c` 源码未变；`cc/declit.c` 仅 `bb84242` 的一行注释路径变化；`cc/cg/trirv_isa.h` 增加 123 行（`969a1d9` D-03/G-06、`5560d4c` ADR-63 FMA、`5cd0cae` ADR-64、`37bc0c9` `strtol` 修复），是 `cc.c`/`main.c` 的 unity 依赖。因此变化面 = 已批准源码/依赖变化面，不是未归类回归。
+- **unsafe 棘轮**：实测从 2026-12-29 的 30/198/175=403 升至 **32/202/176=410**；来源为 `969a1d9`（`cc/cg/be_obj_write.c` `(unsigned char*)malloc`，+1 raw cast）与 `5560d4c`（`cc/cg/trirv_isa.h` 2×`sscanf("%31s")`、`char op[32]`×2、`char ops[5][64]`、`char low[32]`，+2 unbounded / +4 fixed）；均为有界新增，`37bc0c9` 不新增模式。已在同批重锚到 **32/202/176=410**，并更新 `tests/unsafe_block_lock.py`、`tests/run_all_tests.py` 说明及 `docs/arch/unsafe-surface.md` §2.2；复测 **31 PASS / 0 FAIL**。
+
+### 8.5 P1-5c：diffid 重锚
+
+- **旧基线 `72c1bc1` 复测（post-strtol 候选，`diffid_after_strtol_oldbase.log`）**：`rc=1`；输入 42、基线接受 41（拒 `declit_whitebox.c`）、目标文件相同 0 / 不同 41、最终链接接受 4 / 相同 0 / 不同 4、ASan/UBSan 0。旧基线自 2026-12-24 起未随 102 个文件（+26826/−26349；SPLIT-CC/W5.3/D-03/G-06/ADR-63/64）前移；差异是基线过期，不是新回归。`strtol` 修复后 self 链接已恢复（链接接受 4）。
+- **新基线 `37bc0c9` 复测（`diffid_newbase_37bc0c9.log`）**：`rc=0`；输入 42、基线接受 41、目标文件 **41/41 相同**、最终链接 **4/4 相同**、ASan/UBSan **0**；自编译最终链接输入 1,310,472 B、sha256 `9ea1c0dff16b459b…`。已更新 `tools/diffid.py` 的 `BASE_COMMIT = "37bc0c9"` 与 `docs/hard-gates.md` G-DIFFID；同内容对比只作新回归起点，不当作旧基线已验通过。旧基线差异账已记录。
+
+### 8.6 P1-5c：全量 Tier1 复跑（P1-5a/b/c 工作树，编译器源码 `37bc0c9`）
+
+- 命令：`timeout 1800 python3 tests/run_all_tests.py --tier 1`（日志 `tmp/p1-0/Tier1_after_p1_5c.log`）。
+- **结果：313 套，PASS 310 / FAIL 3 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0，用时 1427.9s。**
+- 从 `85deff6` 的 12 FAIL 降到 **3 FAIL**：`strtol` 相关 5 套、`isa` 包遮蔽 2 套、`hir_general_c` golden 1 套、`unsafe` 棘轮 1 套均已恢复。
+- 剩余 3 项（D-3 下暂不登记 XFAIL，继续保持 FAIL）：
+  - `arena_unit.py`：20 PASS / 4 FAIL（t10 poison；历史失败，尚非“长期阻塞”类，需继续按真 bug 排查）。
+  - `w53_hir_oracle.py`：6 PASS / 14 FAIL（`cpp_hir_only_sha.json` 37/348 不一致；历史失败，需核对 golden/回归，未确认长期缺陷）。
+  - `tcc_selfhost_probe.py`：T6b 阻塞类（guest 编译源文件失败；`docs/TCC-BACKEND-PLAN.md`/`TCC-SECOND-COLUMN.md` 已记 T6b 长期语言面阻塞，是 XFAIL 候选，但按 D-3 本轮先记 FAIL，待用户确认是否登记 XFAIL 与退出条件/责任人）。
+- 该新读数单列，**不覆盖 §1–§7 的 `85deff6` 原快照**（原快照仍为 301 PASS / 12 FAIL）。
