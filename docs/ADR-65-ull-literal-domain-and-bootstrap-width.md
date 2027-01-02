@@ -1,6 +1,6 @@
 # ADR-65：超 uint63 域字面量、40-trit 原生值与 bootstrap 宽度域
 
-状态：**已签署（D-21b，2027-01-02 用户指令）**；D-21 语义规则生效，**D-21 的 `report error` 实现尚未落地**（另立/排期实现任务）。
+状态：**已签署（D-21b，2027-01-02 用户指令）；已实现（D-21c，2027-01-02）**；实现记录见 §9。
 范围：TriRV C 语言的整数字面量、常量折叠/常量物化、`long`/`unsigned long`/`long long`/`ULL`/`LL` 域口径，以及 host stage0（64-bit）与 guest TriRV（bootstrap 63-bit/40-trit）的公共域策略。
 依据：D-17 澄清、D-18 验收、D-19a/D-21a 盘点（[d19a-hostguest-constant-inventory.md](arch/d19a-hostguest-constant-inventory.md)）、D-19b/D-21b 用户裁决；[ADR-01-v2-trit40.md](ADR-01-v2-trit40.md)；[trirv-isa-spec-v1.0.md](isa/trirv-isa-spec-v1.0.md) F15。
 编号说明：暂用 ADR-65；按仓库 ADR 编号规则确认（现有编号至 ADR-64）。
@@ -138,3 +138,17 @@ C 类型选择（C11 6.4.4.1）与 TriRV 域交叉后的签署口径：
 - 不在此实现 `report error` 的字面量拒绝逻辑，不新增/修改测试；
 - 不改变 HIR 编码/节点/私有格式；
 - 本 ADR 文档随 D-19c/D-20 一起提交（用户已批准）；`report error` 实现另立任务。
+
+## 9. 实现记录（D-21c，2027-01-02）
+
+- **词法层 report error**：[cc/lex/lex_pp.c](../cc/lex/lex_pp.c) 在整数字面量后缀处按本 ADR 四段域检查：
+  - `ULL`：`uv / 8 >= 1152921504606846976`（`>= 2^63`）→ `literal overflow`；
+  - `LL`：`uv / 4 >= 1152921504606846976`（`>= 2^62`）→ `literal overflow`；
+  - `L`/`UL` 保持原生 40-trit 域 `<= 3^40-1`；无后缀保持 3^40-1 字域；E3 仍由原 40-trit 预乘守卫拒绝；仅用 `/` 与比较，无位运算。
+- **兼容迁移**：`cpp/c/cpp_ir_gate.c` 两处 `6078832729528464400LL` → `6078832729528464400L`（用户批准；值不变，走原生 40-trit `long` 域，避免 C++ 文件被新 LL 域拒绝）。
+- **测试与验证**：
+  - `tests/cc_int_lit.py` 扩展四段域/后缀矩阵：**47 PASS / 0 FAIL**；
+  - `cpp_ir_gate_negative` **105/0**、`cpp_ir_dual` **1061/0**、`hir_general_c` golden 3 条重冻后 **221/0**；
+  - `selfhost_std_lock` **266/0**；全量 Tier1 **313 套 / 312 PASS / 0 FAIL / 1 XFAIL（T6b）/ 1321.0s**；
+  - 默认 `90e9` L3 复测（master key `5be897479946b80852cc74ef`）：rc=0、`stage1==out=1,311,842 B`、sha256 `cd5523ae7ab5bb6b1f3acad20f6eac78de14a805b64da775fa30ab37afa44575`、`steps=76,090,862,791`、`halted=1`、`exit=0`、电池 29/0×2。
+- 本批未改 HIR 编码/节点；未改 `tcc`/tinycc 与其他 C++ 文件；A 组其余文件在本次实现中无需改动（字面量校验前置在词法层）。详见 [P1-0-baseline.md](isa/P1-0-baseline.md) §13、[l3-step-budget.md](arch/l3-step-budget.md) §二十。

@@ -281,3 +281,28 @@ python3 isa/gen_cvm_targets.py --check
 - 输出：`L3 冒烟 … PASS`；`L3 stage1 电池 29 PASS / 0 FAIL`；`L3 stage2 电池 29 PASS / 0 FAIL`；`L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS（共享 master）`；`L3 hermetic：未跑（默认关）`。按 D-17 澄清，此“master 固定点”实指 host/guest 自举一致性，默认无 stage3。
 - D-20 预算：主默认 `75e9 → 90e9`，同步 `tests/selfhost_l3.py`、`tests/_selfhost_master.py`、`tests/selfhost_heap.py`、`tests/w41d_phase_arena.py`、`tools/heap_phase_probe.py`；实测 76,028,393,314 步，余量 13,971,606,686 步（15.52%）；`tools/w51b_block_profile.py` 固定 2× 主默认 → `180e9`；`STAGE2_TIMEOUT` 默认仍 1800s；未到 100e9 评审线。
 - 全量 Tier1（D-19c + D-20 工作树）：首跑仅 `hir_general_c` 3 条 golden 漂移（见 §12.2），重冻后复跑 **313 套 / 312 PASS / 0 FAIL / 1 XFAIL（T6b）/ 1215.1s**（`tmp/p1-0/Tier1_after_d19c_refreeze.log`）。
+
+## 13. D-21：ADR-65 字面量四段域与后缀 report error 落地（2027-01-02）
+
+### 13.1 实现范围
+
+- [cc/lex/lex_pp.c](../cc/lex/lex_pp.c)：整数字面量后缀处加入 ADR-65 四段域校验（`ULL` 上限 `2^63−1`、`LL` 有符号上限 `2^62−1`；`L`/`UL` 原生 40-trit 域，无后缀保持 3^40−1 字域；E3 仍由原 40-trit 预乘守卫拒绝）。实现用 `/8`、`/4` 与 `< 2^60` 阈值比较，常量均 `<2^62`，不使用位运算；保持 host/guest 同口径。
+- [tests/cc_int_lit.py](../tests/cc_int_lit.py)：按 ADR-65 更新/扩展：新增合法 `L`/`UL` 3^40−1、`2^62−1LL`、`2^63−1ULL` 与对应非法 `3^40−1ULL`、`2^63−1LL`、`2^62LL`、`2^63ULL`；加入 `1L/1UL/1LL/1ULL` 的 `_Generic` 类型矩阵。
+- [cpp/c/cpp_ir_gate.c](../cpp/c/cpp_ir_gate.c)：两处 `6078832729528464400LL` → `6078832729528464400L`（用户批准；值不变，走原生 40-trit `long` 域；否则该 C++ 文件在 C 扫掠面被新 LL 域拒绝）。
+- 本批**未改动** A 组其余文件（`cc/fe_c/fe_c.c`、`cc/cg/be_cg_eval.c`、`cc/cg/be_cg_hir.c`、`cc/hir/hir_gen.c`、`cc/hir.c`、`cc/hir/hir_loader.c`）及 HIR 编码/节点；`tcc`/tinycc 与其他 C++ 文件不在本批。字面量拒绝前置在词法层，故 HIR 路径未增加新域检查。
+
+### 13.2 验证读数
+
+- `tests/cc_int_lit.py`：**47 PASS / 0 FAIL**
+- `tests/selfhost_std_lock.py`：**266 PASS / 0 FAIL**
+- `tests/cc_case_const.py` **12/12**、`tests/algebraic_anchors.py` **9 C + 3 TF40 / 0 bad**（`long 3^40−1 == -1` 保持合法）、`tests/cc_const_eval.py` **120/0**、`tests/cc_array_size.py` **17/17**、`tests/cc_cond_type.py` **12/0**、`tests/cc_cmp_type.py` **14/0**
+- `tests/cpp_ir_gate_negative.py` **105/0**、`tests/cpp_ir_dual.py` **1061/0**
+- `tests/hir_general_c.py`：仅 3 条预期 golden 漂移（`S:cc/cc.c`/`S:cc/main.c` 编译器自身产物，`S:cpp/c/cpp_ir_gate.c` 输入源 sha），重冻后 **221 PASS / 0 FAIL**；golden 变化见 §12.2 同流程
+- 全量 Tier1：**313 套 / 312 PASS / 0 FAIL / 1 XFAIL（T6b）/ 1321.0s**（`tmp/p1-0/Tier1_after_d21.log`）
+
+### 13.3 默认 90e9 L3 复测
+
+- 命令：`timeout 4200 python3 tests/selfhost_l3.py`（默认 `STAGE2_STEPS=90000000000`，`STAGE2_TIMEOUT=1800`）；master key `5be897479946b80852cc74ef`。
+- 结果（`tmp/p1-0/L3_after_d21_default90e9.log`）：**rc=0**；`stage1 = out = 1,311,842 B`，sha256 `cd5523ae7ab5bb6b1f3acad20f6eac78de14a805b64da775fa30ab37afa44575`；telemetry `steps=76,090,862,791`、`halted=1`、`exit=0`、`peak=final=30,184,248`；result `walls=1377.49s`、`vm_wall=1367.16s`。
+- 输出：`L3 冒烟 … PASS`；stage1 电池 **29/0**；stage2 电池 **29/0**；`L3 固定点 … PASS`（按 D-17 澄清，为 host/guest 自举一致性；默认无 stage3，hermetic 未跑）。
+- 相对 90e9 余量 `13,909,137,209` 步（**15.45%**）；未到 100e9 评审线；D-20 默认 90e9 本次已实际跑通（补齐 §12.3「未重跑默认 90e9」的记录）。

@@ -265,3 +265,11 @@
   - 实测 76,028,393,314 步，相对 90e9 余量 **13,971,606,686 步（15.52%）**；未到 100e9 评审线；`STAGE2_TIMEOUT` 默认仍 1800s（本次 vm_wall 1369.71s，余量足够）；
   - `tools/w51b_block_profile.py` 联动公式定为 **固定 2× 主默认**：`180e9`（原 150e9 = 2×75e9，同步改为 2×90e9）；下次调主默认时须同步该值。
 - 后续：全量 Tier1 回归读数另见 [P1-0-baseline.md](../isa/P1-0-baseline.md) §12；`STAGE2_STEPS` 上调后当前 master 缓存 key 因 `key_of` 含 `STEPS` 而变更，本次未重跑默认 90e9 的 stage2（100e9 运行已实测实际完成步数 76.028e9）。
+
+## 二十、2027-01-02 D-21 后：默认 90e9 L3 复测（补齐默认口径验证）
+
+- 背景：D-21 落地 `cc/lex/lex_pp.c` 字面量四段域/后缀 report error；用默认 `STAGE2_STEPS=90e9` 重跑 `tests/selfhost_l3.py`，同时验证 D-20 默认值与 D-21 后的 host/guest 自举一致性。
+- 命令：`timeout 4200 python3 tests/selfhost_l3.py`（默认 90e9、`STAGE2_TIMEOUT=1800`）；master key `5be897479946b80852cc74ef`。
+- 结果：**rc=0**；`stage1 = out = 1,311,842 B`，sha256 `cd5523ae7ab5bb6b1f3acad20f6eac78de14a805b64da775fa30ab37afa44575`；telemetry `steps=76,090,862,791`、`halted=1`、`exit=0`、`peak=final=30,184,248`；`walls=1377.49s`、`vm_wall=1367.16s`；stage1/stage2 电池各 **29/0**；`L3 固定点 … PASS`（host/guest 自举一致性；默认无 stage3，hermetic 未跑）。
+- 相对 90e9 余量 `13,909,137,209` 步（**15.45%**）；未到 100e9 评审线。
+- D-21 全量 Tier1：**313 套 / 312 PASS / 0 FAIL / 1 XFAIL（T6b）/ 1321.0s**；详见 [P1-0-baseline.md](../isa/P1-0-baseline.md) §13。
