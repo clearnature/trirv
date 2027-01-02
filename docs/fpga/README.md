@@ -12,7 +12,7 @@
 | [4320-CSR-REFERENCE.md](4320-CSR-REFERENCE.md) | FPGA 原型与 ASIC 硬核实现参考规范 v1.0：现成 FPGA 路线 A/B；54×80 仅作 ASIC/MPW 目标参考（估算数，未综合实测） |
 | [4320-CSR-VERIFICATION.md](4320-CSR-VERIFICATION.md) | **验证契约**：DUT 接口/位序、黄金计数、测试项、FPGA 原型与 ASIC 两道门、报告要求 |
 | [BOARD-TANG-MEGA-138K.md](BOARD-TANG-MEGA-138K.md) | 板卡参照：Sipeed Tang Mega 138K Dock 规格与 4320 CSR 的 B-SRAM 映射（340×18Kb；4096+512 或 9×512 均 18 块；base-243 64-bit 与 2b/t 80-bit 分开核算） |
-| [EXT-PATENT-CN119652311A-HUAWEI.md](EXT-PATENT-CN119652311A-HUAWEI.md) | 外部参照笔记：华为三进制电路专利 CN119652311A（电压模式 MVL/多阈值/CNTFET；披露与推断分栏；非本仓库实现/非验证契约） |
+| [EXT-PATENT-CN119652311A-HUAWEI.md](EXT-PATENT-CN119652311A-HUAWEI.md) | 外部参照笔记：华为三进制电路专利 CN119652311A（电压模式 MVL/多阈值/CNTFET；披露与推断分栏；含 Fig.12 1×1 与 2×2 口径、ratioed 功耗/噪声风险、标准 {0,1,2} 对齐与 FTO 提醒；非本仓库实现/非验证契约） |
 | [vectors/README.md](vectors/README.md) | 黄金向量生成/检查说明；已附 `smoke_15b.csv` / `smoke_16b.csv` / `smoke_13b.csv` |
 | [reports/README.md](reports/README.md) | 验证报告提交位置与模板；当前为空 |
 
