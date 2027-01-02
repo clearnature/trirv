@@ -233,3 +233,15 @@
 - PC 映射（`TRV_MAP`，PC/slot 换算）：11 个热点样本落在 `type_contains_complex_w`/`type_is_complex_t`（`cc/cg/be_cg_eval.c`）；其余为 `strcmp`/`memset`/`insert_free`/`findloc_at`/`symfn_name`/`type_base`/`type_same`/`at` 等。热点集中 `_Complex` 类型判定路径，倾向性能热点而非固定单点死循环，但仍不足确证终止性。
 - 完整 100e9 PC 采样（`TRV_PROGRESS_SEC=20`，100 样本）：84 个不同 PC、跨 20+ 函数；`type_contains_complex_w` 41、`type_is_complex_t` 14、`strcmp` 8、`type_struct_info` 5、`type_same` 5、`symfn_name` 4，另有 `sym_find_top`/`global_find`/`fn_is_variadic`/`arena_alloc`/`defer_walk_unknown` 等；末样本 pc=520804、最终 pc=520808（steps=100e9, halted=0, rc=124, 2011.16s）。热点集中于 `_Complex` 类型判定（55/100），但跨多区域；倾向慢/性能热点，仍未证明终止性；不据此把 L3 登记 XFAIL。
 - **硬边界 4**：不更新默认 75e9、不登记 XFAIL；停手汇报，待用户决定性能优化/预算评审或更长 PC 采样。
+
+## 十八、2027-01-02 D-14：_Complex 优化后 100e9 复测与固定点分歧
+
+- 背景：D-14 批准对 `_Complex` 类型判定路径做精确等价优化；实现见 `cc/cg/be_cg_eval.c`（局部记忆表 + 只对聚合/指针递归），提交 `05931d8`。
+- 优化效果（宿主 `gcc -O0 -fno-builtin` 编译 `cc/cc.c`，临时插桩）：`type_contains_complex_w` 从 89,281 direct + 596,189,172 recursive 降至总调用 8,818,720（记忆命中 1,173,917 / miss 879,344）；`type_struct_info` 从 351,039,492 降至约 205 万次（struct/union 节点访问数）；`__trv_complex` 标签 `strcmp` 从 23,122,833 同比大幅下降；刻意不用位运算哈希（三值 guest 语义），自举标准锁 **266/0**。
+- 复测：`TRV_L3_STAGE2_STEPS=100000000000 TRV_L3_STAGE2_TIMEOUT=3000 timeout 4200 python3 tests/selfhost_l3.py`。
+  - stage1 1,311,007 B sha256 `54ad4e6b…`；stage2 **不再撞 100e9**：telemetry `steps=75,994,159,850`、`halted=1`、`exit=0`，约 23 分钟，产出 out.trv 1,310,975 B sha256 `27ee8713…`。
+  - 但固定点失败：**out ≠ stage1**（1,310,975 vs 1,311,007 B）；L3 仍 rc=1；默认 75e9 未改（当前实测 75.994e9 仍略高于默认值），不登记 XFAIL。
+- 差异定位：净少 8 条指令，来自 `hv_word_u40_ok`（−6；常量 `3^40−1`）与 `hirl_num`（−2，源码含 `2^63−1`）；其余为布局/长跳地址平移。
+- 既有性：优化前旧 guest（`66b4edc9…`，3fe4132 无 D-14）与当前 guest 对边界常量小例逐字节相同，且与 `37bc0c9`/当前宿主不同；判断为既有 host/guest 大常数物化分歧，不是 D-14 引入。详见 [P1-0-baseline.md](../isa/P1-0-baseline.md) §11。
+- 验证面：`cc_complex` 16/0、`cc_complex_nested` 23/0、`w53` 8/0、`hir_general_c` 221/0、`selfhost_std_lock` 266/0、`unsafe_block_lock` 31/0、`diffid` 41/41+4/4/ASan 0、全量 Tier1 313 套 312 PASS/0 FAIL/1 XFAIL（T6b）/1339.9s。
+- **停手**：优化后未撞 100e9，未触发硬边界 11；但固定点失败是独立阻塞，需用户裁决处置（不擅自改预算/不 XFAIL/不继续改 HIR 常量）。

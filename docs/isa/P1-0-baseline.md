@@ -217,3 +217,41 @@ python3 isa/gen_cvm_targets.py --check
 - 按 D-5 预授权登记 XFAIL：`tests/run_all_tests.py` 的 `tcc_selfhost_probe.py` 注册 `known_gap` 说明并保留 `slow=True`；`--only tcc_selfhost_probe` 复测为 **XFAIL 1 / 无 FAIL**。
 - 退出条件：`tests/tcc_selfhost_probe.py` 通过（guest tri-tcc 编译样例并运行）+ 全量自举固定点；责任人：TCC 第二列 / guest binary-C 线（见 `docs/TCC-BACKEND-PLAN.md` §T6b、`docs/TCC-SECOND-COLUMN.md`）。
 - 该 XFAIL 只针对 T6b 长期阻塞；不覆盖 L3 未收敛问题。
+
+## 11. D-14：_Complex 类型判定优化与 L3 100e9 复测（2027-01-02；提交 `05931d8`）
+
+### 11.1 只读分析与优化
+
+- **语义前提**：`_Complex` 当前为真语义支持（M6 第三刀，2026-12-29；见 `cc/fe_c/fe_c.c:632+`、`tests/cc_complex.py` 文件头），不是 W4.1d A1 的“显式拒绝”；因此不采用“编译开始禁用检查”的路径③，也不改变任意 `_Complex` 支持/拒绝语义。
+- **宿主调用统计**（`gcc -pg -O0 -fno-builtin` + 临时插桩编译 `cc/cc.c`；产物在 `tmp/`，未入库）：
+  - 优化前：`type_contains_complex_w` **596,278,453** 次调用（89,281 direct + 596,189,172 recursive），最大递归深度 9（`d>8` 截止）；`type_is_complex_t` **327,417,109** 次；`type_struct_info` **351,039,492** 次；`strcmp` 总 **388,877,612** 次，其中 `"__trv_complex"` 标签比较 **23,122,833** 次。
+  - 纯短路优化后（gprof）：`type_contains_complex_w` recursive **426,323,666** 次；`type_struct_info` 降至 **23,622,818** 次；`type_is_complex_t` 基本不再进入递归路径。
+  - 局部记忆表版（临时插桩计数）：`type_contains_complex_w` 总调用 **8,818,720** 次，其中 struct/union 记忆命中 **1,173,917** / miss **879,344**；`type_struct_info`/标签比较降到约 **205 万**次（struct/union 节点访问数）。
+- **实现**（`cc/cg/be_cg_eval.c`）：
+  1. 只对 `TY_PTR`/`TY_ARRAY`/`TY_STRUCT`/`TY_UNION` 递归，标量字段直接跳过；struct/union 直接比较 `sd->tag` 与 `"__trv_complex"`，不再对每个节点调用 `type_is_complex_t`/`type_struct_info`。逐节点与原实现等价。
+  2. 单次顶层查询内的局部记忆表：只记 struct/union 的 `(TypeStruct*, 深度)` 结果（256 槽线性表，顶层入口 `cx_memo_n=0`）；表满只影响速度不影响结果；不使用位运算哈希/掩码（三值 guest 上 `& | ^` 与 `<< >>` 非二进制语义；初版哈希版被 `selfhost_std_lock` 的 E 锁抓红，改为线性表后 **266/0**）。
+
+### 11.2 验证读数（提交 `05931d8`）
+
+- `tests/cc_complex.py` **16 PASS / 0 FAIL**；`tests/cc_complex_nested.py` **23 PASS / 0 FAIL**；`tests/w53_hir_oracle.py` **8 PASS / 0 FAIL**（348/348）。
+- `tests/hir_general_c.py`：仅 `S:cc/cc.c`、`S:cc/main.c` 的 `out` 变化（`58e179ca…` → `5eb6bed2…`；`src` 不变），重冻后 **221 PASS / 0 FAIL**。
+- `tests/selfhost_std_lock.py` **266 PASS / 0 FAIL**；`tests/unsafe_block_lock.py` **31 PASS / 0 FAIL**（410/410）。
+- `tools/diffid.py`（新 O2/ASan 宿主）与 `37bc0c9` 基线：输入 **42**、基线接受 **41**（拒 `tests/corpus/declit_whitebox.c`）、目标文件相同 **41/41**、最终链接接受 **4** 相同 **4/4**、ASan/UBSan 报错 **0**。
+- 全量 Tier1（优化后）：`timeout 2400 python3 tests/run_all_tests.py --tier 1` → **313 套 / 312 PASS / 0 FAIL / 1 XFAIL（T6b 自举探针）/ 1339.9s**（`tmp/p1-0/Tier1_after_cxopt.log`）。
+
+### 11.3 L3 100e9 复测（优化后；不再撞帽但固定点失败）
+
+- 命令：`TRV_L3_STAGE2_STEPS=100000000000 TRV_L3_STAGE2_TIMEOUT=3000 timeout 4200 python3 tests/selfhost_l3.py`。
+- stage1：`tmp/selfhost_master/013b7b8f964aea633d7ff80b/stage1.trv`，**1,311,007 B**，sha256 `54ad4e6bb2f39f1974ca34b5e4959f5362decb8a2b8dc8953907506ae02ddeb8`。
+- stage2：**在 100e9 内完成**（telemetry `steps=75,994,159,850`、`halted=1`、`exit=0`、`peak=final=30,179,896`；约 23 分钟），产出 `out.trv` **1,310,975 B**，sha256 `27ee8713c96560ed5bbbe60052e6c8f47e3fc3ee52ee572b8f629753c28b18ad`。
+- **主固定点失败**：`out != stage1`（1,310,975 vs 1,311,007 B；sha 不同），因此 `tests/selfhost_l3.py` 仍 rc=1、L3 **未绿**、不登记 XFAIL；默认 75e9 未修改（当前 stage2 实测 75,994,159,850 步，仍高于 75e9 约 0.99e9）。
+- **差异定位**（`tools/trv2_cmp.py` + `TRV_MAP`，stage1 302,469 指令 vs out 302,461，净少 8 条）：
+  - `hv_word_u40_ok`：stage1 比 out 多 6 条指令（其源码含 `12157665459056928800ULL`，即 3^40−1）；
+  - `hirl_num`：stage1 与 out 净差 −2 条（4 删 + 2 增；其源码含 `9223372036854775807LL`，即 2^63−1）；
+  - `rlx_mark2`/`pp_subst` 中调用 `memmove` 的长跳低段随布局平移（2 槽等长替换）；其余大量字差异为地址/长跳目标平移，不是独立源码语义差异。
+- **既有性对拍**（排除本次优化引入，`tmp/p1-0/` 产物未入库）：
+  - 小例 `c_max_u40.c`（仅 `12157665459056928800ULL`）：宿主 `37bc0c9`/当前宿主均 **32 指令**（sha `ac2d1c41…`）；优化前旧 guest（`tmp/selfhost_master/66b4edc9…/stage1.trv`，`3fe4132` 源码、无 D-14）与当前 guest 均 **13 指令**（sha `1fd0e7a6…`）。
+  - 小例 `c_max_s64.c`（仅 `9223372036854775807LL`）：宿主 **36 指令**（sha `1f11a37c…`）；旧 guest 与当前 guest 均 **32 指令**（sha `5747fa45…`）。
+  - 合并小例 `const_diff.c`：当前宿主与 `37bc0c9` 宿主均 **109 指令**（sha `505c2638…`）；旧 guest 与当前 guest 均 **86 指令**（sha `7774c88b…`）。
+  - 结论：宿/guest 在边界大常数物化上的代码生成分歧在 D-14 优化前已存在，**不是本次 `_Complex` 优化引入**；L3 固定点失败是既有阻塞被优化后 stage2 首次跑完而暴露。
+- **处置**：D-14 优化目标（把 `_Complex` 热点降到 stage2 可在 100e9 内完成）达到；但 L3 因既有 host/guest 固定点分歧仍未通过，默认 75e9 预算未改、不登记 XFAIL，按停手纪律汇报，待用户裁决固定点处置与是否 push `05931d8`。
