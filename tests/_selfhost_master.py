@@ -315,7 +315,8 @@ def get_master(variant="lazy", src_root=None):
         cmd = ([VM, "-m", str(STEPS), rel(stage_instr), "--", rel(entry), rel(out),
                 "-I", "cpp/c/port", "-I", rel(os.path.dirname(entry))] + lib_args)
         tv0 = time.time()
-        rv = run(cmd, env=env, timeout=1800)
+        # 100e9 步预算下 stage2 需约 2000s；与 selfhost_l3 的 STAGE2_TIMEOUT 对齐，可由环境变量覆盖。
+        rv = run(cmd, env=env, timeout=int(os.environ.get("TRV_L3_STAGE2_TIMEOUT", "1800")))
         wall = round(time.time() - tv0, 2)
         if rv.returncode != 0 or "halted=1" not in (rv.stderr or "") or not os.path.exists(out):
             raise RuntimeError("master VM 运行失败 rc=%s: %s" % (rv.returncode, (rv.stderr or "")[-240:]))

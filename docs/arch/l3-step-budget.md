@@ -223,3 +223,11 @@
 
 
 **影响面**：默认帽 75e9 写在 `tests/selfhost_l3.py`、`tests/selfhost_heap.py`、`tools/heap_phase_probe.py`、`tools/w51b_block_profile.py`、`tests/w41d_phase_arena.py`（均认 `TRV_L3_STAGE2_STEPS`）。本节不改默认值；处置见 [`w41d-phase-arena-result.md`](w41d-phase-arena-result.md) §5。
+
+## 十七、2027-01-02 P1-5f：100e9 复测与 PC 采样（硬边界 4）
+
+- 背景：P1-5d 修 `cc/musl.c` guest `memset`（回滚 a8a124d word-fill）后，L3 stage2 在 75e9 帽仍不足（修前已撞 75e9，Δ估算约 +0.69e9）；按预授权以 **100e9** 直接复测。
+- 命令：`TRV_L3_STAGE2_STEPS=100000000000 TRV_L3_STAGE2_TIMEOUT=3000 timeout 3600 python3 tests/selfhost_l3.py`（`tests/_selfhost_master.py` 的 stage2 超时改为可由 `TRV_L3_STAGE2_TIMEOUT` 覆盖）。
+- 结果：stage1 产出（1,310,324 B，sha256 `a6fb71ad…`）；stage2 仍撞帽：`steps=100000000000`、`halted=0`、`pc=521204`、`rc=124`、2025.4640s、49.37 MIPS；stage2 产物未产出。
+- PC 采样（`TRV_PROGRESS_SEC=20`，20e9 步窗，20 样本）：11 个在 520–521k 热点，9 个在 1.19M/499k/30k/30k/854k/32k/177k 等区域；不是固定单点/单一 tight loop，倾向慢/推进，但 100e9 未完成，不能确认终止性。
+- **硬边界 4**：不更新默认 75e9、不登记 XFAIL；停手汇报，待用户决定性能优化/预算评审或更长 PC 采样。

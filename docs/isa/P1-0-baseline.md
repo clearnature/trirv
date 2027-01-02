@@ -188,3 +188,23 @@ python3 isa/gen_cvm_targets.py --check
   - `w53_hir_oracle.py`：6 PASS / 14 FAIL（`cpp_hir_only_sha.json` 37/348 不一致；历史失败，需核对 golden/回归，未确认长期缺陷）。
   - `tcc_selfhost_probe.py`：T6b 阻塞类（guest 编译源文件失败；`docs/TCC-BACKEND-PLAN.md`/`TCC-SECOND-COLUMN.md` 已记 T6b 长期语言面阻塞，是 XFAIL 候选，但按 D-3 本轮先记 FAIL，待用户确认是否登记 XFAIL 与退出条件/责任人）。
 - 该新读数单列，**不覆盖 §1–§7 的 `85deff6` 原快照**（原快照仍为 301 PASS / 12 FAIL）。
+
+## 9. P1-5d/e/f 执行记录（2027-01-02；memset → golden → L3 100e9）
+
+### 9.1 P1-5d：guest memset 回滚（提交 `33f091d`）
+
+- `cc/musl.c` `memset` 回滚 `a8a124d` 的 word-fill，恢复字节循环；步数前置估算 Δ≈0.69e9（<5e9 闸门，host 代理 1,253,453 次/103,349,740 B + guest 1/1000 回放）。
+- 验收：最小复现 `bad=0, b0=7, b8=7, b9=7`；`tests/arena_unit.py` **24 PASS / 0 FAIL**；`selfhost_std_lock` **266 PASS / 0 FAIL**；`unsafe_block_lock` **31 PASS / 0 FAIL**（410/410，无新模式）。
+
+### 9.2 P1-5e：golden 重冻（提交 `92e2dd9`）
+
+- `hir_general_c`：修复后仅 `S:cc/musl.c` 一条变化（`src` 03091b68→530f2f95、`out` c178fab2→d7c9818c），重冻后 **221 PASS / 0 FAIL**（108/108）。
+- `w53_hir_oracle`：37 条**未恢复**，但全部为 linked 输出 `out` 变化、无 `src` 变化；37 条全部链接运行库，golden 冻结（`3d1bba6`）后运行库还有 `a8a124d` 的非 memset 改动与 `69ab800` libc 变更，因此按“不恢复但有已解释运行库变化面”重冻；重冻后 **348/348、8 PASS / 0 FAIL**。为可复现重冻补了 `G.save()`。
+- 未修改其他未复测 golden；全量 Tier1 待 L3/后续。
+
+### 9.3 P1-5f：L3 重跑（100e9；硬边界 4）
+
+- 修复后基于既有 75e9 撞帽与 Δ≈0.69e9 估算，直接以 100e9 重跑；`_selfhost_master.py` 的 stage2 子进程超时支持 `TRV_L3_STAGE2_TIMEOUT`（默认仍 1800s，本次 3000s）。
+- 结果（`tmp/p1-0/L3_after_memset_100e9.log`）：stage1 已产出（`tmp/selfhost_master/66b4edc9246ca108aea5d1af/stage1.trv`，1,310,324 B，sha256 `a6fb71ad…`）；stage2 VM 运行 `stage_instr.trv` 至 **100,000,000,000 步耗尽**：`halted=0`、`pc=521204`、`rc=124`、`time=2025.4640s`、`49.37 MIPS`；`stage2 out.trv` 未产出。
+- **PC 采样**（`TRV_PROGRESS_SEC=20`，20e9 步采样窗，20 个样本）：11 个样本落在 520,000–521,999 热点区，9 个样本落在 1,194,624 / 1,191,176 / 499,756 / 1,194,088 / 30,300 / 30,320 / 854,964 / 32,756 / 177,484 等不同区域；PC 跨多区域而非固定单点/单一 tight loop，倾向“慢/持续推进”，但 100e9 未跑完，**不能确认终止性**；需用户决定性能优化/预算评审或更长 PC 采样。
+- **硬边界 4 触发**：100e9 仍撞帽，按预授权停手汇报；未进入 P1-5g（T6b XFAIL）、未启动 P1-1、未 push。
