@@ -13,5 +13,5 @@ PROFILE = ProfileSpec(
     implementation_status="planned",
     vm_available=False,
     pending_fields=("TV 向量寄存器/指令格式", "320-trit 数据通路", "向量 ABI"),
-    notes="规范表为 TriRV40A/80 + TV（64 B base-243）512-bit SIMD 对标；当前无 TV/向量实现。",
+    notes="P0-1 D4（2027-01-02 用户批复）：仅冻结名称/字段/规划，后置独立项目；TV 向量寄存器/指令格式待独立 ADR；规范表为 TriRV40A/80 + TV（64 B base-243）512-bit SIMD 对标；当前无 TV/向量实现。",
 )

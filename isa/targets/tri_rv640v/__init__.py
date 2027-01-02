@@ -13,5 +13,5 @@ PROFILE = ProfileSpec(
     implementation_status="planned",
     vm_available=False,
     pending_fields=("TV 向量寄存器/指令格式", "640-trit 数据通路", "GPU/SIMT ABI"),
-    notes="规范表为 TriRV80 + TV（128 B base-243）1024-bit GPU/SIMT 对标；当前无 TV/向量实现。",
+    notes="P0-1 D4（2027-01-02 用户批复）：仅冻结名称/字段/规划，后置独立项目；TV 向量寄存器/指令格式待独立 ADR；规范表为 TriRV80 + TV（128 B base-243）1024-bit GPU/SIMT 对标；当前无 TV/向量实现。",
 )

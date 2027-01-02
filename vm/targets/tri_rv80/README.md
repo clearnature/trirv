@@ -13,6 +13,6 @@
 
 - 本目录以 TriRV40 的既有 `vm/py/vm.py`（兼容 `vm/vm.py`）/ `vm/c/vm.c` 为蓝本建立统一入口；**不复制**执行引擎。
 - 当前只有 `tri_rv40g` 绑定现有 TriRV40 子集（`implementation_status=partial`）；其余 6 个 Profile 仅为目录/目标描述骨架，调用 `VM(...)` 会明确抛出 `ProfileNotImplementedError`。
-- 未冻结字段：80-trit 数据通路/算术、80-trit satp/PTE、TF80、TB
-- 规范表为 TriRV40A 超集 + 原生全 64 位覆盖 + TF80；当前无 80-trit 数据通路；nreg=32 继承自 40A 规划，待 P0 确认。
+- 未实现字段：80-trit 数据通路/算术、80-trit satp/PTE、TF80、TB
+- P0-1 D4（2027-01-02 用户批复）：nreg=32 已冻结；TB/TV/TF80 仅名称/字段/规划，全部后置独立项目；v1.0 不分配 opcode/字段语义（24/25 保留给 TB/TV，26 属 ADR-63 长指令前缀，不归 D4）；当前无 80-trit 数据通路。
 - 规范依据：`docs/ADR-61-multitarget-family-architecture.md` D-61-F、`docs/isa/trirv-isa-spec-v1.0.md` §12。

@@ -14,7 +14,7 @@ typedef struct {
 
 static const CvmTargetSpec CVM_TARGETS[] = {
     {"tri_rv20e", "TriRV20E", 20, 4, 16, 0, "planned"},
-    {"tri_rv20_mcu", "TriRV20-MCU", 20, 4, -1, 0, "planned"},
+    {"tri_rv20_mcu", "TriRV20-MCU", 20, 4, 16, 0, "planned"},
     {"tri_rv40g", "TriRV40G", 40, 8, 32, 1, "partial"},
     {"tri_rv40a", "TriRV40A", 40, 8, 32, 0, "planned"},
     {"tri_rv80", "TriRV80", 80, 16, 32, 0, "planned"},

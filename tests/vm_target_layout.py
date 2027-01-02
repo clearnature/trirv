@@ -24,7 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXPECTED = {
     # id: (规范名, XLEN, word_trytes, nreg, 当前状态)
     "tri_rv20e": ("TriRV20E", 20, 4, 16, "planned"),
-    "tri_rv20_mcu": ("TriRV20-MCU", 20, 4, None, "planned"),
+    "tri_rv20_mcu": ("TriRV20-MCU", 20, 4, 16, "planned"),
     "tri_rv40g": ("TriRV40G", 40, 8, 32, "partial"),
     "tri_rv40a": ("TriRV40A", 40, 8, 32, "planned"),
     "tri_rv80": ("TriRV80", 80, 16, 32, "planned"),
@@ -65,6 +65,27 @@ def main():
         check(f"{p.id}.name lookup", vm.get_target(p.name).id == p.id, p.name)
 
     check("已登记 ID 查询", vm.get_target("tri_rv40g").name == "TriRV40G", "tri_rv40g")
+    # P0-1 冻结字段（2027-01-02 用户批复）：40G 不含 PMP/TF-full；40A 承接；
+    # 20E/20-MCU 同为 nreg=16 且 ISA 集合一致（20-MCU 是平台 Profile，不新增指令）。
+    p20e = vm.get_target("tri_rv20e")
+    p20mcu = vm.get_target("tri_rv20_mcu")
+    p40g = vm.get_target("tri_rv40g")
+    p40a = vm.get_target("tri_rv40a")
+    check("P0-1 20E/20-MCU nreg=16", p20e.nreg == 16 and p20mcu.nreg == 16,
+          "%s/%s" % (p20e.nreg, p20mcu.nreg))
+    check("P0-1 20-MCU ISA = 20E ISA",
+          set(p20mcu.extension_modules) == set(p20e.extension_modules),
+          "%s vs %s" % (p20mcu.extension_modules, p20e.extension_modules))
+    check("P0-1 20-MCU 平台约定在 notes",
+          "平台 Profile" in p20mcu.notes and "不新增指令" in p20mcu.notes,
+          p20mcu.notes[:80])
+    check("P0-1 40G 不含 PMP", "PMP" not in p40g.extension_modules,
+          str(p40g.extension_modules))
+    check("P0-1 40G 不含 TF-full", "TF-full" not in p40g.extension_modules,
+          str(p40g.extension_modules))
+    check("P0-1 40A 承接 PMP/TF-full",
+          "PMP" in p40a.extension_modules and "TF-full" in p40a.extension_modules,
+          str(p40a.extension_modules))
     try:
         vm.get_target("tri_rv9999x")
         unknown_ok = False
