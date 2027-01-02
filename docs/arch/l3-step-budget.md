@@ -230,4 +230,5 @@
 - 命令：`TRV_L3_STAGE2_STEPS=100000000000 TRV_L3_STAGE2_TIMEOUT=3000 timeout 3600 python3 tests/selfhost_l3.py`（`tests/_selfhost_master.py` 的 stage2 超时改为可由 `TRV_L3_STAGE2_TIMEOUT` 覆盖）。
 - 结果：stage1 产出（1,310,324 B，sha256 `a6fb71ad…`）；stage2 仍撞帽：`steps=100000000000`、`halted=0`、`pc=521204`、`rc=124`、2025.4640s、49.37 MIPS；stage2 产物未产出。
 - PC 采样（`TRV_PROGRESS_SEC=20`，20e9 步窗，20 样本）：11 个在 520–521k 热点，9 个在 1.19M/499k/30k/30k/854k/32k/177k 等区域；不是固定单点/单一 tight loop，倾向慢/推进，但 100e9 未完成，不能确认终止性。
+- PC 映射（`TRV_MAP`，PC/slot 换算）：11 个热点样本落在 `type_contains_complex_w`/`type_is_complex_t`（`cc/cg/be_cg_eval.c`）；其余为 `strcmp`/`memset`/`insert_free`/`findloc_at`/`symfn_name`/`type_base`/`type_same`/`at` 等。热点集中 `_Complex` 类型判定路径，倾向性能热点而非固定单点死循环，但仍不足确证终止性。
 - **硬边界 4**：不更新默认 75e9、不登记 XFAIL；停手汇报，待用户决定性能优化/预算评审或更长 PC 采样。

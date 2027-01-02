@@ -207,4 +207,12 @@ python3 isa/gen_cvm_targets.py --check
 - 修复后基于既有 75e9 撞帽与 Δ≈0.69e9 估算，直接以 100e9 重跑；`_selfhost_master.py` 的 stage2 子进程超时支持 `TRV_L3_STAGE2_TIMEOUT`（默认仍 1800s，本次 3000s）。
 - 结果（`tmp/p1-0/L3_after_memset_100e9.log`）：stage1 已产出（`tmp/selfhost_master/66b4edc9246ca108aea5d1af/stage1.trv`，1,310,324 B，sha256 `a6fb71ad…`）；stage2 VM 运行 `stage_instr.trv` 至 **100,000,000,000 步耗尽**：`halted=0`、`pc=521204`、`rc=124`、`time=2025.4640s`、`49.37 MIPS`；`stage2 out.trv` 未产出。
 - **PC 采样**（`TRV_PROGRESS_SEC=20`，20e9 步采样窗，20 个样本）：11 个样本落在 520,000–521,999 热点区，9 个样本落在 1,194,624 / 1,191,176 / 499,756 / 1,194,088 / 30,300 / 30,320 / 854,964 / 32,756 / 177,484 等不同区域；PC 跨多区域而非固定单点/单一 tight loop，倾向“慢/持续推进”，但 100e9 未跑完，**不能确认终止性**；需用户决定性能优化/预算评审或更长 PC 采样。
-- **硬边界 4 触发**：100e9 仍撞帽，按预授权停手汇报；未进入 P1-5g（T6b XFAIL）、未启动 P1-1、未 push。
+- **PC 函数映射**（`TRV_MAP` 重建 stage_instr，输出 sha 与缓存一致 `9450a9ac…`；PC 为 tryte 地址，映射到 slot=pc/4）：11 个热点样本落在 `type_contains_complex_w` / `type_is_complex_t`（`cc/cg/be_cg_eval.c`，slot 130197 / 130152）；其余样本落在 `strcmp`（298651）、`memset`（298512）、`insert_free`（297773）、`findloc_at`（124901）、`symfn_name`（213716）、`type_base`/`type_same`（7571/7651）、`at`（44310）等。执行跨多函数，热点集中于 `_Complex` 类型判定路径；倾向性能热点而非固定单点死循环，但仍不足确证终止性。
+- **硬边界 4 触发**：100e9 仍撞帽，按预授权停手汇报；随后用户回复“继续”，再进入 §10（P1-5g）；未 push。
+
+## 10. P1-5g：T6b XFAIL 登记（2027-01-02）
+
+- P1-5d/e/f 后复测 `tests/tcc_selfhost_probe.py` 仍失败：`T6b 阻塞类：guest 编译源文件失败（native char/Section 已就位）`；失败原因未变（guest BinInt 预处理常量比较 `#if 199901 >= 201112`）。
+- 按 D-5 预授权登记 XFAIL：`tests/run_all_tests.py` 的 `tcc_selfhost_probe.py` 注册 `known_gap` 说明并保留 `slow=True`；`--only tcc_selfhost_probe` 复测为 **XFAIL 1 / 无 FAIL**。
+- 退出条件：`tests/tcc_selfhost_probe.py` 通过（guest tri-tcc 编译样例并运行）+ 全量自举固定点；责任人：TCC 第二列 / guest binary-C 线（见 `docs/TCC-BACKEND-PLAN.md` §T6b、`docs/TCC-SECOND-COLUMN.md`）。
+- 该 XFAIL 只针对 T6b 长期阻塞；不覆盖 L3 未收敛问题。

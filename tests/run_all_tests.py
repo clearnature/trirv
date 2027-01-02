@@ -480,7 +480,11 @@ SUITES = [
     ("tcc_case_range.py", "tri-tcc 45-trit case range 5 项", False, None),
     ("tcc_writer.py", "tri-tcc TRV/ELF writer 契约 20 项", False, None),
     ("tcc_tritint.py", "tri-tcc _TritInt(N) 契约 16 项", False, None),
-    ("tcc_selfhost_probe.py", "tri-tcc T6b 自举探针", True, None),
+    # XFAIL（2027-01-02 预授权）：T6b guest tri-tcc 自举长期阻塞（当前阻塞点：
+    # guest BinInt 预处理常量比较 #if 199901 >= 201112）；退出条件 = tcc_selfhost_probe
+    # 通过 + 全量自举固定点；责任人 = TCC 第二列/guest binary-C 线（docs/TCC-BACKEND-PLAN.md §T6b）。
+    ("tcc_selfhost_probe.py", "tri-tcc T6b 自举探针", True,
+     "T6b 长期阻塞（guest BinInt 预处理常量比较）；退出条件：probe 通过 + 全量自举固定点；责任人：TCC 第二列/guest binary-C 线"),
     ("bin_runtime.py", "B1.0 二进制运行时差分 612 项（n≤32 词域口径）", False, None),
     ("binint_dialect.py", "B1.1 _BinInt 编译器降级 15 项", False, None),
     ("binchar.py", "B2.0 _BinChar 8-bit 容器 11 项", False, None),
