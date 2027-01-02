@@ -11,6 +11,7 @@
 |---|---|
 | [4320-CSR-REFERENCE.md](4320-CSR-REFERENCE.md) | FPGA 原型与 ASIC 硬核实现参考规范 v1.0：现成 FPGA 路线 A/B；54×80 仅作 ASIC/MPW 目标参考（估算数，未综合实测） |
 | [4320-CSR-VERIFICATION.md](4320-CSR-VERIFICATION.md) | **验证契约**：DUT 接口/位序、黄金计数、测试项、FPGA 原型与 ASIC 两道门、报告要求 |
+| [BOARD-TANG-MEGA-138K.md](BOARD-TANG-MEGA-138K.md) | 板卡参照：Sipeed Tang Mega 138K Dock 规格与 4320 CSR 的 B-SRAM 映射（340×18Kb；4096+512 或 9×512 均 18 块；base-243 64-bit 与 2b/t 80-bit 分开核算） |
 | [EXT-PATENT-CN119652311A-HUAWEI.md](EXT-PATENT-CN119652311A-HUAWEI.md) | 外部参照笔记：华为三进制电路专利 CN119652311A（电压模式 MVL/多阈值/CNTFET；披露与推断分栏；非本仓库实现/非验证契约） |
 | [vectors/README.md](vectors/README.md) | 黄金向量生成/检查说明；已附 `smoke_15b.csv` / `smoke_16b.csv` / `smoke_13b.csv` |
 | [reports/README.md](reports/README.md) | 验证报告提交位置与模板；当前为空 |
@@ -21,7 +22,8 @@
 
 1. 阅读 [4320-CSR-REFERENCE.md](4320-CSR-REFERENCE.md) 与 [4320-CSR-VERIFICATION.md](4320-CSR-VERIFICATION.md)，选定路线：
    - **FPGA-A**：稀疏 CSR，LUT/FF，0 BRAM；组合预译码 + `err_topo_54`；这是 v1.0 推荐路线。
-   - **FPGA-B**：满配 4320，`13b` 索引 + `4096+512` 双 bank BRAM（约 10.5 块 BRAM36K；不开 8192）。
+   - **FPGA-B**：满配 4320，`13b` 索引 + B-SRAM（`4096+512` 或 `9×512`，物理深度 4608、含 288 空余；不开 8192）。base-243 64-bit 存法在 Tang Mega 138K 上为 18 块 18Kb B-SRAM（等效 9 块 BRAM36K）；2b/t 80-bit 存法另算。
+     - 若目标板为 Tang Mega 138K（340×18Kb B-SRAM）：base-243 64-bit 存法可用 `4096+512` 或 `9×512`（均 18 块 18Kb B-SRAM = 5.29%）；2b/t 80-bit 存法需另算，不能沿用 18 块；详见 [BOARD-TANG-MEGA-138K.md](BOARD-TANG-MEGA-138K.md)。
    - **ASIC/MPW-54×80**：仅作为未来硬核目标参考，**不是**现成 FPGA 路线，不能作为 FPGA 验收结果提交。
 2. 在独立分支/工作树实现 DUT/RTL（或先做行为级 RTL），**不要改** `isa/isa.py` 的 4320 语义；如发现契约问题，先在报告中举证，不擅自改语义。
 3. 生成黄金向量并跑仿真：
@@ -33,7 +35,7 @@
        --expected /tmp/13b_full.csv --dut /tmp/13b_dut.csv
    ```
    - FPGA-A 按 RTL 输入编码选 `15b`/`16b`/`13b` 之一（若 RTL 输入是原生 2b/t 用 15b/16b；若用 13b 索引用 13b）；**至少报告所选编码的全量结果**。
-   - FPGA-B 必须跑 **13b 全量 8192**（4320 有效 + 3872 非法），并验证 `4096+512` 双 bank 映射。
+   - FPGA-B 必须跑 **13b 全量 8192**（4320 有效 + 3872 非法），并验证所选 `4096+512` 或 `9×512` 存储映射。
    - ASIC-54×80（未来硬核）才使用 `15b/16b` 全量并验证 54×80 双射/译码器参考；不得写成 FPGA 实测。
    - 也可用 `docs/fpga/vectors/smoke_*.csv` 做冒烟；**验收必须全量**（15b 32768 / 16b 65536 / 13b 8192）。
 4. 做负面/变异自证（见验证文档 §5）：例如故意用 `addr % 81 == 80` 判冗余、故意改 `row`/`col` 或 `err_topo54`，检查器必须变红；报告里给出失败计数。
@@ -42,13 +44,13 @@
 
 ## 3. 闸门
 
-- **FPGA 原型验证（当前）**：路线 A 或 B 完成全量仿真验收 + 负面控制 + 报告落盘；路线 B 还必须验证 `13b` 8192 全量与 `4096+512` 双 bank；合成/上板声明需 V7/V8。
+- **FPGA 原型验证（当前）**：路线 A 或 B 完成全量仿真验收 + 负面控制 + 报告落盘；路线 B 还必须验证 `13b` 8192 全量与所选 `4096+512` 或 `9×512` 存储映射；合成/上板声明需 V7/V8。
 - **硬核（ASIC/MPW）前置**：先完成至少一条 **FPGA 原型路线** 的验证报告，才进入硬核/ASIC RTL 工作；若目标为 54×80 物理矩阵，另需完成 ASIC 参考验证（15b/16b 54×80 双射、译码器/门级参考，单独报告为 `asic-54x80`）。
 - **禁止**：把 Python/VM 结果写成 FPGA 验证；把 54×80 写成“FPGA 可实现”；把 2b/t 物理层 `11`、容器 `243..255`、语义层 54 个 ECC 空洞混写；把行为仿真写成 FPGA 实测。
 
 ## 4. 当前状态（2027-01-02）
 
-- 语义层 4320 有效域已实现并提交：`isa/isa.py`、`isa/asm.py`、双 VM、C 编译器对象输入、`tests/csr_4320_e2e.py`（50 PASS）；语义层提交 `5cd0cae`。
+- 语义层 4320 有效域已实现并提交：`isa/isa.py`、`isa/asm.py`、双 VM、C 编译器对象输入、`tests/csr_4320_e2e.py`（53 PASS）；语义层提交 `5cd0cae`。
 - 验证包已提交（`a508340` 起）：参考规范、验证契约、工具、3 份 smoke 向量；**尚无任何 FPGA/RTL 验证报告**。
 - 2b/t 硬核、FPGA 原型 RTL/板测、ASIC/MPW 均未实现；本目录是下一步其他智能体真实工作的入口。
 
