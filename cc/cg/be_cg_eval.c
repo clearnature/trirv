@@ -156,20 +156,43 @@ int type_is_complex_t(Type*t){
 
 /* 深度包含：载体本身 / 指针·数组元素 / 聚合体字段含载体（深度限 8 防自引用环）。
  * F 槽预留判据用（合成节点 eval 期生成，源 AST 看不见——按类型存在性预留）。 */
+/* 单次顶层查询内的局部记忆表：只记 struct/union 的 (TypeStruct*, 深度) 结果。
+ * 类型图在单次查询期间不变，顶层入口清空表，避免跨编译单元的陈旧指针命中；
+ * 深度上限 8 保证递归有限，表满时直接重算（只影响速度不影响结果）。
+ * 注意：不用位运算哈希/掩码——三值目标上 & | ^ 与 << >> 不是二进制位语义。 */
+typedef struct { TypeStruct *sd; unsigned char d, res; } CxMemo;
+#define CX_MEMO_N 256
+static CxMemo cx_memo[CX_MEMO_N];
+static int cx_memo_n;
 static int type_contains_complex_w(Type*t,int d){
     if(!t||d>8) return 0;
-    if(type_is_complex_t(t)) return 1;
     int k=type_kind(t);
     if(k==TY_PTR||k==TY_ARRAY) return type_contains_complex_w(type_base(t),d+1);
-    if(k==TY_STRUCT||k==TY_UNION){
-        TypeStruct*sd=type_struct_info(t);
-        if(sd) for(int i=0;i<sd->nfields;i++)
-            if(type_contains_complex_w(sd->fields[i].type,d+1)) return 1;
+    if(k!=TY_STRUCT&&k!=TY_UNION) return 0;
+    TypeStruct*sd=type_struct_info(t);
+    if(!sd) return 0;
+    if(sd->tag&&!strcmp(sd->tag,"__trv_complex")) return 1;
+    for(int i=0;i<cx_memo_n;i++)
+        if(cx_memo[i].sd==sd&&cx_memo[i].d==(unsigned char)d) return cx_memo[i].res;
+    int res=0;
+    for(int i=0;i<sd->nfields;i++){
+        Type*f=sd->fields[i].type;
+        TypeKind fk=type_kind(f);
+        if(fk==TY_PTR||fk==TY_ARRAY||fk==TY_STRUCT||fk==TY_UNION)
+            if(type_contains_complex_w(f,d+1)){ res=1; break; }
     }
-    return 0;
+    if(cx_memo_n<CX_MEMO_N){
+        cx_memo[cx_memo_n].sd=sd;
+        cx_memo[cx_memo_n].d=(unsigned char)d;
+        cx_memo[cx_memo_n].res=(unsigned char)res;
+        cx_memo_n++;
+    }
+    return res;
 }
 static int type_contains_complex(Type*t){
-    return t&&type_contains_complex_w(t,0);
+    if(!t) return 0;
+    cx_memo_n=0;
+    return type_contains_complex_w(t,0);
 }
 
 static int type_is_uint_t(Type*t){
