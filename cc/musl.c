@@ -41,12 +41,6 @@ void *memcpy(void *dst, const void *src, unsigned n) {
 void *memset(void *s, int c, unsigned n) {
     unsigned char *p = s;
     unsigned char b = (unsigned char)c;
-    while (n && ((unsigned long)p % 8u)) { *p++ = b; n--; }
-    {
-        unsigned long w = 0x0101010101010101UL * (unsigned long)b;
-        unsigned long *pw = (unsigned long *)p;
-        while (n >= 8u) { *pw++ = w; n -= 8u; }
-    }
     while (n) { *p++ = b; n--; }
     return s;
 }
