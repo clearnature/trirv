@@ -1,6 +1,6 @@
 # TriRV 多硬件家族/Profile：任务分解与排期（提案）
 
-状态：**排期提案（2027-01-01；待用户确认人力、首目标与硬件资源）**；**2027-01-02 进度：P0-2/P0-3/P0-4 盘点与交接已写入 [P0 冻结文档](trirv-multitarget-p0-freeze.md)，P0-1 的推荐方案待用户签字；G0 未通过。**
+状态：**排期提案（2027-01-01；人力/硬件资源待确认）**；**2027-01-02 进度：用户已按微调版批准 P0-1，7 Profile 字段已冻结；P0 交接见 [P0 冻结文档](trirv-multitarget-p0-freeze.md)，P1-0 基线快照见 [P1-0-baseline.md](P1-0-baseline.md)；G0-SW 已放行（P1 可进入修复/重构），G0-HW 独立跟进、未通过。**
 依据：[ADR-61](../ADR-61-multitarget-family-architecture.md)、[ISA 规范 v1.0 §12](trirv-isa-spec-v1.0.md)、[契约审查](trirv-isa-contract-review.md)。
 基线：`780e076`（文档；当前可运行代码同源 `392c69c`，仅 TriRV40 部分实现）。
 核心原则：**先做全局目标模型与软件目标矩阵（便宜、可复现）→ 首个目标 RTL/FPGA 功能验证 → 电路图/综合/板测硬件数据**；软件便宜不是延迟多目标架构的理由，硬件遥遥无期也不是把 40 硬编码拖到后期的理由。
@@ -12,7 +12,7 @@
 - **第一批目标建议**：软件基线首选 **TriRV40G**（现有代码复用最多），同时评估 **TriRV20E** 作为小面积 FPGA 候选；**40A/80/320V/640V 放在后续批次**，但 target 描述/字段从现在纳入，避免返工。
 - **硬门槛**：任何 Profile 只有在软件矩阵（PyVM/CVM/编译器/ABI/ISA）全通过后，才进入 FPGA/硬件数据阶段；任何硬件收益数字必须来自 FPGA/板测/综合，不用宿主 VM 数字冒充。
 
-> **2027-01-02 交接**：P0-2 目标字段表/硬编码清单、P0-3 v1.0 闭项清单、P0-4 H0 板卡/RTL/测试向量契约已汇总到 [trirv-multitarget-p0-freeze.md](trirv-multitarget-p0-freeze.md)。当前唯一需要用户拍板的是该文 §1 的 D1–D8（尤其 40G PMP/TF 边界、20E/20-MCU nreg、80+/TB/TV/TF80 后置、首目标与 RTL/人力/预算）；签字前 P0-1 仍为 blocked，G0 不通过。
+> **2027-01-02 交接**：P0-1 已按用户批复冻结（微调版 + 4 处一致性修正：40G 不含 PMP、TF-full 归 40A/v2.0、U-mode 为逻辑 U 态、H1 不含 TM 走 trap 模拟；20E/20-MCU 均 nreg=16，20-MCU 为 20E 平台 Profile、不新增指令；24/25 保留、26 属 ADR-63；G0 拆 G0-SW/G0-HW）。P1-0 已在 `85deff6` 完成并分类：L3 rc=1（strtol）、Tier1 301 PASS/12 FAIL、selfhost_std_lock 266/0、diffid rc=2（基线过期+strtol）。P0-2/3/4 与 H0/H1 细节见 [trirv-multitarget-p0-freeze.md](trirv-multitarget-p0-freeze.md)。**G0-SW 已放行；G0-HW 的 RTL/预算/人力/采购仍待跟进。**
 
 ## 1. 关键依赖与主线
 
@@ -37,12 +37,12 @@ P0 目标冻结/盘点 (W1-2)
 
 | ID | 任务 | 产出/验收 | 估算 |
 |---|---|---|---|
-| **P0-1** | 7 Profile 定义裁决：TriRV40G 表中 `TA(11)`+PMP 与现状（A=11、无 PMP）冲突；TriRV20E 的 16 GPR/TI-E；TriRV80/320V/640V 与 TB/TV/TF80 的边界；首目标/首 FPGA 目标 | 子 ADR/Profile Spec 字段冻结；`misa`/CSR/ABI 约定明确；用户签字 | 3–5 d |
+| **P0-1** | 7 Profile 定义裁决：TriRV40G 的 PMP/TF 边界、TriRV20E/20-MCU 定义、TriRV80/320V/640V 与 TB/TV/TF80 边界、首目标/首 FPGA 目标 | **2027-01-02 已批准并冻结字段**（D1–D8 + 4 处一致性修正；`isa/targets` 已更新）；`misa`/CSR/ABI 约定明确 | 已完成 |
 | **P0-2** | 目标描述字段与硬编码盘点：`isa.py`、`vm.c`/`vm.py`、`cc` 后端、ABI/帧布局、测试/生成器；列全 XLEN/word trytes/NREG/MOD/POW3/类型尺寸/栈/调用约定硬编码 | 目标字段清单 + 硬编码清单 + 逐项替换计划；目标矩阵测试清单 | 2–3 d |
 | **P0-3** | 当前 v1.0 正确性闭项排期：D-05 `mtime/mtimecmp` 迁移、D-06 `misa`、D-07 保留码/TC sf6..8 Bug、G-06 可选取指/译码包、L3/Tier1 残余、CVM/PyVM 对齐 | 每项责任/验收/预计日期；与 P1/P2 并行 | 2 d |
 | **P0-4** | 硬件线 H0：目标 FPGA 板/工具链、RTL 来源（自写/参考实现移植）、接口/内存/调试/测试向量契约、预算 | H0 决策记录；若无 RTL/板卡/预算，H 线明确标为阻塞 | 2–3 d |
 
-**门 G0（W2 末）**：目标描述字段、7 Profile 定义、首目标、RTL/板卡资源路径全部有明确结论；否则不进入 P1/P2 实现。
+**门 G0（W2 末，已拆分）**：**G0-SW**（目标描述字段、7 Profile 定义、首目标、P1-0 基线）已通过，可进入 P1；**G0-HW**（RTL/板卡/预算/人力/接口路径）独立跟进、未通过，不阻塞 G0-SW。
 
 ### Phase 1：TargetSpec/ProfileSpec 单一真源、VM 命名/目录隔离与 ISA/VM 等价重构（W2–W5）
 
@@ -74,8 +74,8 @@ P0 目标冻结/盘点 (W1-2)
 
 | ID | 任务 | 依赖/验收 | 估算 |
 |---|---|---|---|
-| **P3-1** | **TriRV40G 收口**：PMP 范围裁决与实现（或修订 Profile）、TF 缺项、D-05/D-06/D-07 收口（A 扩展 11 条已补齐；D-05 私有过渡与 40-trit ACLINT MMIO 已实现；G-06 可选 12-tryte 包已实现） | 40G Profile 测试清单全过；软件数据（步数/堆/回归）记录 | 6–10 d |
-| **P3-2** | **TriRV20E / TriRV20-MCU**：20-trit XLEN、TI-E 16 GPR/编码、TM/TT/T-PACK/T-LIT/TC/M-U/PMP（按 P0 裁决）；20E 的极小面积路径 | 20E/20-MCU 软件矩阵（PyVM/CVM/编译器）；FPGA 小面积候选评估 | 8–12 d |
+| **P3-1** | **TriRV40G 收口（按 P0-1 批准边界）**：40G 不含 PMP（归 40A/v2.0）、必需 TF = TF-core+FMA 8 条（TF-full 归 40A/v2.0）；先清 P1-0 基线账（strtol、isa 包遮蔽、golden、unsafe 棘轮、diffid 基线），再按 40G 软件矩阵收口；D-05/D-06/D-07/G-06 已实现 | 40G Profile 测试清单全过；P1-0 分类账关闭；软件数据（步数/堆/回归）记录 | 6–10 d |
+| **P3-2** | **TriRV20E / TriRV20-MCU**：20-trit XLEN、TI-E 16 GPR/编码、TM/TT/M-U；20E = 最小 ISA 子集；20-MCU = 基于 20E 的平台 Profile（外设/中断/ACLINT 平台约定，不新增指令）；两者 PMP 后置 v2.0 | 20E/20-MCU 软件矩阵（PyVM/CVM/编译器）；FPGA 小面积候选评估 | 8–12 d |
 | **P3-3** | **TriRV40A**：完整特权（HS/VS/VU/H）、SvT26/32/38、PMP/Smepmp、AIA/Sstc/ACLINT、Smstateen、Sscofpmf、Smrnmi、Sdext/Sdtrig、SBI、TB | 按特权规范子集分批验收；每扩展独立测试/状态标注，不一次性打包 | 8–14 w（拆子批） |
 | **P3-4** | **TriRV80**：80-trit XLEN/数据通路/原生全 64 位、TF80、80-trit satp/PTE 同构扩宽、TB 等 | 80 目标软件矩阵；与 40 金样分离 | 8–12 w（独立立项） |
 | **P3-5** | **TriRV320V / TriRV640V**：TV 向量扩展/8×40·16×40、向量 ABI、编译器 TV lowering | 独立 ADR + 目标矩阵；不阻塞首批 | 独立立项（估 8–16 w+） |
@@ -135,7 +135,7 @@ P0 目标冻结/盘点 (W1-2)
 
 ## 6. 排期确认点（需用户回复）
 
-- [ ] 首目标：建议 **TriRV40G 为软件基线 + TriRV40 可实现子集为 FPGA 首验**（是否同意？是否改选 TriRV20E？）
+- [x] 首目标：**TriRV40G 为软件基线 + 40G 可实现子集为 FPGA 首验**（2027-01-02 已批准；H1 范围见 P0 文档 §1.2）
 - [ ] 人力：软件线 1 FTE + 硬件线 1 FTE 是否可得？若单人/无人力，按顺延表执行。
-- [ ] 是否批准立即开始 **P1（40-等价重构，不改变行为）**，同时启动 H0 资源/接口评估？
-- [ ] 7 Profile 中 40A/80/320V/640V 是否按本排期后置、先交付 40G/20E/20-MCU 的软件矩阵与首个 FPGA？
+- [x] **P1-0 已完成、G0-SW 已放行**：先修 P1-0 基线账，再进入 P1 40-等价重构；H0 资源/接口评估随 G0-HW 独立跟进。
+- [x] 40A/80/320V/640V 按本排期后置（P0-1 D4/D5）；首批只做 40G 软件基线收口，20E/20-MCU 随后，80+ 独立立项。

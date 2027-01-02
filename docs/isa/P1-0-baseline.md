@@ -1,0 +1,146 @@
+# P1-0 基线快照（85deff6）
+
+状态：**2027-01-02 P1-0 实测完成（只读基线）；分类快照待后续 P1 修复/重构对照**。
+基线提交：`85deff64284ce288d9bcc83abd4b9859cf299b21`（`docs(isa): 产出多硬件家族 P0-2/3/4 交接与 P0-1 待签决策`）。
+依据：[P0 冻结文档](trirv-multitarget-p0-freeze.md) §1（2027-01-02 用户批复）、[排期](trirv-multitarget-schedule.md)。
+环境：Linux x86_64；宿主 `clang 23.1.8`；所有命令均在上述 `85deff6` 上运行，日志保存在未入库的 `tmp/p1-0/`。
+范围：本文件只固化 P1-0 的实测读数与分类，不改写测试/源码事实；P1 重构后的每一步都必须与此快照对照，不能用旧文档读数代替本轮实测。
+
+## 1. 结论摘要
+
+| 项目 | 命令口径 | 结果 | 分类 |
+|---|---|---|---|
+| **L3** | `timeout 2400 python3 tests/selfhost_l3.py` | **rc=1**；stage1 构建失败：`link error: undefined reference to 'strtol' (in asm_long_parse)`（`tmp/p1-0/L3.log`） | **真 bug（新，85deff6）**；不是历史 `75e9` 步耗尽 |
+| **Tier1** | `timeout 1800 python3 tests/run_all_tests.py --tier 1` | **rc=1；313 套：PASS 301 / FAIL 12 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；用时 1424.0s**（`tmp/p1-0/Tier1.log`） | 12 项逐条见 §3；历史 3 项仍红 + 9 项新/资产问题 |
+| **selfhost_std_lock** | `timeout 1500 python3 tests/selfhost_std_lock.py` | **rc=0；266 PASS / 0 FAIL**（`tmp/p1-0/selfhost_std_lock.log`） | 绿色基线锁 |
+| **diffid** | `ASAN_OPTIONS=detect_leaks=0 python3 tools/diffid.py tmp/p1-0/cc_85deff6 tmp/p1-0/cc_85deff6_asan --jobs 8` | **rc=2**；输入 42、基线接受 41（拒 `tests/corpus/declit_whitebox.c`）、目标文件相同 0/不同 41、最终链接接受 3/相同 0/不同 3、ASan/UBSan 报错 0（`tmp/p1-0/diffid.log`） | **工具基线过期（真问题）**；默认基线仍为 `72c1bc1`，且 self 最终链接被 `strtol` 阻断（见 §4） |
+| **Tier1 已修复项** | 与历史文档口径对照 | **0 项** | 历史 3 FAIL 全部仍在；L3 的历史 `75e9` 没有复现为“已修复”，而是被新的 `strtol` 失败提前阻断 |
+| **XFAIL 白名单候选** | 历史已知失败 | **3 套**（`arena_unit`、`w53_hir_oracle`、`tcc_selfhost_probe`） | 建议登记 XFAIL 白名单（尚未正式登记，需用户/测试侧确认） |
+| **真 bug / 需修复的基线问题** | 本轮新增或暴露 | **9 套 Tier1 + L3 + diffid** | 详见 §2/§3 分类；进入 P1 代码修复/重构前先列账 |
+
+**P1-0 判定**：基线已固化在 `85deff6`；当前不是“全绿基线”，而是**带明确分类账的红基线**。P1 的第一优先级是清理 5 个 `strtol` 根因项与 2 个 `isa` 包遮蔽项，其次处理 golden/diffid/unsafe 棘轮的基线资产，再进入 40-等价重构。
+
+## 2. L3 分类
+
+### 2.1 实测
+
+```text
+FAIL [master] master stage1 构建失败: link error: undefined reference to 'strtol' (in asm_long_parse)
+```
+
+- 提交 `85deff6` 上 L3 在 stage1 构建阶段即失败，未进入 stage2 固定点比较。
+- 源码根因：`cc/cg/trirv_isa.h:531` 的 `asm_long_parse` 调用 `strtol(low,&end,0)`；这是 ADR-63 FMA 对象输入通道新增的宿主库调用。宿主编译器能链接 glibc `strtol`，但 guest 自举链接未提供该符号。
+- 与历史口径的区别：历史 L3 rc=1 是 “`步数=75000000000 ... pc=516776 halted=0`” 的 master 自编译步数耗尽；**`85deff6` 不是同一失败**，而是在 stage1 就更早失败。因此不能把历史 `75e9` 记为“已修复”，也不能把本项归类为历史已知。
+
+### 2.2 分类
+
+**真 bug（新回归，必须修）**。影响面：L3、Tier1 的 5 套（见 §3）、diffid 的最终链接 self 层。
+
+## 3. Tier1 失败清单（12 项）
+
+实测：**313 套，PASS 301 / FAIL 12，1424.0s**。以下“已修复”列均为“否”；历史已知 3 项也不等于已修复。
+
+| # | 套件 | 实测读数（证据） | 根因 | 分类 |
+|---|---|---|---|---|
+| 1 | `hir_ptrarith.py` | **PASS 269 / FAIL 4**（`tmp/p1-0/hir_ptrarith.out`）：B 段 `cc.c pp_lexnorm / pp_tail_funclike / typeof_align_ok` 模式 0/IR 失败，`模式 0=None`、`IR 路径=None` | guest 构建/链接 `cc.c` 时命中 `strtol` 未定义；driver 输出被截断在 HIRFN 统计 | **真 bug（strtol 根因）** |
+| 2 | `hir_general_c.py` | **PASS 220 / FAIL 7**（`tmp/p1-0/hir_general_c.out`）：功能 3483/3483；golden 105/108 匹配；`S:cc/cc.c`、`S:cc/main.c` 的 mode1 输出实际 `e4650af7aa0b4712` vs golden `3fb9973f05ac7649`；`S:cc/declit.c` 输入源 sha 实际 `cda7a3627d7bc301` vs golden `595d32f3a87b449d` | golden 自 `26016e2` 后未重冻；其后 `969a1d9`/`99ee02a`/`5560d4c`/`5cd0cae` 改动了 `cc/cc.c` 依赖的源码/后端（含 FMA、CSR 拓扑等），使 `cc.c`/`main.c` 目标输出及 `declit.c` 输入指纹漂移 | **真/基线资产漂移（非功能错误）**；需核对后重冻，不得盲目当功能回归 |
+| 3 | `lex_escape.py` | **PASS 240 / FAIL 97**（`tmp/p1-0/lex_escape.out`）：A 段 240/0；B 段（自举列）**0 PASS / 96 FAIL**，另 1 条 guest 编译器构建失败 | guest 编译器由 `cc.c` 编出，`strtol` 未定义导致 B 段 48 格全灭 | **真 bug（strtol 根因）** |
+| 4 | `cc_include_dotdot.py` | **PASS 4 / FAIL 3**（`tmp/p1-0/cc_include_dotdot.out`）：3 条 `工具链就绪: 自编译失败：link error: undefined reference to 'strtol' (in asm_long_parse)` | 同 1 | **真 bug（strtol 根因）** |
+| 5 | `cc_const_eval.py` | **PASS 119 / FAIL 1**（`tmp/p1-0/cc_const_eval.out`）：`FAIL A 构建 guest stage1（trirv_cc 编译自身）: link error: undefined reference to 'strtol' (in asm_long_parse)` | 同 1 | **真 bug（strtol 根因）** |
+| 6 | `arena_unit.py` | **PASS 20 / FAIL 4**（`tmp/p1-0/arena_unit.out`）：列 2/列 3 在毒化关/开两模式下 `t10 poison` 不一致（单测 71 项） | 历史已知失败（毒化开关下的 t10 行为差异）；历史上已归入 Tier1 3 FAIL 之一 | **历史已知（XFAIL 白名单候选，待登记）** |
+| 7 | `research_p_trit_e2e.py` | **FAIL（导入期失败，无 PASS/FAIL 计数）**（`tmp/p1-0/research_p_trit.out`）：`ModuleNotFoundError: No module named 'isa.targets'; 'isa' is not a package` | 测试/研究脚本把 `ROOT/isa` 插到 `sys.path` 前，`import isa` 命中 `isa/isa.py` 单文件而非 `isa/` 包；`vm/py/vm.py` 的 `from isa.targets import ...` 失败 | **真 bug（包/路径遮蔽，新）** |
+| 8 | `w53_hir_oracle.py` | **PASS 6 / FAIL 14**（`tmp/p1-0/w53_hir_oracle.out`）：`cpp_hir_only_sha.json` 校验 348、匹配 311、不一致 37、缺失 0 | 历史已知 golden 不一致（37 条）；历史上已归入 Tier1 3 FAIL 之一 | **历史已知（XFAIL 白名单候选，待登记）** |
+| 9 | `unsafe_block_lock.py` | **PASS 27 / FAIL 4**（`tmp/p1-0/unsafe_block_lock.out`）：实测 `{'unbounded_strfmt': 32, 'fixed_char_buf': 202, 'raw_ptr_cast': 176}` = **410**，基线 **30/198/175 = 403**（零余量棘轮） | 新增来源已定位：`969a1d9`（D-03/G-06）在 `cc/cg/be_obj_write.c` 增加 `(unsigned char*)malloc`（raw_ptr_cast +1）；`5560d4c`（ADR-63 FMA）在 `cc/cg/trirv_isa.h` 增加 `sscanf`×2（unbounded +2）、`char op[32]`×2 + `char ops[5][64]` + `char low[32]`（fixed_char_buf +4） | **真回归（棘轮超限）**；需修复模式或同批重锚并说明；不得静默放过 |
+| 10 | `tcc_selfhost_probe.py` | **FAIL**（`tmp/p1-0/Tier1.log`）：`T6b 阻塞类：guest 编译源文件失败（native char/Section 已就位）` | 历史已知 T6b 自举探针阻塞；历史上已归入 Tier1 3 FAIL 之一 | **历史已知（XFAIL 白名单候选，待登记）** |
+| 11 | `cc_host_matrix.py` | **FAIL（stage1 构建失败）**（`tmp/p1-0/Tier1.log`）：`stage1 构建失败: link error: undefined reference to 'strtol' ...` | 同 1 | **真 bug（strtol 根因）** |
+| 12 | `trit_algebra.py` | **FAIL（导入期失败，无 PASS/FAIL 计数）**（`tmp/p1-0/trit_algebra.out`）：`ImportError: attempted relative import with no known parent package`（`vm/vm.py` → `vm/py/vm.py`） | 同 7：`isa` 单文件遮蔽 + `vm` 以顶层模块方式被加载，包内相对导入失败；上游是 `isa.targets` 不可导入 | **真 bug（包/路径遮蔽，新）** |
+
+### 3.1 分类汇总
+
+- **已修复**：**0**。
+- **历史已知（XFAIL 白名单候选）**：3 套 —— `arena_unit.py`（t10 poison）、`w53_hir_oracle.py`（37 条 HIR golden）、`tcc_selfhost_probe.py`（T6b）。三套在 `85deff6` 上仍然失败，与历史 Tier1 的 3 FAIL 套件名一致；但“同名”不等于“已登记 XFAIL”，需正式白名单/责任人/退出条件。
+- **真 bug / 需修复**：9 套 ——
+  - **`strtol` 未定义**（5 套）：`hir_ptrarith`、`lex_escape`、`cc_include_dotdot`、`cc_const_eval`、`cc_host_matrix`；另影响 L3 和 diffid self 链接。
+  - **`isa` 包/路径遮蔽**（2 套）：`research_p_trit_e2e`、`trit_algebra`；根因在测试/研究脚本的 `sys.path` 顺序与 `vm` 顶层导入方式，不是 FMA 功能错误。
+  - **golden 资产漂移**（1 套）：`hir_general_c` 3 条；历史 golden `a77de651` 已不适用（见 §5），当前 golden 也未跟上 `85deff6` 的实际输出。
+  - **unsafe 棘轮超限**（1 套）：`unsafe_block_lock` 410/403；可修复（改写有界助手/避免裸 cast）或同批重锚，二选一必须留痕。
+
+### 3.2 与历史口径差异
+
+- 历史文档：Tier1 `300 PASS / 3 FAIL`（另有 L3 历史 `75e9`）。本轮 `85deff6` 实测：**301 PASS / 12 FAIL**（313 套）。
+- 历史 3 FAIL（`arena_unit`、`w53_hir_oracle`、`tcc_selfhost_probe`）**仍在**；新增 9 套红项来自 `strtol`、`isa` 包遮蔽、golden/unsafe 基线漂移。不得把“历史 3 FAIL”当成全部账，也不得把本轮 12 项中的新项误记成历史已知。
+- `85deff6` 上未出现历史 `75e9` 步耗尽读数；因 stage1 构建先被 `strtol` 阻断，不能据此判定历史 L3 已修复或已消失。
+
+## 4. selfhost_std_lock 与 diffid 基线
+
+### 4.1 selfhost_std_lock（绿色）
+
+```text
+实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：266 PASS / 0 FAIL
+```
+
+- 命令：`timeout 1500 python3 tests/selfhost_std_lock.py`；rc=0。
+- 结论：编译器实现标准锁在 `85deff6` 全绿；这是 P1 期间继续保持的硬基线之一。
+
+### 4.2 diffid（红色，工具基线过期 + strtol 阻断）
+
+1. **默认基线 `72c1bc1` 对照**（`tmp/p1-0/diffid.log`）：
+   - 基线：从 `72c1bc1` 重建（`3def1251be2e369d`）。
+   - 输入 42 例；基线接受 41（拒绝 `tests/corpus/declit_whitebox.c`）；**目标文件相同 0 / 不同 41**；最终链接接受 3，相同 0 / 不同 3；**ASan/UBSan 报错 0**；rc=2。
+   - 原因分类：`BASE_COMMIT=72c1bc1` 停留在 2026-12-24；此后 `tests/corpus` 与 `cpp/c` 的源码/依赖经历了 SPLIT-CC、W5.3 单轨、`969a1d9`（D-03/G-06）、`99ee02a`/`5560d4c`（ADR-63 FMA）、`5cd0cae`（ADR-64 CSR 拓扑）等变化。基线编译器编当前输入的产物自然大面积不同；这是**基线未前移的过期问题**，不能直接当作 85deff6 新回归，也不能声称 diffid 通过。
+2. **同内容基线隔离**（`--base tmp/p1-0/cc_85deff6`，`tmp/p1-0/diffid_base85deff6.log`）：
+   - 目标文件相同 41 / 不同 0；**最终链接接受 3（self 被拒），相同 3 / 不同 0**；ASan/UBSan 报错 0；rc=2（链接接受 3 < 登记 4）。
+   - 这说明：对象层用 `85deff6` 自身作基线可 41/41 相同；**self 最终链接失败独立源于 `strtol` 未定义**（guest 链接找不到 `strtol`），不是 diffid 工具本身坏了。
+3. **分类**：**真问题（工具基线过期 + strtol 阻断）**。处理顺序：
+   - 先修 `strtol` → 重跑 diffid self 链接，确认链接层能接受 4；
+   - 再按 `tools/diffid.py` 模块说明与 `docs/hard-gates.md` G-DIFFID 的前移流程，把 `BASE_COMMIT` 前移到 `85deff6`（或经核对的下一个 40-等价基线）并记录“旧基线差异面”；
+   - 在完成前，diffid 不能算绿色门禁；P1 重构期间应先以 `selfhost_std_lock` + 目标测试 + L3/Tier1 重新对照，并尽快恢复 diffid。
+
+## 5. 指纹：`a77de651` / `064dc0ce` 及其他
+
+| 指纹 | 历史含义 | `85deff6` 实测/判定 |
+|---|---|---|
+| **`a77de651…`** | SPLIT-CC 期间 `S:cc/cc.c` 的 HIR golden `out`（2026-12-26 账本记“保 a77de… 不变”） | **历史指纹，已过时**。`85deff6` 的 `tests/golden/hir_general_c_sha.json` 中 `S:cc/cc.c` 已经是 `3fb9973f05ac7649…`，而本轮实际 mode1 输出为 `e4650af7aa0b4712…`；`S:cc/main.c` 同样实际 `e4650af7…` vs golden `3fb9973f…`。`S:cc/declit.c` 输入源 sha 实际 `cda7a3627d7bc301` vs golden `595d32f3a87b449d`。不能再把 `a77de651` 当作当前基线；需按 §3 第 2 项核对并重冻 golden。 |
+| **`064dc0ce…`** | 自举 stage1/stage2 固定点 sha 前缀（历史记录：1,284,919 B；SPLIT-CC 收口时仍为该值） | **`85deff6` 未产出**。L3 在 stage1 构建即被 `strtol` 阻断，无法生成/比较 stage1、stage2 或新固定点；因此本轮不能声称 `064dc0ce` 仍成立，也不能给出新的固定点 sha。修复 `strtol` 后重跑 L3/selfhost 并重新固化固定点 sha 与文件大小。 |
+| `selfhost_std_lock` | 实现标准锁 | **266 PASS / 0 FAIL**（`85deff6`，rc=0）；本轮新增/沿用的绿色基线。 |
+| Tier1 汇总 | 313 套 | **301 PASS / 12 FAIL**（1424.0s）；失败清单见 §3。 |
+| diffid 计数 | 输入 42 / 基线接受 41 / 目标同 0 异 41 / 链接接受 3 同 0 异 3 / ASan 0 | `85deff6` 默认基线 `72c1bc1` 的实测；不是绿色。 |
+
+> 说明：`a77de651` 与 `064dc0ce` 均来自历史账本/文档（`docs/progress-ledger.json` 的 SPLIT-CC 记录），不是本轮 `85deff6` 的新读数；本文件用“历史含义 + 本轮实际”并列，避免把历史指纹误当现行基线。
+
+## 6. P1 进入修复/重构前的建议顺序
+
+1. **修 `strtol`**：`cc/cg/trirv_isa.h` 的 `asm_long_parse` 改为无 libc 依赖的有界十进制解析（只接受 `rm=0..4`；保留非法 rm 诊断），随后重跑 L3、`cc_include_dotdot`、`cc_const_eval`、`cc_host_matrix`、`lex_escape`、`hir_ptrarith`，确认 guest 自举列与 self 链接恢复；再复测 `064dc0ce` 固定点指纹。
+2. **修 `isa` 包遮蔽**：清理 `tests/research_p_trit_e2e.py`、`tests/trit_algebra.py`（以及研究脚本）把 `ROOT/isa`/`ROOT/vm` 插到包路径前的导入方式，优先使用 `_bootstrap`/仓库根包导入；重跑两套确认 27 项与 4 项契约。
+3. **基线资产**：
+   - `hir_general_c`：核对 `cc.c`/`main.c` 的 `e4650af7…` 与 `declit.c` 新输入 sha 均来自已批准代码变更后，按 `TRV_GOLDEN_RECORD=1` 重冻 3 条；保留旧 `a77de651`/`3fb9973f` 历史说明。
+   - `unsafe_block_lock`：优先修复新增模式（尤其 `trirv_isa.h` 的 `sscanf`/定长缓冲）；若确认为安全有界新增，则同批重锚 30/198/175 → 32/202/176，并在 `docs/arch/unsafe-surface.md` 说明来源与零余量。
+   - 历史 3 FAIL：按用户确认登记 XFAIL 白名单（含责任人、退出条件、到期复核）；在登记前保持红并以“历史已知”列账。
+4. **diffid 重锚**：`strtol` 修复且 self 链接恢复后，按 G-DIFFID 流程前移基线到 `85deff6`（记录对象/链接/ASan 计数、`72c1bc1` 旧基线差异面），然后才把 diffid 作为 P1 等价重构的字节门禁。
+5. **进入 P1 重构**：目标字段已冻结（`isa/targets`），按 `trirv-multitarget-p0-freeze.md` P1-1..P1-5 做 40-等价重构；每一步保留 40 golden、双 VM 差分与 `selfhost_std_lock`，并用本快照对照新老账。
+
+## 7. 复现命令（P1-0）
+
+```bash
+# 1) L3（重任务，串行独占）
+timeout 2400 python3 tests/selfhost_l3.py
+
+# 2) Tier1
+timeout 1800 python3 tests/run_all_tests.py --tier 1
+
+# 3) 实现标准锁
+timeout 1500 python3 tests/selfhost_std_lock.py
+
+# 4) diffid（先构建 O2 / ASan 宿主）
+clang -std=gnu11 -O2 -I cpp/c/port_host -I cc -o tmp/p1-0/cc_85deff6 cc/cc.c
+clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -Wno-deprecated-declarations -I cpp/c/port_host -I cc -o tmp/p1-0/cc_85deff6_asan cc/cc.c
+ASAN_OPTIONS=detect_leaks=0 python3 tools/diffid.py tmp/p1-0/cc_85deff6 tmp/p1-0/cc_85deff6_asan --jobs 8
+
+# 5) 目标字段
+python3 tests/vm_target_layout.py
+python3 tests/vm_misa.py
+python3 isa/gen_cvm_targets.py --check
+```
+
+> 日志在 `tmp/p1-0/`（不入库）；本文件引用的读数是 `85deff6` 上实跑所得。修复 `strtol` 等之后的读数必须另记，不得覆盖本快照。

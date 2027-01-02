@@ -25,15 +25,16 @@
 | [TERNARY_COMPAT_PLAN.md](TERNARY_COMPAT_PLAN.md) | 多进制兼容设计与 TDD 计划 | 历史/设计计划 |
 | [C-TERNARY-PITFALLS.md](C-TERNARY-PITFALLS.md) | 三值 C 方言位运算警示录 | 技术警示录 |
 | [HW-TERNARY-NOTES.md](HW-TERNARY-NOTES.md) | 三值硬件底层边界研究备忘（含 2b/trit 物理层） | 研究备忘（不约束当前批次） |
-| [trirv-multitarget-schedule.md](trirv-multitarget-schedule.md) | 多硬件家族/Profile 的任务分解与排期（软件矩阵 + FPGA/硬件线） | 排期提案（待用户确认人力/首目标/硬件资源） |
-| [trirv-multitarget-p0-freeze.md](trirv-multitarget-p0-freeze.md) | 多硬件家族 P0 冻结/交接：P0-1 待签决策与推荐、7 Profile 当前字段表、硬编码清单、v1.0 闭项清单、H0 板卡/RTL/测试向量契约（G0 未通过） | **P0-2/3/4 盘点产出；P0-1 待签字** |
+| [trirv-multitarget-schedule.md](trirv-multitarget-schedule.md) | 多硬件家族/Profile 的任务分解与排期（软件矩阵 + FPGA/硬件线） | 排期（P0-1 已批准；人力/硬件资源待确认） |
+| [trirv-multitarget-p0-freeze.md](trirv-multitarget-p0-freeze.md) | 多硬件家族 P0 冻结/交接：P0-1 已批准（微调版 + 4 处一致性修正）、7 Profile 冻结字段表、硬编码清单、v1.0 闭项清单、H0/H1 范围与 G0-SW/G0-HW 判定 | **P0-1 已冻结；G0-SW 已放行；G0-HW 未通过** |
+| [P1-0-baseline.md](P1-0-baseline.md) | P1-0 在 `85deff6` 上的实测基线：L3/Tier1 失败分类、selfhost_std_lock、diffid、a77de651/064dc0ce 指纹 | **P1-0 基线快照（带分类账的红基线）** |
 
 ## 关联但不在此目录的权威文件
 
 - **冻结参数**：[`../ADR-01-v2-trit40.md`](../ADR-01-v2-trit40.md)（ADR 仍保留在 `docs/` 根；本目录文档中的相对链接指向它）。
 - **特权架构规范 v1.0**：[`../trirv-privileged-spec-v1.0.md`](../trirv-privileged-spec-v1.0.md)（按 2027-01-01 指定路径在根；完整架构范围 + 逐条实现状态；v1.0 实现 M/U-only）。
 - **纯 trit CSR 待议 ADR**：[`../ADR-60-pure-trit-csr.md`](../ADR-60-pure-trit-csr.md)（D-02；原判决称 ADR-26，编号冲突说明见文内）。
-- **多硬件家族/Profile 架构**：[`../ADR-61-multitarget-family-architecture.md`](../ADR-61-multitarget-family-architecture.md)（提案/待批准；ADR-61 §12 配套）。
+- **多硬件家族/Profile 架构**：[`../ADR-61-multitarget-family-architecture.md`](../ADR-61-multitarget-family-architecture.md)（P0-1 已于 2027-01-02 获批，7 Profile 字段已冻结；ADR-61 §12 配套）。
 - **CSR 4320D 拓扑域**：[`../ADR-64-csr-4320-topology.md`](../ADR-64-csr-4320-topology.md)（2027-01-02 已执行；原生三进制 ISA 语义层 4320 = 6 轴×720；2b/t 硬核/软核另层另契约）。
 - **4320 CSR FPGA 原型/ASIC 参考**：[`../fpga/README.md`](../fpga/README.md)（验证入口）与 [`../fpga/4320-CSR-REFERENCE.md`](../fpga/4320-CSR-REFERENCE.md)（FPGA 路线 A 稀疏 LUT/FF、路线 B 13b+4096+512；54×80 仅 ASIC/MPW 目标；规划，未实现）。
 - **决策索引**：[`../DECISIONS.md`](../DECISIONS.md)（ADR-01..59 的登记与状态；ADR-60 为独立待议文件，见上）。
