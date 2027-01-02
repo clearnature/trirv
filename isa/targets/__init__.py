@@ -1,7 +1,17 @@
 """TriRV 目标 Profile 注册表（7 个规范 Profile 的单一入口）。"""
 from __future__ import annotations
 
-from .spec import ProfileSpec
+from .spec import (
+    BackendTarget,
+    ProfileSpec,
+    TargetABI,
+    WidthFamily,
+    backend_target_of,
+    target_abi_of,
+    validate_profile,
+    validate_registry,
+    width_family_of,
+)
 
 from .tri_rv20e import PROFILE as _TRI_RV20E
 from .tri_rv20_mcu import PROFILE as _TRI_RV20_MCU
@@ -45,6 +55,7 @@ if set(PROFILES) != set(TARGET_IDS) or len(PROFILES) != 7:
 _BY_NAME = {p.name: p for p in PROFILES.values()}
 if len(_BY_NAME) != len(PROFILES):
     raise RuntimeError("isa.targets: Profile 规范名重复")
+validate_registry(PROFILES.values())
 
 
 def list_profiles():
@@ -67,10 +78,18 @@ def get_profile(target):
 
 
 __all__ = [
+    "BackendTarget",
     "ProfileSpec",
     "PROFILES",
     "TARGET_IDS",
+    "TargetABI",
     "UnknownProfileError",
+    "WidthFamily",
+    "backend_target_of",
     "get_profile",
     "list_profiles",
+    "target_abi_of",
+    "validate_profile",
+    "validate_registry",
+    "width_family_of",
 ]

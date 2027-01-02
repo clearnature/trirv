@@ -1,5 +1,5 @@
 """TriRV40G：40-trit 自举/裸机宿主基线 Profile（部分实现）。"""
-from ..spec import ProfileSpec
+from ..spec import BackendTarget, ProfileSpec, TargetABI
 
 PROFILE = ProfileSpec(
     id="tri_rv40g",
@@ -17,4 +17,30 @@ PROFILE = ProfileSpec(
     vm_available=True,
     pending_fields=("P1-0 软件基线收口",),
     notes="P0-1（2027-01-02 用户批复）冻结：40G v1.0 不含 PMP，PMP/Smepmp 归 40A/v2.0；TF 为当前已实现 TF 核心 + FMA 8 条，TF-full 缺项归 40A/v2.0；U-mode 是逻辑 U 态（CSR 权限 + trap 目标），不提供物理内存隔离保证。A 已补齐 11 条，FMA 长指令 8 条已实现（ADR-63）。状态保持 partial 直到 P1-0 软件基线收口；不能声称完整 40G。",
+    nreg_field_trits=4,
+    instr_width_trits=20,
+    long_instr_width=40,
+    imm7_trits=7,
+    imm13_trits=13,
+    freg_count=32,
+    abi=TargetABI(
+        char_trytes=1,
+        int_trytes=8,
+        ptr_trytes=8,
+        long_long_trytes=8,
+        align_trytes=8,
+        stack_growth="up",
+        stack_align_trytes=None,
+        vla_align_trytes=8,
+        arg_regs=("a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7"),
+        ret_regs=("a0", "a1"),
+        syscall_abi="ecall",
+        binary_c_mode="native",
+    ),
+    backend=BackendTarget(
+        target_id="tri_rv40g",
+        backend="legacy_tri_rv40",
+        default=True,
+        vm_target="vm/targets/tri_rv40g",
+    ),
 )

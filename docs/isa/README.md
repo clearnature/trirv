@@ -28,6 +28,7 @@
 | [trirv-multitarget-schedule.md](trirv-multitarget-schedule.md) | 多硬件家族/Profile 的任务分解与排期（软件矩阵 + FPGA/硬件线） | 排期（P0-1 已批准；人力/硬件资源待确认） |
 | [trirv-multitarget-p0-freeze.md](trirv-multitarget-p0-freeze.md) | 多硬件家族 P0 冻结/交接：P0-1 已批准（微调版 + 4 处一致性修正）、7 Profile 冻结字段表、硬编码清单、v1.0 闭项清单、H0/H1 范围与 G0-SW/G0-HW 判定 | **P0-1 已冻结；G0-SW 已放行；G0-HW 未通过** |
 | [P1-0-baseline.md](P1-0-baseline.md) | P1-0 在 `85deff6` 上的实测基线：L3/Tier1 失败分类、selfhost_std_lock、diffid、a77de651/064dc0ce 指纹；§8 为 P1-5a/b/c 后续（`strtol`、包遮蔽、golden、unsafe、diffid 重锚；Tier1 310/3，L3 75e9） | **P1-0 快照 + P1-5c 后续记录** |
+| [trirv-target-model.md](trirv-target-model.md) | P1-1 多硬件家族目标模型：WidthFamily/ProfileSpec/TargetABI/BackendTarget 单一真源、校验器、`gen_target_params.py` 生成物（JSON/C 头）与未冻结字段边界 | **P1-1 已落地（2027-01-02）** |
 
 ## 关联但不在此目录的权威文件
 

@@ -11,6 +11,7 @@
 import os
 import subprocess
 import sys
+from dataclasses import replace
 
 import _bootstrap  # noqa: F401
 import isa
@@ -89,6 +90,49 @@ def main():
     check("P0-1 40A 承接 PMP/TF-full",
           "PMP" in p40a.extension_modules and "TF-full" in p40a.extension_modules,
           str(p40a.extension_modules))
+    # P1-1 目标模型：WidthFamily/TargetABI/BackendTarget 单一真源、校验器与生成器。
+    wf40 = target_registry.width_family_of(p40g)
+    check("P1-1 40G WidthFamily 派生",
+          wf40.xlen_trit == 40 and wf40.word_trytes == 8 and wf40.mod_x == 3 ** 40
+          and wf40.half_x == (3 ** 40 - 1) // 2 and wf40.nreg_field_trits == 4,
+          "xlen=%d mod_ok=%s nreg_field=%s" % (wf40.xlen_trit, wf40.mod_x == 3 ** 40, wf40.nreg_field_trits))
+    check("P1-1 40G ABI 完整",
+          p40g.abi is not None and p40g.abi.ptr_trytes == 8 and p40g.abi.int_trytes == 8
+          and p40g.abi.align_trytes == 8 and p40g.abi.stack_growth == "up"
+          and p40g.abi.arg_regs == ("a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7")
+          and p40g.abi.ret_regs == ("a0", "a1"),
+          str(p40g.abi))
+    check("P1-1 40G BackendTarget",
+          p40g.backend is not None and p40g.backend.backend == "legacy_tri_rv40"
+          and p40g.backend.default is True,
+          str(p40g.backend))
+    check("P1-1 未冻结 ABI 保持 None",
+          all(p.abi is None for p in profiles if p.id != "tri_rv40g"),
+          ",".join(p.id for p in profiles if p.abi is not None))
+    check("P1-1 registry 校验器", target_registry.validate_registry(profiles) == tuple(profiles),
+          "validate_registry")
+
+    def rejects(fn):
+        try:
+            fn()
+        except ValueError:
+            return True
+        return False
+
+    check("P1-1 非法 xlen 拒绝",
+          rejects(lambda: replace(p40g, xlen_trit=41)), "xlen=41")
+    check("P1-1 非法 word_trytes 拒绝",
+          rejects(lambda: replace(p40g, word_trytes=7)), "word_trytes=7")
+    check("P1-1 非法 nreg_field_trits 拒绝",
+          rejects(lambda: replace(p40g, nreg=32, nreg_field_trits=2)), "3^2 装不下 32")
+    check("P1-1 非法 ABI 拒绝",
+          rejects(lambda: replace(p40g, abi=replace(p40g.abi, stack_growth="sideways"))),
+          "stack_growth=sideways")
+    check("P1-1 非法 backend target_id 拒绝",
+          rejects(lambda: replace(p40g, backend=replace(p40g.backend, target_id="tri_rv9999"))),
+          "target_id 不一致")
+    check("P1-1 可运行 Profile 缺 ABI 拒绝",
+          rejects(lambda: replace(p40g, abi=None)), "partial 缺 abi")
     try:
         vm.get_target("tri_rv9999x")
         unknown_ok = False
@@ -112,6 +156,17 @@ def main():
     r = subprocess.run([sys.executable, gen, "--check"], capture_output=True, text=True, timeout=20)
     check("CVM 目标表同步", r.returncode == 0 and "7 个 Profile" in r.stdout,
           (r.stdout.strip() or r.stderr.strip()))
+    gen_params = os.path.join(ROOT, "isa", "gen_target_params.py")
+    rp = subprocess.run([sys.executable, gen_params, "--check"], capture_output=True, text=True, timeout=20)
+    check("P1-1 目标参数生成器同步",
+          rp.returncode == 0 and "7 个 Profile" in rp.stdout,
+          (rp.stdout.strip() or rp.stderr.strip()))
+    import json
+    with open(os.path.join(ROOT, "tests", "targets", "target_params.json"), encoding="utf-8") as fp:
+        tdoc = json.load(fp)
+    check("P1-1 生成参数表 7 Profile",
+          tdoc.get("schema") == "trirv-target-params-v1" and len(tdoc.get("profiles", [])) == 7,
+          str(tdoc.get("schema")))
     cvm_bin = os.path.join(ROOT, "vm", "bin", "trirv_vm")
     if os.path.isfile(cvm_bin):
         r = subprocess.run([cvm_bin, "--target", "tri_rv20e"], capture_output=True, text=True, timeout=10)

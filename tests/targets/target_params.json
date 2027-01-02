@@ -1,0 +1,351 @@
+{
+  "profiles": [
+    {
+      "abi": null,
+      "backend": null,
+      "extension_modules": [
+        "TI-E",
+        "TM",
+        "TT",
+        "T-PACK",
+        "T-LIT",
+        "TC",
+        "M/U"
+      ],
+      "id": "tri_rv20e",
+      "implementation_status": "planned",
+      "name": "TriRV20E",
+      "pending_fields": [
+        "TI-E 16 GPR 编码",
+        "20-trit TI-E/TM/TT/T-PACK/T-LIT/TC/M/U",
+        "20-trit 数据通路"
+      ],
+      "privilege_modes": [
+        "M",
+        "U"
+      ],
+      "vm_available": false,
+      "width": {
+        "freg_count": null,
+        "half_x": 1743392200,
+        "imm13_trits": null,
+        "imm7_trits": null,
+        "instr_width_trits": null,
+        "long_instr_width": null,
+        "mod_x": 3486784401,
+        "nreg": 16,
+        "nreg_field_trits": null,
+        "signed_encoding": "trit3-complement",
+        "word_trytes": 4,
+        "xlen_trit": 20
+      }
+    },
+    {
+      "abi": null,
+      "backend": null,
+      "extension_modules": [
+        "TI-E",
+        "TM",
+        "TT",
+        "T-PACK",
+        "T-LIT",
+        "TC",
+        "M/U"
+      ],
+      "id": "tri_rv20_mcu",
+      "implementation_status": "planned",
+      "name": "TriRV20-MCU",
+      "pending_fields": [
+        "TI-E 16 GPR 编码",
+        "中断/外设/ACLINT 平台约定",
+        "20-trit 数据通路"
+      ],
+      "privilege_modes": [
+        "M",
+        "U"
+      ],
+      "vm_available": false,
+      "width": {
+        "freg_count": null,
+        "half_x": 1743392200,
+        "imm13_trits": null,
+        "imm7_trits": null,
+        "instr_width_trits": null,
+        "long_instr_width": null,
+        "mod_x": 3486784401,
+        "nreg": 16,
+        "nreg_field_trits": null,
+        "signed_encoding": "trit3-complement",
+        "word_trytes": 4,
+        "xlen_trit": 20
+      }
+    },
+    {
+      "abi": {
+        "align_trytes": 8,
+        "arg_regs": [
+          "a0",
+          "a1",
+          "a2",
+          "a3",
+          "a4",
+          "a5",
+          "a6",
+          "a7"
+        ],
+        "binary_c_mode": "native",
+        "char_trytes": 1,
+        "int_trytes": 8,
+        "long_long_trytes": 8,
+        "ptr_trytes": 8,
+        "ret_regs": [
+          "a0",
+          "a1"
+        ],
+        "stack_align_trytes": null,
+        "stack_growth": "up",
+        "syscall_abi": "ecall",
+        "vla_align_trytes": 8
+      },
+      "backend": {
+        "backend": "legacy_tri_rv40",
+        "codegen": "trirv_cc",
+        "default": true,
+        "object_format": "TRV1/TRV2",
+        "target_id": "tri_rv40g",
+        "vm_target": "vm/targets/tri_rv40g"
+      },
+      "extension_modules": [
+        "TI",
+        "TM",
+        "TA",
+        "TF",
+        "TT",
+        "T-PACK",
+        "T-LIT",
+        "TC",
+        "Zicsr",
+        "Zifencei",
+        "M/U"
+      ],
+      "id": "tri_rv40g",
+      "implementation_status": "partial",
+      "name": "TriRV40G",
+      "pending_fields": [
+        "P1-0 软件基线收口"
+      ],
+      "privilege_modes": [
+        "M",
+        "U"
+      ],
+      "vm_available": true,
+      "width": {
+        "freg_count": 32,
+        "half_x": 6078832729528464400,
+        "imm13_trits": 13,
+        "imm7_trits": 7,
+        "instr_width_trits": 20,
+        "long_instr_width": 40,
+        "mod_x": 12157665459056928801,
+        "nreg": 32,
+        "nreg_field_trits": 4,
+        "signed_encoding": "trit3-complement",
+        "word_trytes": 8,
+        "xlen_trit": 40
+      }
+    },
+    {
+      "abi": null,
+      "backend": null,
+      "extension_modules": [
+        "TI",
+        "TM",
+        "TA",
+        "TF",
+        "TT",
+        "T-PACK",
+        "T-LIT",
+        "TC",
+        "Zicsr",
+        "Zifencei",
+        "M/U",
+        "PMP",
+        "HS/VS/VU/H",
+        "SvT26",
+        "SvT32",
+        "SvT38",
+        "64 PMP",
+        "Smepmp",
+        "ACLINT",
+        "Sstc",
+        "AIA",
+        "Smstateen",
+        "Zicntr",
+        "Zihpm",
+        "Sscofpmf",
+        "Sdext",
+        "Sdtrig",
+        "SBI",
+        "TB",
+        "TF-full"
+      ],
+      "id": "tri_rv40a",
+      "implementation_status": "planned",
+      "name": "TriRV40A",
+      "pending_fields": [
+        "PMP/Smepmp 数量与权限",
+        "TF-full 缺项",
+        "S/H/Sv* 实现",
+        "TB 定义"
+      ],
+      "privilege_modes": [
+        "M",
+        "U",
+        "S",
+        "H",
+        "VS",
+        "VU"
+      ],
+      "vm_available": false,
+      "width": {
+        "freg_count": null,
+        "half_x": 6078832729528464400,
+        "imm13_trits": null,
+        "imm7_trits": null,
+        "instr_width_trits": null,
+        "long_instr_width": null,
+        "mod_x": 12157665459056928801,
+        "nreg": 32,
+        "nreg_field_trits": null,
+        "signed_encoding": "trit3-complement",
+        "word_trytes": 8,
+        "xlen_trit": 40
+      }
+    },
+    {
+      "abi": null,
+      "backend": null,
+      "extension_modules": [
+        "TriRV40A 超集",
+        "80-trit satp/PTE 同构扩宽",
+        "原生全 64 位覆盖",
+        "TF80",
+        "TB"
+      ],
+      "id": "tri_rv80",
+      "implementation_status": "planned",
+      "name": "TriRV80",
+      "pending_fields": [
+        "80-trit 数据通路/算术",
+        "80-trit satp/PTE",
+        "TF80",
+        "TB"
+      ],
+      "privilege_modes": [
+        "M",
+        "U",
+        "S",
+        "H",
+        "VS",
+        "VU"
+      ],
+      "vm_available": false,
+      "width": {
+        "freg_count": null,
+        "half_x": 73904414707172961658041605103191648800,
+        "imm13_trits": null,
+        "imm7_trits": null,
+        "instr_width_trits": null,
+        "long_instr_width": null,
+        "mod_x": 147808829414345923316083210206383297601,
+        "nreg": 32,
+        "nreg_field_trits": null,
+        "signed_encoding": "trit3-complement",
+        "word_trytes": 16,
+        "xlen_trit": 80
+      }
+    },
+    {
+      "abi": null,
+      "backend": null,
+      "extension_modules": [
+        "TriRV40A",
+        "TriRV80",
+        "TV（64 B base-243）",
+        "512-bit SIMD"
+      ],
+      "id": "tri_rv320v",
+      "implementation_status": "planned",
+      "name": "TriRV320V",
+      "pending_fields": [
+        "TV 向量寄存器/指令格式",
+        "320-trit 数据通路",
+        "向量 ABI"
+      ],
+      "privilege_modes": [
+        "M",
+        "U",
+        "S",
+        "H",
+        "VS",
+        "VU"
+      ],
+      "vm_available": false,
+      "width": {
+        "freg_count": null,
+        "half_x": 238655536905652057243239251790582203458112426519619256925042804072885993440258404229583386067120189120377536914085148370186541174311154807334172415875200,
+        "imm13_trits": null,
+        "imm7_trits": null,
+        "instr_width_trits": null,
+        "long_instr_width": null,
+        "mod_x": 477311073811304114486478503581164406916224853039238513850085608145771986880516808459166772134240378240755073828170296740373082348622309614668344831750401,
+        "nreg": 32,
+        "nreg_field_trits": null,
+        "signed_encoding": "trit3-complement",
+        "word_trytes": 64,
+        "xlen_trit": 320
+      }
+    },
+    {
+      "abi": null,
+      "backend": null,
+      "extension_modules": [
+        "TriRV80",
+        "TV（128 B base-243）",
+        "1024-bit GPU/SIMT"
+      ],
+      "id": "tri_rv640v",
+      "implementation_status": "planned",
+      "name": "TriRV640V",
+      "pending_fields": [
+        "TV 向量寄存器/指令格式",
+        "640-trit 数据通路",
+        "GPU/SIMT ABI"
+      ],
+      "privilege_modes": [
+        "M",
+        "U",
+        "S",
+        "H",
+        "VS",
+        "VU"
+      ],
+      "vm_available": false,
+      "width": {
+        "freg_count": null,
+        "half_x": 113912930591450102243963081627104435100884989178214018110853279330803843988592874632292325391571554080396188945936654443153353425229561669005595447961852500188288864701445808024075684633626187994221157865289722792180859511764199720214325599235341632283475814065045743350176467510377397718949910308781830400,
+        "imm13_trits": null,
+        "imm7_trits": null,
+        "instr_width_trits": null,
+        "long_instr_width": null,
+        "mod_x": 227825861182900204487926163254208870201769978356428036221706558661607687977185749264584650783143108160792377891873308886306706850459123338011190895923705000376577729402891616048151369267252375988442315730579445584361719023528399440428651198470683264566951628130091486700352935020754795437899820617563660801,
+        "nreg": 32,
+        "nreg_field_trits": null,
+        "signed_encoding": "trit3-complement",
+        "word_trytes": 128,
+        "xlen_trit": 640
+      }
+    }
+  ],
+  "schema": "trirv-target-params-v1"
+}

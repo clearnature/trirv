@@ -73,6 +73,8 @@
 
 > 注：以上为**已批准冻结值**；`vm/c/cvm_targets.h` 已由 `python3 isa/gen_cvm_targets.py` 重新生成。`TriRV40G` 状态仍为 `partial`（P1-0 软件基线未收口；不能声称完整 40G）。PMP/TF-full 归 40A/v2.0；TB/TV/TF80 仅规划、24/25 保留、26 属 ADR-63。D-1 补钉后 20E/20-MCU 均含 T-PACK/T-LIT/TC；D-2 下两者 PMP 后置 v2.0。
 
+> **P1-1 落地（2027-01-02）**：`isa/targets/spec.py` 已增加 `WidthFamily`/`TargetABI`/`BackendTarget` 类型化视图与校验器；仅 TriRV40G 冻结完整 ABI/后端字段，未获 D-1/D-2/D-4/子 ADR 决定的字段保持 `None`/`pending`；`isa/gen_target_params.py` 生成 `tests/targets/target_params.json` 与 `vm/c/target_params.h`。详见 [trirv-target-model.md](trirv-target-model.md)。
+
 ### 2.2 Target 模型字段（ADR-61 D-61-A 落地清单）
 
 | 层 | 字段 | 当前是否有真源 | 说明/缺口 |
