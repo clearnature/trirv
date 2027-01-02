@@ -255,3 +255,29 @@ python3 isa/gen_cvm_targets.py --check
   - 合并小例 `const_diff.c`：当前宿主与 `37bc0c9` 宿主均 **109 指令**（sha `505c2638…`）；旧 guest 与当前 guest 均 **86 指令**（sha `7774c88b…`）。
   - 结论：宿/guest 在边界大常数物化上的代码生成分歧在 D-14 优化前已存在，**不是本次 `_Complex` 优化引入**；L3 固定点失败是既有阻塞被优化后 stage2 首次跑完而暴露。
 - **处置**：D-14 优化目标（把 `_Complex` 热点降到 stage2 可在 100e9 内完成）达到；但 L3 因既有 host/guest 固定点分歧仍未通过，默认 75e9 预算未改、不登记 XFAIL，按停手纪律汇报，待用户裁决固定点处置与是否 push `05931d8`。
+
+## 12. D-19c/D-20：host/guest 自举一致性修复与预算上调（2027-01-02）
+
+### 12.1 D-19a/D-21a 与决策
+
+- D-19a 只读盘点：`cc/` 24 条 `>=2^62` 字面量中仅 3 条 guest 活跃（`cc/hir.c:298`、`cc/hir.c:301`、`cc/hir/hir_loader.c:72`），其余 21 条在宿主专用 `#ifdef` 分支；`cpp/c/` 11 条、`float/float.h` 1 处 `<<127` 属其他闭包。
+- 关键纠正：TriRV guest 中 `&` 是逐 trit（`1&4=1` 非 0）、`>>` 是 ÷3^k（`243>>1=81` 非 121），原 hi/lo 位运算降维方案在目标端不成立；`x/3<3^39` 可用（`f_div` host/guest 同 sha）。
+- `hirl_num` 的 `2^63−1` 差异是常量物化序列（stage1 10 条 vs out 8 条，均精确得到该值），不是解析/返回值分支；该常量仅用于十进制溢出守卫。
+- D-19b：选 A（改源）+ 硬边界 8 例外（仅 `cc/hir.c` + `cc/hir/hir_loader.c`，仅大常数比较改写，不改 HIR 编码/节点/语义）。D-21b：ADR-65 签署（四段域 E0–E3；`report error`；stage0 S1；2-limb 备选；兼容 `algebraic_anchors` 的 `long 3^40−1 == -1`）。ADR-65 见 [ADR-65-ull-literal-domain-and-bootstrap-width.md](../ADR-65-ull-literal-domain-and-bootstrap-width.md)；D-19a 报告见 [d19a-hostguest-constant-inventory.md](../arch/d19a-hostguest-constant-inventory.md)。
+
+### 12.2 D-19c 实现（`cc/hir.c` / `cc/hir/hir_loader.c`）
+
+- `cc/hir.c` `hv_word_u40_ok`：`w->lo <= 3^40−1` → `w->hi == 0 && w->lo / 3 < 4052555153018976267ULL`（`3^39 < 2^62`；公共域除法比较）。
+- `cc/hir/hir_loader.c` `hirl_num`：`v > (2^63−1−d)/10` → `v > 922337203685477580LL || (v == 922337203685477580LL && d > 7)`（精确等价；阈值常量 `<2^62`；**保持原 2^63−1 阈值，不混 D-21b 的 2^62−1 上界**）。
+- 未改 `cc/hir.c:301`（观察无分歧）；未改 `cpp/c/cpp_ir_gate.c:468,483`。
+- 验证：安全探针 host/guest 同 sha——`f_div` 31/31、`g_s64_div` 33/33、`g_s64_safe` 27/27、`h_div_safe` 50/50、`h_mod_safe` 29/29、`f_ll` 32/32、`f_s40` 32/32；`cc_hir_verify_lock` 34/0、`hir_dual` 765/0、`cpp_ir_dual` 1061/0、`cpp_ir_gate_negative` 105/0。
+- D-19c 复查说明：原探针 `f_u40`/`f_s64`/`c_max_s64` 自身含边界大字面量，按 D-19c 决策不再作为同 sha 验收项（属 D-21 实现范围）；已改用安全探针。
+- golden 重冻：`tests/hir_general_c.py` 仅 3 条预期漂移（`S:cc/cc.c` 输出 `5eb6bed2…`→`b867f0b9…`；`S:cc/main.c` 输出同→`b867f0b9…`；`S:cc/hir.c` 输入源 `ef01ce22…`→`dfeef0da…`、输出 `8d320397…`→`f159802c…`）；重冻后 `hir_general_c` **221 PASS / 0 FAIL**。
+
+### 12.3 L3 100e9 复测结果（通过）
+
+- 命令：`TRV_L3_STAGE2_STEPS=100000000000 TRV_L3_STAGE2_TIMEOUT=3000 timeout 4200 python3 tests/selfhost_l3.py`；master key `725a128ad2edd9e60ad5d92a`。
+- 结果（`tmp/p1-0/L3_after_d19c_100e9.log`）：**rc=0**；`stage1 = out = 1,311,067 B`，sha256 `d8a6f0a66f08a9d1666339a0b6f41291045d4bcfda6bea127509531c4039b1d9`；telemetry `steps=76,028,393,314`、`halted=1`、`exit=0`、`peak=final=30,180,016`；result `walls=1380.08s`、`vm_wall=1369.71s`。
+- 输出：`L3 冒烟 … PASS`；`L3 stage1 电池 29 PASS / 0 FAIL`；`L3 stage2 电池 29 PASS / 0 FAIL`；`L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS（共享 master）`；`L3 hermetic：未跑（默认关）`。按 D-17 澄清，此“master 固定点”实指 host/guest 自举一致性，默认无 stage3。
+- D-20 预算：主默认 `75e9 → 90e9`，同步 `tests/selfhost_l3.py`、`tests/_selfhost_master.py`、`tests/selfhost_heap.py`、`tests/w41d_phase_arena.py`、`tools/heap_phase_probe.py`；实测 76,028,393,314 步，余量 13,971,606,686 步（15.52%）；`tools/w51b_block_profile.py` 固定 2× 主默认 → `180e9`；`STAGE2_TIMEOUT` 默认仍 1800s；未到 100e9 评审线。
+- 全量 Tier1（D-19c + D-20 工作树）：首跑仅 `hir_general_c` 3 条 golden 漂移（见 §12.2），重冻后复跑 **313 套 / 312 PASS / 0 FAIL / 1 XFAIL（T6b）/ 1215.1s**（`tmp/p1-0/Tier1_after_d19c_refreeze.log`）。

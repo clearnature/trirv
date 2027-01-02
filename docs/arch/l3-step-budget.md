@@ -5,6 +5,8 @@
 60e9 提高到 75e9。相关：[`m3-hir-fallback-survey.md`](m3-hir-fallback-survey.md)、
 [`w22-remaining-reorder.md`](w22-remaining-reorder.md)。
 
+> **当前默认（2027-01-02 D-20，见 §十九）**：主默认 `-m` = **90e9**；`tools/w51b_block_profile.py` 固定按 **2×** 联动（**180e9**）。历史 §一–§十八 中的 75e9 为其当时记录。
+
 ## 一、S18 调整记录
 
 | 项 | 数值 / 事实 |
@@ -245,3 +247,21 @@
 - 既有性：优化前旧 guest（`66b4edc9…`，3fe4132 无 D-14）与当前 guest 对边界常量小例逐字节相同，且与 `37bc0c9`/当前宿主不同；判断为既有 host/guest 大常数物化分歧，不是 D-14 引入。详见 [P1-0-baseline.md](../isa/P1-0-baseline.md) §11。
 - 验证面：`cc_complex` 16/0、`cc_complex_nested` 23/0、`w53` 8/0、`hir_general_c` 221/0、`selfhost_std_lock` 266/0、`unsafe_block_lock` 31/0、`diffid` 41/41+4/4/ASan 0、全量 Tier1 313 套 312 PASS/0 FAIL/1 XFAIL（T6b）/1339.9s。
 - **停手**：优化后未撞 100e9，未触发硬边界 11；但固定点失败是独立阻塞，需用户裁决处置（不擅自改预算/不 XFAIL/不继续改 HIR 常量）。
+
+## 十九、2027-01-02 D-19c/D-20：自举一致性修复与默认步数上调
+
+- D-19b 选 A（改源），硬边界 8 例外仅限 `cc/hir.c` + `cc/hir/hir_loader.c`（不改 HIR 编码/节点/语义）；D-21b 签署 ADR-65（四段域 E0–E3、`report error`、stage0 S1、2-limb 备选）。
+- D-19c 实现（两处精确等价改写，常量均 < 2^62）：
+  - `cc/hir.c` `hv_word_u40_ok`：`w->lo <= 3^40−1` → `w->hi == 0 && w->lo / 3 < 4052555153018976267ULL`（`3^39 < 2^62`；不再出现 `3^40−1` 字面量）。
+  - `cc/hir/hir_loader.c` `hirl_num`：`v > (2^63−1−d)/10` → `v > 922337203685477580LL || (v == 922337203685477580LL && d > 7)`（保持原 2^63−1 十进制阈值，不混 D-21b 的 2^62−1 上界）。
+  - 未改 `cc/hir.c:301`（观察无分歧）、未改 `cpp/c/cpp_ir_gate.c:468,483`。
+- 验证：安全探针 host/guest 同 sha——`f_div` 31/31、`g_s64_div` 33/33、`g_s64_safe` 27/27、`h_div_safe` 50/50、`h_mod_safe` 29/29、`f_ll` 32/32、`f_s40` 32/32；`cc_hir_verify_lock` 34/0、`hir_dual` 765/0、`cpp_ir_dual` 1061/0、`cpp_ir_gate_negative` 105/0。
+- L3 复测（`TRV_L3_STAGE2_STEPS=100000000000 TRV_L3_STAGE2_TIMEOUT=3000 timeout 4200 python3 tests/selfhost_l3.py`，master key `725a128ad2edd9e60ad5d92a`）：**通过（rc=0）**：
+  - stage1 = out = **1,311,067 B**，sha256 `d8a6f0a66f08a9d1666339a0b6f41291045d4bcfda6bea127509531c4039b1d9`；
+  - telemetry `steps=76,028,393,314`、`halted=1`、`exit=0`、`peak=final=30,180,016`；`walls=1380.08s`、`vm_wall=1369.71s`；
+  - `L3 stage1 电池 29/0`、`L3 stage2 电池 29/0`、`L3 固定点：stage2 与 stage1 逐字节一致 … PASS`（共享 master；D-17 说明：此处“master 固定点”实际是 host/guest 自举一致性，默认无 stage3；hermetic 未跑）。
+- D-20 决策实施（当前默认上调）：
+  - 主默认 `75e9 → 90e9`，同步 `tests/selfhost_l3.py`、`tests/_selfhost_master.py`、`tests/selfhost_heap.py`、`tests/w41d_phase_arena.py`、`tools/heap_phase_probe.py`；
+  - 实测 76,028,393,314 步，相对 90e9 余量 **13,971,606,686 步（15.52%）**；未到 100e9 评审线；`STAGE2_TIMEOUT` 默认仍 1800s（本次 vm_wall 1369.71s，余量足够）；
+  - `tools/w51b_block_profile.py` 联动公式定为 **固定 2× 主默认**：`180e9`（原 150e9 = 2×75e9，同步改为 2×90e9）；下次调主默认时须同步该值。
+- 后续：全量 Tier1 回归读数另见 [P1-0-baseline.md](../isa/P1-0-baseline.md) §12；`STAGE2_STEPS` 上调后当前 master 缓存 key 因 `key_of` 含 `STEPS` 而变更，本次未重跑默认 90e9 的 stage2（100e9 运行已实测实际完成步数 76.028e9）。
