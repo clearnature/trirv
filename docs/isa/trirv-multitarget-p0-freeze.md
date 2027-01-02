@@ -12,7 +12,7 @@
 |---|---|---|
 | **D1** | TriRV40G PMP 范围 | 40G v1.0 **不包含 PMP**；PMP/Smepmp 归 **TriRV40A/v2.0**。**U-mode 在 40G 上是逻辑 U 态（CSR 权限 + trap 目标），不是物理内存隔离**；不提供物理内存隔离保证。 |
 | **D2** | TriRV40G TF 边界 | 40G 必需 TF = **当前已实现 TF 核心 + FMA 8 条**；缺项（`FSGNJ*`、`FMIN/FMAX`、`FCLASS`、`FMV*`、无符号 `FCVT`、`fcsr/fflags/frm`）为 `TF-full`，**归 40A/v2.0（不留“或 P3”）**。 |
-| **D3** | TriRV20E / TriRV20-MCU | **20E = 最小 ISA 子集**（`nreg=16`、TI-E + TM + TT + M/U）；**20-MCU = 基于 20E 的平台 Profile**（20E + 外设/中断/ACLINT 平台约定）；**20-MCU 不新增指令，不是新 ISA**，其 ISA 集合与 20E 相同；平台约定不进 `extension_modules`。两者 PMP 同 D1 后置 v2.0。 |
+| **D3** | TriRV20E / TriRV20-MCU | **20E = `nreg=16` + TI-E + TM + TT + T-PACK + T-LIT + TC + M/U**（D-1 补钉：T-PACK/T-LIT/TC 作为 ISA 扩展加回 20E）；**20-MCU = 基于 20E 的平台 Profile**（20E + 外设/中断/ACLINT/Timer 平台约定）；**20-MCU 不新增指令，不是新 ISA**，其 ISA 集合与 20E 相同；平台约定不进 `extension_modules`。两者 PMP 同 D1 后置 v2.0；无 PMP 下 20-MCU 的 U-mode 为逻辑 U 态（CSR 权限 + trap 目标），不提供物理内存隔离保证。 |
 | **D4** | 80/320V/640V、TB/TV/TF80 | 只冻结名称/字段/规划，全部后置独立项目；80 冻结 `nreg=32`；320V/640V 的 TV 向量寄存器/指令格式另立 ADR；**TB/TV/TF80 在 v1.0 不分配 opcode/字段语义**；**24/25 保留给 TB/TV（v1.0 不分配），26 已分配给长指令前缀（FMA 用 class 0）——D4 不涉及 26**。 |
 | **D5** | 首目标与 H1/H2 | 首软件目标 = **TriRV40G 软件基线**（40G 已实现子集 + 收口）；首 FPGA = **40G 已实现子集**；板卡候选 **Tang Mega 138K Dock 标准版（PG484）**；RTL 建议自研最小 TriRV40G（仓库无 RTL）。**H1/H2 精确范围见 §1.2**。 |
 | **D6** | 标准 64-bit ACLINT | v1.0 保留 40-trit ACLINT MMIO（已实现）；标准 64-bit ACLINT 归 80/v2.0 或另立平台 ADR；不阻塞 40G。 |
@@ -39,15 +39,22 @@
 
 **H1 目标**：**“点亮 + 逐条比对 VM 向量”**，不是“能跑完整 40G”。**H2 再补**：TM、A、U-mode、ACLINT、可选 TF/FMA。
 
-### 1.3 D3 的 20E/20-MCU 补钉
+### 1.3 D3 的 20E/20-MCU 补钉（D-1 更新）
 
-- **TriRV20E** = 最小 ISA 子集：`nreg=16`、TI-E（去掉部分 TI 指令）+ TM + TT + M/U；PMP 后置 v2.0。
-- **TriRV20-MCU** = 基于 20E 的平台 Profile：20E + 外设/中断/ACLINT 平台约定；**20-MCU 不新增指令，不是新 ISA**，ISA 集合与 20E 相同。原规范表中 20-MCU 额外列出的 `T-PACK/T-LIT/TC` 属于 ISA 扩展，按本次“不新增指令”批复**不再作为 20-MCU 新增指令**；若未来需要，另立 ISA Profile 并重开 P0。平台约定写在 `notes`，不占 `extension_modules`。
+- **TriRV20E** = `nreg=16` + TI-E + TM + TT + T-PACK + T-LIT + TC + M/U；T-PACK/T-LIT/TC 是 ISA 扩展，跟 ISA 走，加回 20E；PMP 后置 v2.0。
+- **TriRV20-MCU** = 基于 20E 的平台 Profile：20E + 外设/中断/ACLINT/Timer 平台约定；**20-MCU 不新增指令，不是新 ISA**，ISA 集合与 20E 相同（含 T-PACK/T-LIT/TC）。平台约定写在 `notes`，不占 `extension_modules`。若需要“最小 20E”，另立 `20E-min`（不是当前 20E 定义）。
+- **D-2**：20E/20-MCU v1.0 不含 PMP，PMP 后置 v2.0；无 PMP 下 20-MCU 的 U-mode 是逻辑 U 态（CSR 权限 + trap 目标），不是物理内存隔离。
 
 ### 1.4 G0 拆分与 P1-0 状态
 
 - **G0-SW：已放行**。P0-1 已获批、7 Profile 字段已冻结；P1-0 已在 `85deff6` 完成（L3/Tier1/selfhost_std_lock/diffid 读数与分类见 [P1-0-baseline.md](P1-0-baseline.md)）。P1-0 的结果是**带分类账的红基线**（Tier1 301 PASS / 12 FAIL；L3 rc=1；diffid rc=2），不是全绿；P1 修复/重构必须带着这本账进入。
 - **G0-HW：未通过，独立跟进**。board/RTL/预算/人力/接口未确认；H1 上板阻塞，但允许先搭 H1-sim（Verilator/Icarus）骨架；H2 未启动。
+
+### 1.5 2027-01-02 后续决策（D-1/D-2/D-3）
+
+- **D-1**：T-PACK/T-LIT/TC 加回 20E（作为 ISA 扩展）；20E 最终形态 = `nreg=16` + TI-E + TM + TT + T-PACK + T-LIT + TC + M/U；20-MCU 保持基于 20E 的平台 Profile（ISA 与 20E 相同，不新增指令；平台约定为中断/外设/ACLINT/Timer）。若用户要“最小 20E”，另立 `20E-min`，不影响当前 20E。
+- **D-2**：20E/20-MCU 的 PMP 后置到 v2.0（与 40G 同 D1 判决）；无 PMP 下 20-MCU 的 U-mode 不提供物理内存隔离保证。
+- **D-3**：3 个历史失败套件（`arena_unit`、`w53_hir_oracle`、`tcc_selfhost_probe`）**暂不登记 XFAIL**；先修 `strtol` 再复测。修复后：若 3 个恢复 → 记录为“strtol 修复连带”，不需 XFAIL；若仍 FAIL 且确认是长期缺陷 → 才登记 XFAIL + 退出条件 + 责任人；若仍 FAIL 且确认真 bug → 继续 FAIL。新读数单列，不覆盖 `85deff6` 原快照。
 
 ## 2. 目标字段表（P0-2 产出；冻结字段与目标模型字段）
 
@@ -55,15 +62,15 @@
 
 | Profile / id | width_family/xlen | word_trytes | nreg | 冻结 extension_modules | privilege | 状态/vm |
 |---|---:|---:|---:|---|---|---|
-| TriRV20E / `tri_rv20e` | 20 | 4 | 16 | TI-E, TM, TT, M/U | M,U | planned / false |
-| TriRV20-MCU / `tri_rv20_mcu` | 20 | 4 | 16 | TI-E, TM, TT, M/U（与 20E 相同；平台约定在 notes） | M,U | planned / false |
+| TriRV20E / `tri_rv20e` | 20 | 4 | 16 | TI-E, TM, TT, T-PACK, T-LIT, TC, M/U（PMP 后置 v2.0） | M,U | planned / false |
+| TriRV20-MCU / `tri_rv20_mcu` | 20 | 4 | 16 | TI-E, TM, TT, T-PACK, T-LIT, TC, M/U（与 20E 相同；平台约定在 notes） | M,U | planned / false |
 | TriRV40G / `tri_rv40g` | 40 | 8 | 32 | TI, TM, TA, TF（TF-core+FMA 8 条）, TT, T-PACK, T-LIT, TC, Zicsr, Zifencei, M/U（不含 PMP） | M,U | partial / true |
 | TriRV40A / `tri_rv40a` | 40 | 8 | 32 | TriRV40G + HS/VS/VU/H, SvT26/32/38, 64 PMP, Smepmp, ACLINT, Sstc, AIA, Smstateen, Zicntr/Zihpm, Sscofpmf, Sdext, Sdtrig, SBI, TB, TF-full | M,U,S,H,VS,VU | planned / false |
 | TriRV80 / `tri_rv80` | 80 | 16 | 32 | TriRV40A 超集 + 80-trit satp/PTE + 原生全 64-bit + TF80 + TB（仅规划） | M,U,S,H,VS,VU | planned / false |
 | TriRV320V / `tri_rv320v` | 320 | 64 | 32 | TriRV40A/80 + TV（64 B base-243）+ 512-bit SIMD（仅规划） | M,U,S,H,VS,VU | planned / false |
 | TriRV640V / `tri_rv640v` | 640 | 128 | 32 | TriRV80 + TV（128 B base-243）+ 1024-bit GPU/SIMT（仅规划） | M,U,S,H,VS,VU | planned / false |
 
-> 注：以上为**已批准冻结值**；`vm/c/cvm_targets.h` 已由 `python3 isa/gen_cvm_targets.py` 重新生成。`TriRV40G` 状态仍为 `partial`（P1-0 软件基线未收口；不能声称完整 40G）。PMP/TF-full 归 40A/v2.0；TB/TV/TF80 仅规划、24/25 保留、26 属 ADR-63。
+> 注：以上为**已批准冻结值**；`vm/c/cvm_targets.h` 已由 `python3 isa/gen_cvm_targets.py` 重新生成。`TriRV40G` 状态仍为 `partial`（P1-0 软件基线未收口；不能声称完整 40G）。PMP/TF-full 归 40A/v2.0；TB/TV/TF80 仅规划、24/25 保留、26 属 ADR-63。D-1 补钉后 20E/20-MCU 均含 T-PACK/T-LIT/TC；D-2 下两者 PMP 后置 v2.0。
 
 ### 2.2 Target 模型字段（ADR-61 D-61-A 落地清单）
 
@@ -94,7 +101,7 @@
 | `isa/isa.py:233` | `TSEXT` 低 5 trit（1 tryte）符号扩展 | xlen/word width | 按 word_trytes 参数化 |
 | `isa/isa.py:299-303` | `s/u` 使用 `MOD_X/HALF_X` | mod/half | 派生 |
 | `isa/isa.py:369,419` | 寄存器 `< NREG`、`rd/rs1/rs2/rs3 >= NREG` | nreg/保留码 | 由 profile nreg 驱动；16 GPR 的保留码需测试 |
-| `isa/isa.py:492` | `C_REGS` 8 个压缩窗口寄存器 | Profile/TC 配置 | P0-1 D3：20E/20-MCU 不含 TC（不新增指令）；后续若加 TC，另立 ISA Profile 并重开 P0 |
+| `isa/isa.py:492` | `C_REGS` 8 个压缩窗口寄存器 | Profile/TC 配置 | D-1：TC 加回 20E（20E/20-MCU 同 ISA）；20E 的 TC 窗口/编码由 P1-1 子 ADR 确认 |
 | `isa/isa.py:569,593` | 流宽 TC=3/全宽=4/长指令=8 tryte；12-tryte 包拒绝长指令 | 指令字宽/pack 契约 | D4 已冻结 TB/TV/TF80 不分配 opcode/字段语义；20-trit 家族 20-trit 基础指令/长指令跨家族策略由 P1-1 子 ADR 确认 |
 | `isa/gen_isa_h.py` / `tinycc/tri-isa.h` | 固定 119 条指令/固定 20-trit 编码宏 | 生成器 target 参数 | P1-2 以 target 表生成；40 golden 字节锁 |
 | `isa/gen_cvm_targets.py:77-87` | 从默认 profile 生成 `CVM_DEFAULT_*`/CSR 地址 | 生成器默认 target | 已为 target 化开端；需支持按 target 生成/校验 |
@@ -151,10 +158,12 @@
 | **D-03/G-06 12-tryte 包** | **已实现**：`tests/tc_pack12.py` 32 PASS；D-03 槽制 4/流制精确冻结 | VM/编译器/加载器 | 40 关闭 |
 | **A 扩展 11 条** | **已实现**：`tests/vm_amo_extra.py` 6 PASS；`TA(11)` 已补齐 | ISA/VM/编译器 | 40 关闭；20E/20-MCU 的 ISA 集合以 P0-1 D3 为准，不含 TA |
 | **FMA 长指令（ADR-63）** | **已实现**：`tests/fma_e2e.py` 114 PASS；C 编译器 `.trvo` 对象输入支持 | ISA/VM/编译器 | 40 关闭；它不替代 TF-full 缺项，也不属于 D4 |
-| **L3/Tier1 基线** | **P1-0 @85deff6 实测（2027-01-02）**：L3 rc=1（`strtol` 未定义，非历史 75e9）；Tier1 313 套 **301 PASS / 12 FAIL**（1424.0s）；selfhost_std_lock 266/0；diffid rc=2（基线过期+strtol）；分类见 [P1-0-baseline.md](P1-0-baseline.md) | 编译器/VM/测试；P1 先修基线再重构 | 已修复 0；历史 3 FAIL 仍在；新增 9 套分类（strtol 5、isa 包遮蔽 2、golden 1、unsafe 棘轮 1）；先修 strtol/导入，再重锚 golden/diffid/XFAIL |
+| **L3/Tier1 基线** | **P1-0 @85deff6 实测（2027-01-02）**：L3 rc=1（`strtol` 未定义，非历史 75e9）；Tier1 313 套 **301 PASS / 12 FAIL**（1424.0s）；selfhost_std_lock 266/0；diffid rc=2（基线过期+strtol）；分类见 [P1-0-baseline.md](P1-0-baseline.md) | 编译器/VM/测试；P1 先修基线再重构 | 已修复 0；历史 3 FAIL 仍在；新增 9 套分类（strtol 5、isa 包遮蔽 2、golden 1、unsafe 棘轮 1）；先修 strtol/导入，再重锚 golden/diffid；D-3：暂不 XFAIL，先修 `strtol` 后复测 3 个历史失败 |
 | **CVM/PyVM 对齐（v1.0 范围）** | 已有 `vm_target_matrix` 13 PASS、`vm_misa` 21 PASS；P1-0 目标布局 118/0；但 CVM 仍有 40/32 静态断言，非 40 target 未实现 | VM；P1-3/P1-6 二批 | 40 范围内保持双 VM 差分；非 40 在 P1-3 参数化后验收 |
 | **40G Profile 缺口（PMP/TF-full）** | **P0-1 已划界**：PMP/Smepmp 与 TF-full 归 40A/v2.0，不再是 40G v1.0 必需项；40G 状态仍 partial 因 P1-0 软件基线未收口 | 40A/v2.0；P3-1 | 不再把 PMP/TF-full 当 40G 阻塞；不得在软件基线未收口前宣称完整 40G/验证通过 |
-| **20E/20-MCU/80/320V/640V** | **P0-1 已冻结**：20E/20-MCU nreg=16、ISA 集合相同（20-MCU 平台 Profile 不新增指令）；80 nreg=32；全部后置 | 按 P3-2/P3-4/P3-5 独立批次 | 首批只做 40G 软件基线收口；20E/20-MCU 软件矩阵随后；80+ 独立立项 |
+| **20E/20-MCU/80/320V/640V** | **P0-1 已冻结（D-1/D-2 补钉）**：20E/20-MCU nreg=16、ISA 集合相同且含 T-PACK/T-LIT/TC（20-MCU 平台 Profile 不新增指令）；PMP 后置 v2.0；80 nreg=32；全部后置 | 按 P3-2/P3-4/P3-5 独立批次 | 首批只做 40G 软件基线收口；20E/20-MCU 软件矩阵随后；80+ 独立立项 |
+
+> **D-3 执行口径（2027-01-02）**：P1-5a 修 `strtol` 后先复测 3 个历史失败套件；暂不把它们标为 `known_gap`。新读数单列在 [P1-0-baseline.md](P1-0-baseline.md) 的后续记录，不覆盖 `85deff6` 快照。
 
 **P0-3 结论**：v1.0 的 D-05/D-06/D-07/G-06/A=11/FMA 已落；当前剩余 correctness 尾项是 **P1-0 分类账中的 L3/Tier1 基线项**（根因包括 `strtol`、`isa` 包遮蔽、golden 漂移、unsafe 棘轮、diffid 基线过期）。40G 的 **PMP/TF-full** 已由 P0-1 划归 40A/v2.0，不再算 40G v1.0 必需项。
 

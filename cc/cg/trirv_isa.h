@@ -528,12 +528,19 @@ static int asm_long_parse(const char*line,uint32_t*lo,uint32_t*hi){
         else if(!strcmp(low,"rup")) rm=3;
         else if(!strcmp(low,"rmm")) rm=4;
         else {
-            char *end=NULL; long v=strtol(low,&end,0);
-            if(end==low || (end&&*end) || v<0 || v>4){
+            int v=0, nd=0, ok=1;
+            const char *q=low;
+            while(*q){
+                if(*q<'0'||*q>'9'){ ok=0; break; }
+                v=v*10+(*q-'0');
+                if(v>4){ ok=0; break; }
+                q++; nd++;
+            }
+            if(!ok || nd==0){
                 if(ASM.ASM_FINAL) fprintf(stderr,"[asm] %s 非法 rm=%s（line: %s）\n",op,ops[4],line);
                 return -1;
             }
-            rm=(int)v;
+            rm=v;
         }
     }
     *lo = 26u + (uint32_t)rd*729u + (uint32_t)rs1*59049u

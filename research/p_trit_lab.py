@@ -25,17 +25,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "wasm"))
-sys.path.insert(0, os.path.join(ROOT, "vm"))
-
+sys.path.insert(0, os.path.join(ROOT, "isa"))
 sys.path.insert(0, ROOT)               # asm.py / trirv_vm 链接在仓库根
-import os as _os, sys as _sys
-_R = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-for _d in ("isa", "vm", "float", "cc", "tools", "wasm"):
-    _p = _os.path.join(_R, _d)
-    if _p not in _sys.path:
-        _sys.path.insert(0, _p)
-import asm as asmmod  # noqa: F401
 import vm
+import asm as asmmod  # noqa: F401
 
 
 MOD45 = 3 ** 45

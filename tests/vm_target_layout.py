@@ -76,6 +76,9 @@ def main():
     check("P0-1 20-MCU ISA = 20E ISA",
           set(p20mcu.extension_modules) == set(p20e.extension_modules),
           "%s vs %s" % (p20mcu.extension_modules, p20e.extension_modules))
+    check("P0-1 D-1 20E 含 T-PACK/T-LIT/TC",
+          all(m in p20e.extension_modules for m in ("T-PACK", "T-LIT", "TC")),
+          str(p20e.extension_modules))
     check("P0-1 20-MCU 平台约定在 notes",
           "平台 Profile" in p20mcu.notes and "不新增指令" in p20mcu.notes,
           p20mcu.notes[:80])

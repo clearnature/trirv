@@ -19,8 +19,6 @@ import sys
 
 import _bootstrap  # noqa: F401  （统一测试环境）
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "isa"))
-sys.path.insert(0, os.path.join(ROOT, "vm"))
 
 import isa as isa
 import vm as vm

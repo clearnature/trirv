@@ -75,7 +75,7 @@ P0 目标冻结/盘点 (W1-2)
 | ID | 任务 | 依赖/验收 | 估算 |
 |---|---|---|---|
 | **P3-1** | **TriRV40G 收口（按 P0-1 批准边界）**：40G 不含 PMP（归 40A/v2.0）、必需 TF = TF-core+FMA 8 条（TF-full 归 40A/v2.0）；先清 P1-0 基线账（strtol、isa 包遮蔽、golden、unsafe 棘轮、diffid 基线），再按 40G 软件矩阵收口；D-05/D-06/D-07/G-06 已实现 | 40G Profile 测试清单全过；P1-0 分类账关闭；软件数据（步数/堆/回归）记录 | 6–10 d |
-| **P3-2** | **TriRV20E / TriRV20-MCU**：20-trit XLEN、TI-E 16 GPR/编码、TM/TT/M-U；20E = 最小 ISA 子集；20-MCU = 基于 20E 的平台 Profile（外设/中断/ACLINT 平台约定，不新增指令）；两者 PMP 后置 v2.0 | 20E/20-MCU 软件矩阵（PyVM/CVM/编译器）；FPGA 小面积候选评估 | 8–12 d |
+| **P3-2** | **TriRV20E / TriRV20-MCU**：20-trit XLEN、TI-E 16 GPR/编码、TM/TT/T-PACK/T-LIT/TC/M-U；20E = nreg=16 + 上述 ISA；20-MCU = 基于 20E 的平台 Profile（外设/中断/ACLINT/Timer 平台约定，不新增指令，ISA 集合与 20E 相同）；两者 PMP 后置 v2.0；无 PMP 下 20-MCU U-mode 不提供物理内存隔离 | 20E/20-MCU 软件矩阵（PyVM/CVM/编译器）；FPGA 小面积候选评估 | 8–12 d |
 | **P3-3** | **TriRV40A**：完整特权（HS/VS/VU/H）、SvT26/32/38、PMP/Smepmp、AIA/Sstc/ACLINT、Smstateen、Sscofpmf、Smrnmi、Sdext/Sdtrig、SBI、TB | 按特权规范子集分批验收；每扩展独立测试/状态标注，不一次性打包 | 8–14 w（拆子批） |
 | **P3-4** | **TriRV80**：80-trit XLEN/数据通路/原生全 64 位、TF80、80-trit satp/PTE 同构扩宽、TB 等 | 80 目标软件矩阵；与 40 金样分离 | 8–12 w（独立立项） |
 | **P3-5** | **TriRV320V / TriRV640V**：TV 向量扩展/8×40·16×40、向量 ABI、编译器 TV lowering | 独立 ADR + 目标矩阵；不阻塞首批 | 独立立项（估 8–16 w+） |
@@ -126,7 +126,7 @@ P0 目标冻结/盘点 (W1-2)
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| Profile 细节未冻结（PMP/TB/TV/TF80/16 GPR/80+ 宽度） | 返工/目标矩阵不确定 | P0 先出子 ADR；未决不进入实现 |
+| Profile 细节（P0-1 已冻结 20E/20-MCU/40G 边界；40A/80 子 ADR 待定） | 返工/目标矩阵不确定 | P0-1 已裁决并冻结字段；其余子 ADR 后置，未决不进入实现 |
 | TriRV40 现有 L3/Tier1 残余 | 占用基线人力/硬件前置门 | P0-3 单列，P1-5 并行收口；记录“基线同败” |
 | 多目标重构破坏 40 输出 | 回归/产品基线失稳 | 40 golden 逐字节锁；分阶段 commit；双 VM 差分 |
 | 无 RTL/FPGA/板卡资源 | H1/H2 无法启动 | H0 前置确认；软件线先完成矩阵；硬件数据不造假 |

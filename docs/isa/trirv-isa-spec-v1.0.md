@@ -504,8 +504,8 @@
 
 | Profile | XLEN | 必需模块（规划） | 目标场景 | 当前状态（2027-01-01 源码核对） |
 |---|---|---|---|---|
-| **TriRV20E**（可选） | 20 | TI-E（16 GPR）+ TM + TT + M/U（P0-1：PMP 后置 v2.0） | 极小面积 MCU/协处理器 | **规划（未实现）**；P0-1 D3 冻结 `nreg=16`、TriRV20E 为最小 ISA 子集；PMP v2.0；当前无实现 |
-| **TriRV20-MCU** | 20 | 20E ISA（TI-E + TM + TT + M/U，nreg=16）+ 平台约定（中断/外设/ACLINT；不新增指令，不是新 ISA） | 32 位对标嵌入式 MCU | **规划（未实现）**；P0-1 D3：基于 20E 的平台 Profile，ISA 集合与 20E 相同；PMP v2.0；当前无实现 |
+| **TriRV20E**（可选） | 20 | TI-E（16 GPR）+ TM + TT + T-PACK + T-LIT + TC + M/U（P0-1 D-1；PMP 后置 v2.0） | 极小面积 MCU/协处理器 | **规划（未实现）**；P0-1 D3/D-1 冻结 `nreg=16`、T-PACK/T-LIT/TC 加回 20E；PMP v2.0；当前无实现 |
+| **TriRV20-MCU** | 20 | 20E ISA（TI-E + TM + TT + T-PACK + T-LIT + TC + M/U，nreg=16）+ 平台约定（中断/外设/ACLINT/Timer；不新增指令，不是新 ISA） | 32 位对标嵌入式 MCU | **规划（未实现）**；P0-1 D3/D-1：基于 20E 的平台 Profile，ISA 集合与 20E 相同；PMP v2.0；无 PMP 下 U-mode 不提供物理内存隔离保证；当前无实现 |
 | **TriRV40G**（当前主线目标） | 40 | TI + TM + TA(11) + TF（TF-core + FMA 8 条）+ TT + T-PACK + T-LIT + TC + Zicsr + Zifencei + M/U | 64 位量级自举/裸机宿主 | **部分实现**；A=11 已补齐；P0-1：40G v1.0 **不含 PMP**（PMP/Smepmp 归 40A/v2.0）；必需 TF = TF-core + FMA 8 条，TF-full 缺项归 40A/v2.0；U-mode 为逻辑 U 态（CSR 权限 + trap 目标），不提供物理内存隔离保证；P1-0 @85deff6 软件基线未收口（见 [P1-0-baseline.md](P1-0-baseline.md)），不能声称完整 40G |
 | **TriRV40A**（服务器/OS 主线） | 40 | TriRV40G + 6 态完整特权（HS/VS/VU/H）+ SvT26/32/38 + 64 PMP/Smepmp + ACLINT/Sstc/AIA + Smstateen + Zicntr/Zihpm/Sscofpmf + Sdext/Sdtrig + SBI + TB + TF-full | 类 Unix OS/虚拟化/服务器 | **规划（未实现）**；P0-1：承接 40G 的 PMP/Smepmp 与 TF-full（FSGNJ*/FMIN/FMAX/FCLASS/FMV*/无符号 FCVT/fcsr/fflags/frm），归 v2.0；当前 M/U-only，无 S/H/PMP/AIA/Sv*/TB/TF-full |
 | **TriRV80** | 80 | TriRV40A 超集（80-trit satp/PTE 同构扩宽）+ 原生全 64 位覆盖 + TF80 | HPC/全 64-bit·128-bit 对标 | **规划（未实现）**；P0-1 D4 冻结 `nreg=32`；TB/TV/TF80 仅名称/字段/规划、v1.0 不分配 opcode/字段语义；无 80-trit XLEN、无 `TF80`/`TB`；当前 bootstrap `long long` 仅 `bin_mod(64)=2^63` 受限 |
@@ -515,7 +515,7 @@
 **核对注记（必须保留）**：
 - **7 家族均未完成“软件模拟 + 虚拟机 + 编译器”全验证**；当前唯一可用实现是 **TriRV40 的已实现子集**（不是完整 40G/40A）。上表是规划，任何 Profile 声明在实现/ADR/验证落地前不得当作承诺。
 - **TriRV40G 范围（P0-1 已冻结）**：A=11/FMA/TC 已实现；PMP/Smepmp 与 TF-full（FSGNJ*/FMIN/FMAX/FCLASS/FMV*/无符号 FCVT/fcsr/fflags/frm）归 40A/v2.0，不再作为 40G v1.0 必需项；U-mode 是逻辑 U 态（CSR 权限 + trap 目标），不提供物理内存隔离保证；P1-0 @85deff6 仍有分类账（L3/Tier1，见 [P1-0-baseline.md](P1-0-baseline.md)），不得宣称完整 40G/验证通过。
-- **TriRV20E 的 16 GPR/TI-E**、TriRV20-MCU 平台 Profile、TriRV80+ 的 80/320/640-trit 数据通路、TF80、TV、TB 均无代码；现有 ISA 编码/VM/编译器/ABI 都按 40-trit 写死。20E/20-MCU 均 `nreg=16`；20-MCU 的 ISA 集合与 20E 相同（不新增指令），平台约定为中断/外设/ACLINT；PMP 后置 v2.0。
+- **TriRV20E 的 16 GPR/TI-E**、TriRV20-MCU 平台 Profile、TriRV80+ 的 80/320/640-trit 数据通路、TF80、TV、TB 均无代码；现有 ISA 编码/VM/编译器/ABI 都按 40-trit 写死。20E/20-MCU 均 `nreg=16`，ISA 集合相同（含 T-PACK/T-LIT/TC，D-1）；20-MCU 平台约定为中断/外设/ACLINT/Timer；PMP 后置 v2.0（D-2）；无 PMP 下 20-MCU 的 U-mode 是逻辑 U 态，不是物理内存隔离。
 - **P0-1 D4 一致性：opcode 24/25/26**：24/25 保留给 TB/TV（v1.0 不分配）；**26 已分配给长指令前缀（FMA class 0，ADR-63），D4 不涉及 26**；TB/TV/TF80 在 v1.0 不分配 opcode/字段语义（使用前另立 ADR）。
 - 本表补入原规范 §12 遗漏的 **TriRV320V**（原表仅写到 TriRV640V；现按 2027-01-01 用户规划表完整登记）。
 
