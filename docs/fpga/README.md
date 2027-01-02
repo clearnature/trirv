@@ -11,6 +11,7 @@
 |---|---|
 | [4320-CSR-REFERENCE.md](4320-CSR-REFERENCE.md) | FPGA 原型与 ASIC 硬核实现参考规范 v1.0：现成 FPGA 路线 A/B；54×80 仅作 ASIC/MPW 目标参考（估算数，未综合实测） |
 | [4320-CSR-VERIFICATION.md](4320-CSR-VERIFICATION.md) | **验证契约**：DUT 接口/位序、黄金计数、测试项、FPGA 原型与 ASIC 两道门、报告要求 |
+| [EXT-PATENT-CN119652311A-HUAWEI.md](EXT-PATENT-CN119652311A-HUAWEI.md) | 外部参照笔记：华为三进制电路专利 CN119652311A（电压模式 MVL/多阈值/CNTFET；披露与推断分栏；非本仓库实现/非验证契约） |
 | [vectors/README.md](vectors/README.md) | 黄金向量生成/检查说明；已附 `smoke_15b.csv` / `smoke_16b.csv` / `smoke_13b.csv` |
 | [reports/README.md](reports/README.md) | 验证报告提交位置与模板；当前为空 |
 
@@ -65,3 +66,5 @@
 2. **不立项“2b/t 通用三进制 FPGA”**（含定制 FPGA/改 BRAM 硬宏）；它既无财务回本优势，也无物理单价优势。
 3. **第一颗自研硅片优先做领域专用硬核 ASIC**（TriRV/GF(3) 加速器/专用处理器；需要局部可编程可嵌小块 eFPGA），而不是通用 FPGA；54×80 仅作为未来 ASIC/MPW 目标参考。
 4. **通用“三进制 FPGA”大额押注只留给原生 MVL 器件路线**；在单线三态开关/存储测试片跑通前，不把该目标排入当前主线。
+
+外部参照：华为三进制电路专利 CN119652311A（电压模式 MVL、多阈值 MOS/IGBT/CNTFET、算术/近似乘法 IP，不是 2b/t 通用 FPGA）的阅读笔记见 [EXT-PATENT-CN119652311A-HUAWEI.md](EXT-PATENT-CN119652311A-HUAWEI.md)。
