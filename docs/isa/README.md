@@ -26,6 +26,7 @@
 | [C-TERNARY-PITFALLS.md](C-TERNARY-PITFALLS.md) | 三值 C 方言位运算警示录 | 技术警示录 |
 | [HW-TERNARY-NOTES.md](HW-TERNARY-NOTES.md) | 三值硬件底层边界研究备忘（含 2b/trit 物理层） | 研究备忘（不约束当前批次） |
 | [trirv-multitarget-schedule.md](trirv-multitarget-schedule.md) | 多硬件家族/Profile 的任务分解与排期（软件矩阵 + FPGA/硬件线） | 排期提案（待用户确认人力/首目标/硬件资源） |
+| [trirv-multitarget-p0-freeze.md](trirv-multitarget-p0-freeze.md) | 多硬件家族 P0 冻结/交接：P0-1 待签决策与推荐、7 Profile 当前字段表、硬编码清单、v1.0 闭项清单、H0 板卡/RTL/测试向量契约（G0 未通过） | **P0-2/3/4 盘点产出；P0-1 待签字** |
 
 ## 关联但不在此目录的权威文件
 
