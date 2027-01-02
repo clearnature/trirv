@@ -168,7 +168,8 @@ def enclosing(path, line):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", default=None)
-    ap.add_argument("--steps", default=os.environ.get("TRV_L3_STAGE2_STEPS", "150000000000"))
+    # D-20 联动公式：固定 2× 主默认（当前主默认 90e9 → 150e9 同步改为 180e9）；调主默认时须同步本值。
+    ap.add_argument("--steps", default=os.environ.get("TRV_L3_STAGE2_STEPS", "180000000000"))
     ap.add_argument("--src-root", default=None)
     ap.add_argument("--tag", default="w51b")
     a = ap.parse_args()

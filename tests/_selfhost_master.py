@@ -27,7 +27,7 @@ VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 LIBS = (("libc", "cc/libc.c", []),
         ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
-STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000")
+STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "90000000000")   # D-20：D-19c 实测 76,028,393,314 步，主默认 90e9（余量 15.52%）
 DECL = "int brk(int addr);\n"
 MAIN_OPEN = "int main(int argc,char**argv){\n"
 PARSE_END_MARK = "    /* 能力闸门：未实现特性直接拒绝，交由统一后端回退到 Python 参考实现。\n"

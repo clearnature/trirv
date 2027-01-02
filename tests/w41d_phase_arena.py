@@ -69,7 +69,7 @@ CC_MODS = (os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
            os.path.join(ROOT, "cc", "opt", "peephole.c"),
            os.path.join(ROOT, "cc", "fe_c", "fe_c.c"))
-STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000")
+STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "90000000000")   # D-20：同 selfhost_l3（D-19c 实测 76.028e9，主默认 90e9）
 LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
 NF = 300                      # 探针函数个数（每个 8 个 if/else → 约 5,400 标签、约 3.6 万槽）

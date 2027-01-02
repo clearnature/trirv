@@ -147,7 +147,9 @@ LEX_REJECTS = [
 # 工作量随编译器源码增长；-m 默认 5e7 远远不够。S18（2026-12-23，cc/cc.c 21,915 → 22,122 行）
 # 实测默认 60e9 在 stage2 步数耗尽（rc=124，VM 报 60e9 步；不是固定点差异）；75e9 实测固定点 PASS。
 # 阈值/余量/分段自举触发线见 docs/arch/l3-step-budget.md（100e9 评审 / 120e9 硬停）。
-STAGE2_STEPS = int(os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000"))
+# D-20（2027-01-02）：D-19c 后实测 stage2 = 76,028,393,314 步（halted=1、固定点 PASS）；
+# 主默认由 75e9 上调至 90e9（余量 15.52%，未到 100e9 评审线）。
+STAGE2_STEPS = int(os.environ.get("TRV_L3_STAGE2_STEPS", "90000000000"))
 # Linux 上 stage2 自编译实测约 20 分钟；900s 会在 hermetic 的 stage2h 误杀（2026-12-26 实测），
 # 与 runner 的 selfhost_l3 套件超时 1800s 对齐。可用 TRV_L3_STAGE2_TIMEOUT 覆盖。
 STAGE2_TIMEOUT = int(os.environ.get("TRV_L3_STAGE2_TIMEOUT", "1800"))
