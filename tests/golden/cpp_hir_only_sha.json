@@ -65,7 +65,7 @@
 "src": "a98b47accc6ec1a2"
 },
 "M:test15_new": {
-"out": "a0dd07d8f782c2883c1b2a153bc964b8becf0d878331ff1905e786210ef6ef9d",
+"out": "aaa75c2c51311ac8b18a7ac7c176dbfb97ea8cc83dbb7ebe1f3240d9aeb9a188",
 "rc": 0,
 "src": "2488380e23eb3ece"
 },
@@ -80,7 +80,7 @@
 "src": "c5a2bc01f7aee407"
 },
 "M:test19_dtor": {
-"out": "a594e591532eb2b0b3ffacec69c7fdb828ef4e18a8911ff015983f21b0d1cd0a",
+"out": "77296bc65424ff70b73fde74e23a6b48f63db86cc817ff0fb15671a0cfc95572",
 "rc": 0,
 "src": "0104de40e20f4787"
 },
@@ -95,17 +95,17 @@
 "src": "e4c5bc66525402d6"
 },
 "M:test23_ops_ptr": {
-"out": "271d5a61dca26f201bdae55f3abb1622fe3b7377ac353be8ebe37dc713aa4223",
+"out": "62409553fd4255f96d3405d8d82ef2aa7dddcc06c9d40fb01584ee64f9595db6",
 "rc": 0,
 "src": "d88b3d3009d3784c"
 },
 "M:test24_virtual": {
-"out": "8c533acccad954c061962b7969e1a1e18d3aabb160c51f8759fa0b0f199f4deb",
+"out": "302ac9b2e22913ebe24717b30a6af3e5069a701e454d9a3ebcc8e02b299218ce",
 "rc": 0,
 "src": "c70032dfb35b8ffc"
 },
 "M:test27_purevirtual": {
-"out": "0fd3b410d8eee2c54f0d7d3b3115a23e08782f883c6a5d649b4028fde6cfdf8a",
+"out": "c0e6778081fc7b1b17006f6db6ae1c46778dfc27268746240921cb2bf5eb34d3",
 "rc": 0,
 "src": "cd4f3a36d8c9c435"
 },
@@ -120,12 +120,12 @@
 "src": "e3f42f7a50ad0568"
 },
 "M:test30_newdel": {
-"out": "953e2561a2ddeeea84c8b8207b556a216ff22396d6a81a6025a256c0bec24717",
+"out": "cd12fde1dafb51157b94b9029e879900fcfb4cae47302094940fc6c438f06e1d",
 "rc": 0,
 "src": "4cc9117f2e2cab7b"
 },
 "M:test31_casts": {
-"out": "d9f366f009af960fac84ddf19967bac27ab6dc1f34f83ead59cb47df4c63b9f4",
+"out": "27c39bd02ae098ff1a845d357fbbf9d2d0dab598284f4c0da6345b5cb9e8bd90",
 "rc": 0,
 "src": "7b109a47b4954a5b"
 },
@@ -135,12 +135,12 @@
 "src": "31e3a96888419581"
 },
 "M:test32_typeid": {
-"out": "2ed60a539ee486b50fc320ac7e98b5b9c77e846c61c37aef6ef3eef3d19edc6d",
+"out": "e8017ea15d8224567e5f8749b664b197d69f594df792aa92738a834884e215cb",
 "rc": 0,
 "src": "5c2efa8899e7246d"
 },
 "M:test33_dyncast": {
-"out": "72e39d70bfe939f96001fa5f409ee4083a260f5fdcaef25c1337d15e3bc470df",
+"out": "7bce478c9f65ad9c7091dd07ece6cbda4fa87c7d9baa7e2d91bd9c4c284862b7",
 "rc": 0,
 "src": "2713029e95bb3168"
 },
@@ -300,27 +300,27 @@
 "src": "22b2590960c331e6"
 },
 "Y:#12 const 成员函数的虚分派": {
-"out": "03d7f2f5947c7a2af18c5dd25a225f59b92d128c1854d27b10e151b10f122f54",
+"out": "b24dd6bda3eab7a030e7dd18f67cd8c8ab1f0694b9d806d05059fef853905852",
 "rc": 0,
 "src": "2a7b7cb843862df2"
 },
 "Y:#12 const 虚函数与非 const 虚函数并存": {
-"out": "ecfdbef1af929b950b4fc31a0ff7043a86503deffe646282d79ce1f22994f85d",
+"out": "5ec8a87d24bd1a41f25c784017717ff4e3dff150930485631d5656c14d8b6440",
 "rc": 0,
 "src": "acd2a6f575f50e55"
 },
 "Y:#27 两个虚类：后声明的先实例化": {
-"out": "495bf1753652f2ae09ca69a172b3c586d3e012ea7d2ec2f50a0a1a33c8cc88c2",
+"out": "d80120fe694e38dfbc46296c0907435b6f9c17812607712a9304b86c0dbdd10d",
 "rc": 0,
 "src": "82985641849bcecf"
 },
 "Y:#27 另一虚类声明在基类之前": {
-"out": "16ac87f21d16b304555cb41103ca730660b63f6240b1e7f212390600b9bf617a",
+"out": "37fff29c630ce01c3779533c4005ac3897c7042dc0e404d03463d15db189cefd",
 "rc": 0,
 "src": "d60f2dba7fdb66d2"
 },
 "Y:#27 非虚类夹在虚基类与虚派生类之间": {
-"out": "bef97e22798c0a0bde4e1a18384fa34b4e56bee1e317e58bb0fb82a361110798",
+"out": "c24874ade06fd00573b0baae677749039b510a1b32b46125cf5ee0963e128b73",
 "rc": 0,
 "src": "e8c239cf14472470"
 },
@@ -415,7 +415,7 @@
 "src": "95927e9480716d45"
 },
 "Y:ctor 引用形参收左值": {
-"out": "a6e3d5acab71b1dd28688ad211ba982b76d6e802839f56fa215013b726c128a7",
+"out": "3776259cff2ca5c93ae7191ec1cd1a8634975ada713fbab57803269345a8a4ea",
 "rc": 0,
 "src": "dac93caa786ab7b4"
 },
@@ -425,12 +425,12 @@
 "src": "b159234741b885fe"
 },
 "Y:delete 无析构 + new 重赋值": {
-"out": "08c5879f5117ed76f977db0293364cf016bf9d8ad45efe99063248d13238b7ac",
+"out": "161a36e8cbf804567ae05e337526c48820a29820350013d0aa07b58d8457c3d5",
 "rc": 0,
 "src": "46de170e5c13274f"
 },
 "Y:dynamic_cast 可接受集恰好装满 16 条": {
-"out": "492d34bef5795ce0a50f10a6ce7732300678778afcb1daeeeceebcfee5bc4f80",
+"out": "c64631fc1b57582e150d771506d7bb716d152743f1ff311c30b2df607fab02e0",
 "rc": 0,
 "src": "43988b9fd12cfc5e"
 },
@@ -455,12 +455,12 @@
 "src": "5ed68fe542999b4a"
 },
 "Y:new 声明上转实参": {
-"out": "0da3d492aaf6a62954ab2acd8c68e5c15299d4cbb84e28c11e4bb6c5abdb35b0",
+"out": "8f6ec609e79d205de1d78c1c8ae53a7868bff4222ea7b24a429b9433c2ab5671",
 "rc": 0,
 "src": "587d10687395951e"
 },
 "Y:new/delete": {
-"out": "fa9955bea9ef9c6192487d96f1e456a1381aa0e9b17adc566101971b0bbe776a",
+"out": "2b63581cd69d4b2167195d05bae4fce3661c76b89bd75bf5038ed8c3a552cbeb",
 "rc": 0,
 "src": "06f92b4670a10daf"
 },
@@ -500,12 +500,12 @@
 "src": "a0ba9065ef2ba7d7"
 },
 "Y:中间层声明的虚槽被更派生类覆盖": {
-"out": "f4338ae0cf82e1ce5c7017b49eea467b56eff8ba614e6e8b9c12a9e6377d69b0",
+"out": "2c1f0e3e25f633015ee15c86bbd072e82fe25d0da39e58eaf99cb43656ff3cae",
 "rc": 0,
 "src": "433282493d8d3172"
 },
 "Y:中间层纯虚槽由更派生类实现": {
-"out": "2d0422ec63ba311b567db97d77d829cffd68c39ddeaa1d82e2d380a80452702d",
+"out": "4ccec2342b01b83a355f5127c4b6a5a74b3a28efb9ee2360c35e695751b9f659",
 "rc": 0,
 "src": "f257d355a3c22c09"
 },
@@ -710,7 +710,7 @@
 "src": "edf84d518ac7a50b"
 },
 "Y:向带派生类的类下行 dynamic_cast": {
-"out": "35a163bd1030328859a8e416d761c2c17cc97129bddd04e1fd405028b11e2a97",
+"out": "ae1748d5f1f4fe5d65419ac99fb70c7407ec15b686749d4238a50cbff22bb15f",
 "rc": 0,
 "src": "49277602977f9d42"
 },
@@ -720,7 +720,7 @@
 "src": "2c7fe694d3104280"
 },
 "Y:基类析构：delete": {
-"out": "49e230b38959030fe92e995e54f7da9744a01435a45cdad5b20ebb0ca4ecc627",
+"out": "74fcbd0edb1b26314862e3214dee02aa0ba2f5945d7e60cd8017156c9fdc911a",
 "rc": 0,
 "src": "e3bedf63a4edee6f"
 },
@@ -855,22 +855,22 @@
 "src": "746e9f4f212ee3c1"
 },
 "Y:多基 mb_new_ctor_this": {
-"out": "312c3afc5de96950e1be7d1ba13de0076ed7412cd7731da22dc5868ed044a6c1",
+"out": "1c5ae8d61c5d22b51d6ee24de9fe8ecc5bb18e8003ccdc249c253054fad7b849",
 "rc": 0,
 "src": "59ac398698963323"
 },
 "Y:多基 mb_new_decl_upcast": {
-"out": "8026738997728839e7d9f967e408b01602542a510453d660f388e7898265c4fd",
+"out": "c82acafe0fa19cc1aeea4b78b18345027a0f1bfb60f161ac7361e41e31880c76",
 "rc": 0,
 "src": "aa1566f28fe55e20"
 },
 "Y:多基 mb_new_delete": {
-"out": "4ef74f2cca8c202cfebd0b1d7d223a6bdcb51cc6da201547e2e7a93b03939de1",
+"out": "d9c010b193ba3cc08ebb6965073da2a91daa12809330169a00c38c35638f50b6",
 "rc": 0,
 "src": "78ed213cb8f821a8"
 },
 "Y:多基 mb_new_paren_member": {
-"out": "0aa5afd3531397abefdf5a03e8622256e45276d396a66d903c5ef81ece77d69b",
+"out": "10995b636df8681140c04495cd2b099134e3d5b9a1aae36221f129900b6d81df",
 "rc": 0,
 "src": "b56fd4f19c3e9802"
 },
@@ -990,12 +990,12 @@
 "src": "ab25ae8468b2eaad"
 },
 "Y:多基 mb_upcast_call_result": {
-"out": "a996cba33e5f0a7ee1d796cc7da7bb1d1ed833d37b6743abf61d1ca2c98434b5",
+"out": "114422ec5a0f198856a4b051c287826c7ce61702db75ee77dc6dfd25aa74a853",
 "rc": 0,
 "src": "9009ac8f06bbaecf"
 },
 "Y:多基 mb_upcast_new": {
-"out": "a2e749beb3119bd2f69e8cf34c10cee3f1819303f32d4544dd09c47dcd66a102",
+"out": "b890b673fcb9e4f71b7da5b5ed786b104347dec740cacceabef2b914d51d0f00",
 "rc": 0,
 "src": "9288766372c6b92a"
 },
@@ -1010,7 +1010,7 @@
 "src": "f849e61a1f6b566d"
 },
 "Y:多基 mb_virt_dyncast_pos0": {
-"out": "47c62e5f25e7a13b1924e512f10e0f1a0a03ae97ea5dabb2b7402d3671b2bd1b",
+"out": "03c0a8803e42766f0452a89d5c3d59fc391d87c5c769c8f58ba3df3cfa9fc9ad",
 "rc": 0,
 "src": "4f2647df9ae00210"
 },
@@ -1045,7 +1045,7 @@
 "src": "3df90046122a99de"
 },
 "Y:多基 mb_virt_typeid": {
-"out": "1d1ac2b4d1d28b19df15e635d515d371ba97b97f96ec846dbc5e951baf3132ec",
+"out": "49b3ab50d900426e15a04d52f8d77655e7bbd17cdb0dca45d2d9f55832989322",
 "rc": 0,
 "src": "9267269656762e4b"
 },
@@ -1180,7 +1180,7 @@
 "src": "4b7089b9174d59a8"
 },
 "Y:嵌套空基 new 尺寸": {
-"out": "42bf87bd05bc1087ea4501cf7fd1a18849810004e4595ae97035838b1aa5db1b",
+"out": "a364672cd691b6f21c8be0792e20718c808f9a1345999f4d75cff5a44186447b",
 "rc": 0,
 "src": "1bcd113a15f8dc71"
 },
@@ -1320,7 +1320,7 @@
 "src": "5ebdf5bcb40c524f"
 },
 "Y:嵌套虚根 n2x_new_object": {
-"out": "f6c2f8c425279ce779f60659a787d76366212d04b2ef9ef92f740f080428963c",
+"out": "f5d430014897f6eba69f92d278f80847fecb5dcdca223c450bf95fbebd0f08f5",
 "rc": 0,
 "src": "a14c85927f1a849b"
 },
@@ -1345,7 +1345,7 @@
 "src": "53096cfcfc804e13"
 },
 "Y:带实参的虚函数": {
-"out": "3eae4a7f1fd693c34678ed1ac2189f552e155358e9a95d95084ae1cab66998af",
+"out": "31480ba8a76a7bb5730e4dc8f46570aa7bdd8b824998fb665064cab690d2f384",
 "rc": 0,
 "src": "8e866786b714b5dc"
 },
@@ -1390,7 +1390,7 @@
 "src": "1b90fb011cd5f4c0"
 },
 "Y:成员指针 new": {
-"out": "f6d2fe448c6a7342fce2c1fbcf6b89c9b8c4cf923dceef0fcd76ee25103c2bba",
+"out": "f36006babb935da2e24bf961cf0462d15cea615d107010227149922c0f79217c",
 "rc": 0,
 "src": "3e3def448e620224"
 },
@@ -1505,7 +1505,7 @@
 "src": "13cab41223975cc5"
 },
 "Y:派生类新增的虚槽（经派生指针）": {
-"out": "519c27d2de5b7fd75573a7cb0295a10b47cc164d61fcc6174e46eb1abd9bdf8f",
+"out": "f17f924397a4eb551aa06bcd76dcf37485c89f4d3db3b4817713ecb3fdf6b4c9",
 "rc": 0,
 "src": "a21f56a3082034a0"
 },
@@ -1520,7 +1520,7 @@
 "src": "7daa55a20c063001"
 },
 "Y:空基类布局：堆对象的分配尺寸": {
-"out": "76a4c2144918d00f11c5c3c7d52f98e7d8783c98ddaa62083281f21d21474b66",
+"out": "8d6fbad3ea024813cba1fcdb7d5178bd40973cf5fc4a89de53556b9b459ecb53",
 "rc": 0,
 "src": "fba02b84f8d9d03b"
 },

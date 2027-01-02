@@ -157,6 +157,7 @@ def main():
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:260]) if not cond and detail else ""))
 
     G.report(emit)
+    G.save()                                   # 只在 TRV_GOLDEN_RECORD=1 时写回（与 hir_general_c 一致）
     print("W53_HIR_ORACLE %d PASS / %d FAIL" % (sum(rows), len(rows) - sum(rows)))
     return 0 if rows and all(rows) else 1
 
