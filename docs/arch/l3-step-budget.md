@@ -231,4 +231,5 @@
 - 结果：stage1 产出（1,310,324 B，sha256 `a6fb71ad…`）；stage2 仍撞帽：`steps=100000000000`、`halted=0`、`pc=521204`、`rc=124`、2025.4640s、49.37 MIPS；stage2 产物未产出。
 - PC 采样（`TRV_PROGRESS_SEC=20`，20e9 步窗，20 样本）：11 个在 520–521k 热点，9 个在 1.19M/499k/30k/30k/854k/32k/177k 等区域；不是固定单点/单一 tight loop，倾向慢/推进，但 100e9 未完成，不能确认终止性。
 - PC 映射（`TRV_MAP`，PC/slot 换算）：11 个热点样本落在 `type_contains_complex_w`/`type_is_complex_t`（`cc/cg/be_cg_eval.c`）；其余为 `strcmp`/`memset`/`insert_free`/`findloc_at`/`symfn_name`/`type_base`/`type_same`/`at` 等。热点集中 `_Complex` 类型判定路径，倾向性能热点而非固定单点死循环，但仍不足确证终止性。
+- 完整 100e9 PC 采样（`TRV_PROGRESS_SEC=20`，100 样本）：84 个不同 PC、跨 20+ 函数；`type_contains_complex_w` 41、`type_is_complex_t` 14、`strcmp` 8、`type_struct_info` 5、`type_same` 5、`symfn_name` 4，另有 `sym_find_top`/`global_find`/`fn_is_variadic`/`arena_alloc`/`defer_walk_unknown` 等；末样本 pc=520804、最终 pc=520808（steps=100e9, halted=0, rc=124, 2011.16s）。热点集中于 `_Complex` 类型判定（55/100），但跨多区域；倾向慢/性能热点，仍未证明终止性；不据此把 L3 登记 XFAIL。
 - **硬边界 4**：不更新默认 75e9、不登记 XFAIL；停手汇报，待用户决定性能优化/预算评审或更长 PC 采样。
