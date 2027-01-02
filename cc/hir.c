@@ -295,7 +295,9 @@ static int hv_word_abs_le(const HirWord *w, unsigned long long hi, unsigned long
     return w->hi == hi && w->lo <= lo;
 }
 static int hv_word_u40_ok(const HirWord *w) {
-    return w && !w->neg && hv_word_abs_le(w, 0ULL, 12157665459056928800ULL);
+    /* D-19c（D-19b 选 A）：3^40-1 在 host 64-bit / guest 63-bit 上常量物化序列不同；
+     * 用公共域除法比较：x <= 3^40-1 当且仅当 x/3 < 3^39（3^39 < 2^62）。 */
+    return w && !w->neg && w->hi == 0 && w->lo / 3 < 4052555153018976267ULL;
 }
 static int hv_word_s40_ok(const HirWord *w) {
     return w && hv_word_abs_le(w, 0ULL, 6078832729528464400ULL);
